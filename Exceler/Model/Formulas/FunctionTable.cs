@@ -1,0 +1,170 @@
+namespace Exceler;
+
+/// <summary>
+/// A user-defined function: <c>name = "price, cost =&gt; (price - cost) / price"</c>. The body may use only its own
+/// parameters (and other functions), never columns, so a cell's column dependencies are always visible in the
+/// cell's own formula. A function with an <see cref="Error"/> stays in the table so its text round-trips, but
+/// calling it yields #NAME?.
+/// </summary>
+internal sealed class CustomFunction
+{
+    public CustomFunction(string name, string source)
+    {
+        Name = name;
+        Source = source;
+    }
+
+    public string Name { get; }
+    public string Source { get; }
+    public IReadOnlyList<string> Parameters { get; internal set; } = Array.Empty<string>();
+    public FormulaNode? Body { get; internal set; }
+    public IReadOnlyList<CallNode> Calls { get; internal set; } = Array.Empty<CallNode>();
+    public string? Error { get; internal set; }
+
+    /// <summary>The usage line, for example <c>Margin(price, cost)</c>.</summary>
+    public string Usage => $"{Name}({string.Join(", ", Parameters)})";
+}
+
+/// <summary>The custom functions of one table, validated as a set.</summary>
+internal sealed class FunctionTable
+{
+    public static readonly FunctionTable Empty = new();
+
+    private readonly Dictionary<string, CustomFunction> _byName = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool TryGet(string name, out CustomFunction function) => _byName.TryGetValue(name, out function!);
+
+    /// <summary>The names of the table's own functions.</summary>
+    public IEnumerable<string> Names => _byName.Keys;
+
+    /// <summary>
+    /// Parses and checks every definition. Problems are described in <paramref name="problems"/>; a function with a
+    /// problem is still kept (so its text is not lost) but cannot be called successfully.
+    /// </summary>
+    public static FunctionTable Build(IEnumerable<KeyValuePair<string, string>> definitions, List<string> problems)
+    {
+        var table = new FunctionTable();
+        var all = new List<CustomFunction>();
+
+        foreach (var (name, source) in definitions)
+        {
+            string? nameProblem =
+                !FormulaSyntax.IsBareIdentifier(name) ? "the name may use only letters, digits and '_', and cannot start with a digit" :
+                BuiltIns.TryGet(name, out _) || AnalyticFunctions.TryGet(name, out _) ? "the name is already a built-in function" :
+                table._byName.ContainsKey(name) ? "a function with this name is already defined" :
+                null;
+            if (nameProblem != null)
+            {
+                problems.Add($"Function '{name}': {nameProblem}");
+                continue;
+            }
+
+            var function = new CustomFunction(name, source);
+            var parsed = FormulaParser.ParseDefinition(source);
+            if (parsed.Error != null)
+            {
+                function.Error = parsed.Error;
+                problems.Add($"Function '{name}': {parsed.Error}");
+            }
+            else
+            {
+                function.Parameters = parsed.Parameters;
+                function.Body = parsed.Body;
+                function.Calls = parsed.Calls;
+                function.Error = CheckBody(parsed);
+                if (function.Error != null) problems.Add($"Function '{name}': {function.Error}");
+            }
+
+            table._byName.Add(name, function);
+            all.Add(function);
+        }
+
+        // Calls need every function to be registered first, so they are checked in a second pass.
+        foreach (var function in all)
+        {
+            if (function.Error != null) continue;
+            function.Error = CheckCalls(function, table);
+            if (function.Error != null) problems.Add($"Function '{function.Name}': {function.Error}");
+        }
+
+        MarkRecursion(all, table, problems);
+        return table;
+    }
+
+    private static string? CheckBody(ParsedDefinition parsed)
+    {
+        foreach (string reference in parsed.References)
+            if (!parsed.Parameters.Contains(reference, StringComparer.OrdinalIgnoreCase))
+                return $"'{reference}' is not a parameter (a function body can only use its own parameters)";
+        return null;
+    }
+
+    private static string? CheckCalls(CustomFunction function, FunctionTable table)
+    {
+        foreach (var call in function.Calls)
+        {
+            int n = call.Args.Count;
+            if (AnalyticFunctions.TryGet(call.Name, out var analytic))
+                return $"it uses {analytic.Name}, which looks at other rows and so can only be used in a table cell";
+            if (call.By != null)
+                return $"BY can only be used with analytic functions, not with {call.Name}";
+
+            if (BuiltIns.TryGet(call.Name, out var builtIn))
+            {
+                if (n < builtIn.MinArgs || (builtIn.MaxArgs >= 0 && n > builtIn.MaxArgs))
+                    return $"{builtIn.Name} expects {builtIn.ArgumentRange} argument(s) but is given {n}. Usage: {FunctionCatalog.Usage(builtIn.Name)}";
+            }
+            else if (table._byName.TryGetValue(call.Name, out var callee))
+            {
+                if (callee.Body != null && callee.Parameters.Count != n)
+                    return $"{callee.Name} expects {callee.Parameters.Count} argument(s) but is given {n}. Usage: {callee.Usage}";
+            }
+            else
+            {
+                string hint = FunctionCatalog.DidYouMean(call.Name, FunctionCatalog.AllNames(table));
+                return hint.Length == 0
+                    ? $"it calls the unknown function '{call.Name}'"
+                    : $"it calls the unknown function '{call.Name}'.{hint}";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Recursion is not allowed: the functions that call each other in a loop are all marked invalid.</summary>
+    private static void MarkRecursion(List<CustomFunction> all, FunctionTable table, List<string> problems)
+    {
+        var state = new Dictionary<CustomFunction, int>(); // 1 = being visited, 2 = finished
+        var stack = new List<CustomFunction>();
+
+        void Visit(CustomFunction function)
+        {
+            state[function] = 1;
+            stack.Add(function);
+
+            foreach (var call in function.Calls)
+            {
+                if (!table._byName.TryGetValue(call.Name, out var callee) || callee.Error != null) continue;
+
+                if (!state.TryGetValue(callee, out int s))
+                {
+                    Visit(callee);
+                }
+                else if (s == 1)
+                {
+                    var loop = stack.Skip(stack.IndexOf(callee)).ToList();
+                    string path = string.Join(" -> ", loop.Select(f => f.Name).Append(callee.Name));
+                    string message = $"it is part of a recursive call chain ({path})";
+                    foreach (var member in loop) member.Error = message;
+                    problems.Add($"Function '{callee.Name}': {message}");
+                }
+            }
+
+            stack.RemoveAt(stack.Count - 1);
+            state[function] = 2;
+        }
+
+        foreach (var function in all)
+            if (function.Error == null && !state.ContainsKey(function))
+                Visit(function);
+    }
+}

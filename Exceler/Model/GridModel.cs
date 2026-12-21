@@ -1,0 +1,610 @@
+namespace Exceler;
+
+/// <summary>
+/// The table behind a <see cref="GridEditor"/>: plain data with no UI. Columns and rows are added
+/// from code. Cell text may contain line breaks; they are stored as '\n'.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each cell stores its <em>source</em>: exactly what the user typed. A source starting with a single '=' is a
+/// formula (see <see cref="FormulaSyntax"/>); anything else is literal text, with "==" escaping a leading '='.
+/// <see cref="GetSource"/> and <see cref="SetCell"/> work with source; <see cref="GetCell"/> returns what the cell
+/// shows, which for a formula is its computed result.
+/// </para>
+/// <para>
+/// Formulas refer to other columns of the same row by name, so a column can mix formula and literal cells.
+/// Results are computed on demand and cached per row. A formula that depends on itself shows #CYCLE! instead
+/// of looping.
+/// </para>
+/// <para>
+/// Analytic functions (RUNNING_SUM, LAG, RANK, ...) look at other rows. Each distinct call is computed once for
+/// the whole table, as a vector, the first time any row needs it. Any change to the table bumps a generation counter
+/// that discards those vectors and, lazily, every cached row that used one; rows that used none keep their cache.
+/// </para>
+/// </remarks>
+public sealed class GridModel
+{
+    public const int MinColumnWidth = 20;
+    public const int MinRowHeight = 10;
+
+    private readonly List<GridColumn> _columns = new();
+    private readonly List<List<string>> _rows = new();       // cell source text
+    private readonly List<int> _rowHeights = new();          // pixels; 0 = automatic (fits the text)
+    private readonly List<int> _rowLines = new();            // most lines in any cell of a row WITHOUT formulas; a row with formulas measures itself when evaluated
+    private readonly List<int> _formulaCounts = new();       // formula cells in each row
+    private readonly List<int> _columnFormulaCounts = new(); // formula cells in each column
+    private readonly List<RowResult?> _results = new();      // computed cells of each row; null = not computed yet
+    private readonly FormulaEngine _engine = new();
+    private readonly Dictionary<CallNode, AnalyticVector> _vectors = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<CallNode> _vectorsInProgress = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<CallNode, FormulaValue> _cycles = new(ReferenceEqualityComparer.Instance); // calls reached again while being computed
+    private int _generation;                                 // bumped by every change that can alter an analytic result
+    private RowScope? _evalScope;                            // reused to evaluate one row at a time
+    private IReadOnlyList<KeyValuePair<string, string>> _functionDefinitions = Array.Empty<KeyValuePair<string, string>>();
+    private Dictionary<string, int>? _exactNames;            // header -> column, rebuilt when columns change
+    private Dictionary<string, int>? _foldedNames;           // the same, ignoring case
+    private int _updateDepth;
+    private bool _pendingColumns;
+    private bool _pendingColumnSchema;
+    private int _pendingFirstRow = int.MaxValue;
+
+    /// <summary>Rows or columns were added/removed, or a row height / column width changed.</summary>
+    public event EventHandler<StructureChangedEventArgs>? StructureChanged;
+
+    /// <summary>The source of one cell changed. Other formula cells in the same row may have changed with it.</summary>
+    public event EventHandler<CellChangedEventArgs>? CellChanged;
+
+    public IReadOnlyList<GridColumn> Columns => _columns;
+    public int ColumnCount => _columns.Count;
+    public int RowCount => _rows.Count;
+
+    /// <summary>
+    /// Batch many Add* calls so listeners are notified once, at EndUpdate.
+    /// Strongly recommended when loading more than a few hundred rows.
+    /// </summary>
+    public void BeginUpdate() => _updateDepth++;
+
+    public void EndUpdate()
+    {
+        if (_updateDepth > 0) _updateDepth--;
+        if (_updateDepth > 0) return;
+        if (!_pendingColumns && _pendingFirstRow == int.MaxValue) return;
+
+        var args = new StructureChangedEventArgs(_pendingColumns, _pendingFirstRow, _pendingColumnSchema);
+        _pendingColumns = false;
+        _pendingColumnSchema = false;
+        _pendingFirstRow = int.MaxValue;
+        StructureChanged?.Invoke(this, args);
+    }
+
+    private void RaiseStructureChanged(bool columns, int firstRow, bool columnSchema = false)
+    {
+        if (_updateDepth > 0)
+        {
+            _pendingColumns |= columns;
+            _pendingColumnSchema |= columnSchema;
+            _pendingFirstRow = Math.Min(_pendingFirstRow, firstRow);
+            return;
+        }
+        StructureChanged?.Invoke(this, new StructureChangedEventArgs(columns, firstRow, columnSchema));
+    }
+
+    public int AddColumn(string header, int width = 120)
+    {
+        InsertColumn(_columns.Count, header, width);
+        return _columns.Count - 1;
+    }
+
+    public void InsertColumn(int index, string header, int width = 120)
+    {
+        if (index < 0 || index > _columns.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        if (string.IsNullOrWhiteSpace(header))
+            throw new ArgumentException("Column header cannot be empty.", nameof(header));
+
+        _columns.Insert(index, new GridColumn(header, Math.Max(MinColumnWidth, width)));
+        _columnFormulaCounts.Insert(index, 0);
+        foreach (var row in _rows) row.Insert(index, string.Empty);
+        _exactNames = _foldedNames = null;
+
+        // A new name can make a formula's reference resolve where it used to be #NAME?.
+        int firstChangedRow = RefreshFormulaRows();
+        RaiseStructureChanged(true, firstChangedRow, columnSchema: true);
+    }
+
+    public void RemoveColumn(int column)
+    {
+        if (column < 0 || column >= _columns.Count)
+            throw new ArgumentOutOfRangeException(nameof(column));
+
+        _columns.RemoveAt(column);
+        _columnFormulaCounts.RemoveAt(column);
+        _exactNames = _foldedNames = null;
+
+        int firstChangedRow = int.MaxValue;
+        for (int r = 0; r < _rows.Count; r++)
+        {
+            var row = _rows[r];
+            if (FormulaSyntax.IsFormula(row[column])) _formulaCounts[r]--;
+            row.RemoveAt(column);
+            _results[r] = null;
+
+            if (_formulaCounts[r] == 0)
+            {
+                int lines = CountSourceLines(r);
+                if (_rowLines[r] != lines)
+                {
+                    _rowLines[r] = lines;
+                    if (firstChangedRow == int.MaxValue)
+                        firstChangedRow = r;
+                }
+            }
+        }
+        Touch();
+        if (_formulaCounts.Any(n => n > 0)) firstChangedRow = 0; // results, and so row heights, may have changed anywhere
+
+        RaiseStructureChanged(true, firstChangedRow, columnSchema: true);
+    }
+
+    /// <summary>
+    /// Renames a column. Formulas name columns, so every formula that refers to this one is rewritten to use the
+    /// new name (spacing and everything else the user typed is left alone).
+    /// </summary>
+    public void RenameColumn(int column, string header)
+    {
+        if (column < 0 || column >= _columns.Count)
+            throw new ArgumentOutOfRangeException(nameof(column));
+        if (string.IsNullOrWhiteSpace(header))
+            throw new ArgumentException("Column header cannot be empty.", nameof(header));
+        if (_columns[column].Header == header) return;
+
+        // Names are resolved against the old headers, so the rewrite happens before the header changes.
+        bool rewritten = false;
+        var rewrites = new Dictionary<string, string>(StringComparer.Ordinal); // identical formulas are rewritten once
+        for (int r = 0; r < _rows.Count; r++)
+        {
+            if (_formulaCounts[r] == 0) continue;
+            var cells = _rows[r];
+            for (int c = 0; c < cells.Count; c++)
+            {
+                string source = cells[c];
+                if (!FormulaSyntax.IsFormula(source)) continue;
+
+                if (!rewrites.TryGetValue(source, out string? updated))
+                {
+                    updated = FormulaRewriter.RenameColumn(source, ResolveColumn, column, header);
+                    rewrites[source] = updated;
+                }
+                if (updated != source)
+                {
+                    cells[c] = updated;
+                    rewritten = true;
+                }
+            }
+        }
+
+        _columns[column] = _columns[column] with { Header = header };
+        _exactNames = _foldedNames = null;
+
+        int firstChangedRow = RefreshFormulaRows();
+        // Rewritten formulas make older undo entries (which hold the old names) unreliable, so treat it as a schema change.
+        RaiseStructureChanged(true, firstChangedRow, columnSchema: rewritten);
+    }
+
+    /// <summary>Adds a row. Missing values become empty strings, extra values are ignored.</summary>
+    public int AddRow(params string[] values)
+    {
+        var row = new List<string>(_columns.Count);
+        for (int c = 0; c < _columns.Count; c++)
+        {
+            string text = c < values.Length && values[c] != null
+                ? TextLines.NormalizeNewlines(values[c])
+                : string.Empty;
+            row.Add(text);
+        }
+
+        _rows.Add(row);
+        _rowHeights.Add(0);
+        int formulas = CountFormulas(row);
+        _formulaCounts.Add(formulas);
+        if (formulas > 0)
+            for (int c = 0; c < row.Count; c++)
+                if (FormulaSyntax.IsFormula(row[c])) _columnFormulaCounts[c]++;
+        _results.Add(null);
+        int index = _rows.Count - 1;
+        _rowLines.Add(formulas == 0 ? CountSourceLines(index) : 1);
+        Touch(); // a new row changes every total, rank and neighbour
+        RaiseStructureChanged(false, index);
+        return index;
+    }
+
+    public void SetColumnWidth(int column, int width)
+    {
+        int w = Math.Max(MinColumnWidth, width);
+        if (_columns[column].Width == w) return;
+        _columns[column] = _columns[column] with { Width = w };
+        RaiseStructureChanged(true, int.MaxValue);
+    }
+
+    /// <summary>Pixel height set for a row, or 0 when the row sizes itself to its text.</summary>
+    public int GetRowHeight(int row) => _rowHeights[row];
+
+    /// <summary>Sets a fixed row height in pixels. Pass 0 (or less) to go back to automatic height.</summary>
+    public void SetRowHeight(int row, int height)
+    {
+        int h = height <= 0 ? 0 : Math.Max(MinRowHeight, height);
+        if (_rowHeights[row] == h) return;
+        _rowHeights[row] = h;
+        RaiseStructureChanged(false, row);
+    }
+
+    /// <summary>The number of text lines in the row's tallest cell, as displayed (at least 1).</summary>
+    public int GetRowLines(int row) => _formulaCounts[row] == 0 ? _rowLines[row] : ResultsFor(row).Lines;
+
+    // ── cells ───────────────────────────────────────────────────────────
+
+    /// <summary>What the cell shows: a literal's text (minus the escaping '=' of "=="), or a formula's result.</summary>
+    public string GetCell(int row, int column)
+    {
+        string source = _rows[row][column];
+        if (!FormulaSyntax.IsFormula(source))
+            return FormulaSyntax.LiteralDisplay(source);
+        return ResultsFor(row).Cells[column].Display ?? string.Empty;
+    }
+
+    /// <summary>What was typed into the cell. This is what gets saved, edited, undone and copied between cells.</summary>
+    public string GetSource(int row, int column) => _rows[row][column];
+
+    /// <summary>How many cells of the column hold a formula.</summary>
+    public int GetFormulaCount(int column) => _columnFormulaCounts[column];
+
+    /// <summary>True when the cell holds a formula (even one that fails to evaluate).</summary>
+    public bool IsFormula(int row, int column) => FormulaSyntax.IsFormula(_rows[row][column]);
+
+    /// <summary>For a formula cell that shows an error (#NAME?, #DIV/0!, ...), an explanation; otherwise null.</summary>
+    public string? GetCellError(int row, int column) =>
+        FormulaSyntax.IsFormula(_rows[row][column]) ? ResultsFor(row).Cells[column].Error : null;
+
+    /// <summary>Sets the cell's source text (a formula if it starts with a single '=').</summary>
+    public void SetCell(int row, int column, string value)
+    {
+        value = TextLines.NormalizeNewlines(value ?? string.Empty);
+        var cells = _rows[row];
+        string old = cells[column];
+        if (old == value) return;
+
+        cells[column] = value;
+        int formulaChange = (FormulaSyntax.IsFormula(value) ? 1 : 0) - (FormulaSyntax.IsFormula(old) ? 1 : 0);
+        _formulaCounts[row] += formulaChange;
+        _columnFormulaCounts[column] += formulaChange;
+        _results[row] = null;
+        if (_formulaCounts[row] == 0) _rowLines[row] = CountSourceLines(row);
+        Touch();
+
+        CellChanged?.Invoke(this, new CellChangedEventArgs(row, column));
+    }
+
+    /// <summary>How many formula cells (across all rows) refer to the column; used to warn before dropping it.</summary>
+    public int CountFormulasReferencing(int column)
+    {
+        var memo = new Dictionary<string, bool>(StringComparer.Ordinal);
+        int count = 0;
+        for (int r = 0; r < _rows.Count; r++)
+        {
+            if (_formulaCounts[r] == 0) continue;
+            foreach (string source in _rows[r])
+            {
+                if (!FormulaSyntax.IsFormula(source)) continue;
+                if (!memo.TryGetValue(source, out bool refers))
+                {
+                    refers = _engine.GetFormula(source).References.Any(name => ResolveColumn(name) == column);
+                    memo[source] = refers;
+                }
+                if (refers) count++;
+            }
+        }
+        return count;
+    }
+
+    // ── custom functions ────────────────────────────────────────────────
+
+    /// <summary>
+    /// The table's custom functions as (name, definition) pairs, sorted by name. A definition reads
+    /// <c>price, cost =&gt; (price - cost) / price</c>.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, string>> FunctionDefinitions => _functionDefinitions;
+
+    /// <summary>
+    /// Replaces the table's custom functions. Every definition is kept as given (so nothing is lost on save), even
+    /// one that is invalid; the returned list describes each problem, and an invalid function shows #NAME? when called.
+    /// </summary>
+    public IReadOnlyList<string> SetFunctionDefinitions(IEnumerable<KeyValuePair<string, string>> definitions)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+
+        var list = definitions
+            .Select(d => new KeyValuePair<string, string>(d.Key, TextLines.NormalizeNewlines(d.Value ?? string.Empty)))
+            .OrderBy(d => d.Key, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(d => d.Key, StringComparer.Ordinal)
+            .ToList();
+
+        var problems = new List<string>();
+        _engine.Functions = FunctionTable.Build(list, problems);
+        _functionDefinitions = list;
+        _evalScope = null; // its evaluator holds the old function table
+
+        if (_formulaCounts.Any(n => n > 0))
+        {
+            RefreshFormulaRows();
+            RaiseStructureChanged(false, 0); // results (and perhaps row heights) changed; relayout and repaint
+        }
+        return problems;
+    }
+
+    // ── evaluation ──────────────────────────────────────────────────────
+
+    /// <summary>The outcome of one formula cell as shown: its text and, if it is an error, the explanation.</summary>
+    private readonly record struct CellResult(string? Display, string? Error);
+
+    /// <summary>The computed cells of one row, and what it takes for them to stay valid.</summary>
+    private sealed class RowResult
+    {
+        public RowResult(CellResult[] cells, bool usesAnalytics, int generation, int lines)
+        {
+            Cells = cells;
+            UsesAnalytics = usesAnalytics;
+            Generation = generation;
+            Lines = lines;
+        }
+
+        public CellResult[] Cells { get; }
+
+        /// <summary>True if the row looked at other rows, so changes elsewhere in the table can invalidate it.</summary>
+        public bool UsesAnalytics { get; }
+
+        public int Generation { get; }
+
+        /// <summary>The most text lines in any cell, as displayed.</summary>
+        public int Lines { get; }
+    }
+
+    /// <summary>Column for a name used in a formula: an exact match, else a case-insensitive one; -1 if none.</summary>
+    internal int ResolveColumn(string name)
+    {
+        if (_exactNames == null || _foldedNames == null)
+        {
+            _exactNames = new Dictionary<string, int>(StringComparer.Ordinal);
+            _foldedNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _columns.Count; i++)
+            {
+                _exactNames.TryAdd(_columns[i].Header, i);
+                _foldedNames.TryAdd(_columns[i].Header, i);
+            }
+        }
+
+        if (_exactNames.TryGetValue(name, out int index)) return index;
+        return _foldedNames.TryGetValue(name, out index) ? index : -1;
+    }
+
+    /// <summary>
+    /// The explanation for a name that is not a column. A function written without its parentheses, or a typo close to a
+    /// real column, gets a pointer to what was probably meant.
+    /// </summary>
+    internal string DescribeUnknownColumn(string name)
+    {
+        string message = $"Unknown column '{name}'";
+        if (FunctionCatalog.TryGet(name, out var info))
+            return $"{message}. {info.Name} is a function; write it as {info.Signature}";
+        if (_engine.Functions.TryGet(name, out var custom))
+            return $"{message}. {custom.Name} is a custom function; write it as {custom.Usage}";
+
+        string hint = FunctionCatalog.DidYouMean(name, _columns.Select(c => c.Header));
+        return hint.Length == 0 ? message : message + "." + hint;
+    }
+
+    /// <summary>
+    /// Something changed that can alter what an analytic function says about any row: forget the computed vectors, and
+    /// (lazily, by generation) every cached row that used one.
+    /// </summary>
+    private void Touch()
+    {
+        _generation++;
+        if (_vectors.Count > 0) _vectors.Clear();
+    }
+
+    /// <summary>Computed cells of a row, evaluating the row's formulas if that hasn't been done since it (or what it depends on) last changed.</summary>
+    private RowResult ResultsFor(int row)
+    {
+        var cached = _results[row];
+        if (cached != null && (!cached.UsesAnalytics || cached.Generation == _generation))
+            return cached;
+
+        var scope = _evalScope ??= new RowScope(this);
+        scope.Reset(row);
+
+        var cells = _rows[row];
+        var results = new CellResult[cells.Count];
+        int lines = 1;
+        for (int c = 0; c < results.Length; c++)
+        {
+            string text;
+            if (FormulaSyntax.IsFormula(cells[c]))
+            {
+                var value = scope.Cell(c);
+                text = value.ToDisplay();
+                results[c] = new CellResult(text, value.IsError ? value.Detail ?? text : null);
+            }
+            else
+            {
+                text = cells[c]; // a literal shows its source, give or take one escaping '='
+            }
+            lines = Math.Max(lines, TextLines.CountLines(text));
+        }
+
+        var computed = new RowResult(results, scope.UsedAnalytics, _generation, lines);
+        _results[row] = computed;
+        return computed;
+    }
+
+    /// <summary>
+    /// The answer of an analytic call for the whole table. It is computed the first time any row needs it and shared by
+    /// every cell whose formula contains the same call. Reaching a call that is still being computed means its argument
+    /// depends on the very cells it feeds, which every affected cell reports as #CYCLE!.
+    /// </summary>
+    private AnalyticVector GetAnalyticVector(CallNode call, AnalyticFunction function, string? ownerColumn)
+    {
+        if (_vectors.TryGetValue(call, out var cached)) return cached;
+
+        if (!_vectorsInProgress.Add(call))
+        {
+            string where = ownerColumn == null ? string.Empty : $" in column '{ownerColumn}'";
+            var cycle = FormulaValue.Error(FormulaErrors.Cycle,
+                $"Circular reference through {function.Name}(){where}: its argument depends on its own result");
+            _cycles[call] = cycle; // remembered so the outer computation can mark the whole call, not just some rows
+            return AnalyticVector.Uniform(cycle);
+        }
+
+        try
+        {
+            var scratch = new RowScope(this); // separate from the row being evaluated, which is mid-calculation
+            var vector = AnalyticCompute.Run(function, call, _rows.Count, (expression, row) =>
+            {
+                scratch.Reset(row);
+                return scratch.Evaluate(expression);
+            });
+
+            // If computing it reached itself, every row is in the loop, including a LAG's first row that would
+            // otherwise slip through on its default value.
+            if (_cycles.Remove(call, out var cycle))
+                vector = AnalyticVector.Uniform(cycle);
+
+            _vectors[call] = vector;
+            return vector;
+        }
+        finally
+        {
+            _vectorsInProgress.Remove(call);
+            _cycles.Remove(call);
+        }
+    }
+
+    /// <summary>
+    /// Forgets every computed result. Returns 0 (re-measure from the first row) when any row has formulas, since the
+    /// heights of such rows depend on results; otherwise int.MaxValue.
+    /// </summary>
+    private int RefreshFormulaRows()
+    {
+        for (int r = 0; r < _results.Count; r++)
+            _results[r] = null;
+        Touch();
+        return _formulaCounts.Any(n => n > 0) ? 0 : int.MaxValue;
+    }
+
+    private static int CountFormulas(List<string> cells)
+    {
+        int n = 0;
+        foreach (string cell in cells)
+            if (FormulaSyntax.IsFormula(cell)) n++;
+        return n;
+    }
+
+    /// <summary>For a row without formulas: the number of text lines in its tallest cell (at least 1).</summary>
+    private int CountSourceLines(int row)
+    {
+        int lines = 1;
+        foreach (string cell in _rows[row])
+            lines = Math.Max(lines, TextLines.CountLines(cell));
+        return lines;
+    }
+
+    /// <summary>
+    /// Evaluates formula cells of one row at a time (reset it to move to another row). A cell is evaluated at most once
+    /// per pass; reaching a cell that is still being evaluated means the formulas depend on each other in a loop, which
+    /// every cell in the loop reports as #CYCLE! with the path. It also answers the row's analytic calls, using the
+    /// table's shared vectors.
+    /// </summary>
+    private sealed class RowScope : IReferenceResolver, IAnalyticHost
+    {
+        private readonly GridModel _model;
+        private readonly FormulaEvaluator _evaluator;
+        private readonly List<int> _stack = new(); // columns being evaluated, outermost first
+        private FormulaValue[] _values = Array.Empty<FormulaValue>();
+        private byte[] _state = Array.Empty<byte>(); // 0 = not evaluated, 1 = being evaluated, 2 = done
+        private int _row;
+
+        public RowScope(GridModel model)
+        {
+            _model = model;
+            _evaluator = model._engine.CreateEvaluator(this, this);
+        }
+
+        /// <summary>True once this row has consulted an analytic result, so it depends on other rows.</summary>
+        public bool UsedAnalytics { get; private set; }
+
+        public void Reset(int row)
+        {
+            _row = row;
+            int n = _model._columns.Count;
+            if (_values.Length != n)
+            {
+                _values = new FormulaValue[n];
+                _state = new byte[n];
+            }
+            else
+            {
+                Array.Clear(_values);
+                Array.Clear(_state);
+            }
+            _stack.Clear();
+            UsedAnalytics = false;
+        }
+
+        /// <summary>Evaluates an expression as it stands on the current row (used to feed analytic functions).</summary>
+        public FormulaValue Evaluate(FormulaNode expression) => _evaluator.Eval(expression);
+
+        public FormulaValue Resolve(string name)
+        {
+            int column = _model.ResolveColumn(name);
+            return column < 0
+                ? FormulaValue.Error(FormulaErrors.Name, _model.DescribeUnknownColumn(name))
+                : Cell(column);
+        }
+
+        public AnalyticResult Lookup(CallNode call, AnalyticFunction function)
+        {
+            UsedAnalytics = true;
+            string? owner = _stack.Count > 0 ? _model._columns[_stack[^1]].Header : null;
+            return _model.GetAnalyticVector(call, function, owner).At(_row);
+        }
+
+        /// <summary>The value of a cell of this row: a literal is read as it is, a formula is evaluated.</summary>
+        public FormulaValue Cell(int column)
+        {
+            string source = _model._rows[_row][column];
+            if (!FormulaSyntax.IsFormula(source))
+                return FormulaValue.ParseLiteral(FormulaSyntax.LiteralDisplay(source));
+
+            if (_state[column] == 2) return _values[column];
+
+            if (_state[column] == 1)
+            {
+                int start = _stack.IndexOf(column);
+                var path = _stack.Skip(start).Append(column).Select(i => _model._columns[i].Header);
+                return FormulaValue.Error(FormulaErrors.Cycle, "Circular reference: " + string.Join(" -> ", path));
+            }
+
+            _state[column] = 1;
+            _stack.Add(column);
+
+            var parsed = _model._engine.GetFormula(source);
+            var value = parsed.Root == null
+                ? FormulaValue.Error(FormulaErrors.Parse, parsed.Error ?? "The formula is not valid")
+                : _evaluator.Eval(parsed.Root);
+
+            _stack.RemoveAt(_stack.Count - 1);
+            _values[column] = value;
+            _state[column] = 2;
+            return value;
+        }
+    }
+}

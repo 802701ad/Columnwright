@@ -1,0 +1,296 @@
+using System.Buffers;
+using System.Globalization;
+using System.Text;
+using CsToml;
+using CsToml.Error;
+using CsToml.Formatter;
+using CsToml.Formatter.Resolver;
+using CsToml.Values;
+
+namespace Exceler;
+
+/// <summary>
+/// Converts between <see cref="GridModel"/> and its TOML text representation using CsToml.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Cells are written as their source text, so a formula appears exactly as typed (<c>Net = '=Qty * [Unit price]'</c>)
+/// and a literal that starts with '=' appears with the doubled escape (<c>Note = "==needs review"</c>). Reading is the
+/// same in reverse: values are taken verbatim and interpreted by <see cref="GridModel"/>.
+/// </para>
+/// <para>
+/// A table's custom functions live in an optional <c>[functions]</c> section ahead of the rows:
+/// <code>
+/// [functions]
+/// Margin = "price, cost =&gt; (price - cost) / price"
+/// </code>
+/// </para>
+/// </remarks>
+public static class GridTomlSerializer
+{
+    static GridTomlSerializer()
+    {
+        if (!TomlValueFormatterResolver.IsRegistered<GridModel>())
+            TomlValueFormatterResolver.Register(new GridModelTomlFormatter());
+    }
+
+    public static string Serialize(GridModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        // Written by hand rather than through CsTomlSerializer: its writer only emits valid TOML strings,
+        // which means escape sequences. HeredocToml picks escape-free forms instead (see its remarks).
+        // Windows CRLF throughout, for WinForms TextBox editing.
+        const string NewLine = "\r\n";
+        var sb = new StringBuilder();
+
+        if (model.FunctionDefinitions.Count > 0)
+        {
+            sb.Append("[functions]").Append(NewLine);
+            foreach (var (name, definition) in model.FunctionDefinitions)
+            {
+                HeredocToml.AppendKeyValue(sb, name, definition, NewLine);
+                sb.Append(NewLine);
+            }
+            if (model.RowCount > 0) sb.Append(NewLine);
+        }
+
+        for (int r = 0; r < model.RowCount; r++)
+        {
+            if (r > 0) sb.Append(NewLine);
+            sb.Append("[[rows]]").Append(NewLine);
+
+            for (int c = 0; c < model.ColumnCount; c++)
+            {
+                HeredocToml.AppendKeyValue(sb, model.Columns[c].Header, model.GetSource(r, c), NewLine);
+                sb.Append(NewLine);
+            }
+        }
+
+        if (sb.Length >= NewLine.Length)
+            sb.Length -= NewLine.Length;
+        return sb.ToString();
+    }
+
+    public static GridModel Deserialize(string tomlText, GridModel? previousModel = null)
+    {
+        ArgumentNullException.ThrowIfNull(tomlText);
+        // Heredoc values (key = <<TAG ... TAG) aren't TOML; rewrite them into plain TOML strings first.
+        // Line numbers are preserved, so CsToml's error messages still match the editor.
+        byte[] utf8 = Encoding.UTF8.GetBytes(HeredocToml.ExpandHeredocs(tomlText));
+        var model = CsTomlSerializer.Deserialize<GridModel>(utf8);
+
+        if (previousModel != null && model.ColumnCount > 0)
+        {
+            var previousWidths = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var col in previousModel.Columns)
+                previousWidths.TryAdd(col.Header, col.Width);
+
+            for (int c = 0; c < model.ColumnCount; c++)
+            {
+                if (previousWidths.TryGetValue(model.Columns[c].Header, out int width))
+                    model.SetColumnWidth(c, width);
+            }
+        }
+
+        return model;
+    }
+
+    public static string FormatErrorMessage(Exception ex)
+    {
+        if (ex is CsTomlSerializeException { ParseExceptions.Count: > 0 } parseEx)
+        {
+            var lines = parseEx.ParseExceptions
+                .Take(5)
+                .Select(e => $"Line {e.LineNumber}: {e.InnerException?.Message ?? e.Message}");
+            string extra = parseEx.ParseExceptions.Count > 5
+                ? $"\n...and {parseEx.ParseExceptions.Count - 5} more error(s)."
+                : string.Empty;
+            return string.Join("\n", lines) + extra;
+        }
+        return ex.Message;
+    }
+
+    private sealed class GridModelTomlFormatter : ITomlValueFormatter<GridModel>
+    {
+        public GridModel Deserialize(ref TomlDocumentNode rootNode, CsTomlSerializerOptions options)
+        {
+            var colList = new List<string>();
+            var colSet = new HashSet<string>(StringComparer.Ordinal);
+            var rowMaps = new List<Dictionary<string, string>>();
+            var functionDefinitions = ReadFunctions(rootNode);
+
+            // First pass over records: collect all implicit columns and cell values.
+            var rowsNode = rootNode["rows"u8];
+            if (rowsNode.HasValue)
+            {
+                if (!rowsNode.TryGetArray(out var rowArray))
+                    throw new FormatException("'rows' must be a TOML array of tables ([[rows]]).");
+
+                ReadRows(rowArray, colList, colSet, rowMaps);
+            }
+            else if (rootNode.TryGetObject(out var rootObj) && rootObj is IDictionary<object, object> rootDict)
+            {
+                // Fallback: if the user wrote a single [[TableName]] array of tables instead of [[rows]].
+                object[]? candidateRows = null;
+                int arrayCount = 0;
+                foreach (var kv in rootDict)
+                {
+                    if (kv.Value is object[] arr && arr.All(item => item is IDictionary<object, object>))
+                    {
+                        candidateRows = arr;
+                        arrayCount++;
+                    }
+                }
+
+                if (arrayCount == 1 && candidateRows != null)
+                    ReadObjectRows(candidateRows, colList, colSet, rowMaps);
+            }
+
+            // Second pass: build columns and populate rows aligned to all discovered columns.
+            var model = new GridModel();
+            model.BeginUpdate();
+            foreach (var col in colList)
+                model.AddColumn(col, GridColumn.DefaultWidthFor(col));
+
+            // Functions go in before the rows so the first evaluation of each row already knows them. Here the
+            // user is editing the text, so a bad definition is reported (like any other TOML error) rather than kept.
+            var problems = model.SetFunctionDefinitions(functionDefinitions);
+            if (problems.Count > 0)
+                throw new FormatException(string.Join("\n", problems));
+
+            foreach (var rowMap in rowMaps)
+            {
+                var values = new string[colList.Count];
+                for (int c = 0; c < colList.Count; c++)
+                    values[c] = rowMap.TryGetValue(colList[c], out var value) ? value : string.Empty;
+                model.AddRow(values);
+            }
+            model.EndUpdate();
+            return model;
+        }
+
+        // Plain-TOML path (escaped strings). GridTomlSerializer.Serialize does not use this; it writes
+        // heredocs via HeredocToml. Kept so CsTomlSerializer.Serialize(GridModel) still works if called directly;
+        // it writes the rows only, so custom functions are not part of it.
+        public void Serialize<TBufferWriter>(ref Utf8TomlDocumentWriter<TBufferWriter> writer, GridModel target, CsTomlSerializerOptions options)
+            where TBufferWriter : IBufferWriter<byte>
+        {
+            writer.BeginScope();
+
+            for (int r = 0; r < target.RowCount; r++)
+            {
+                if (r > 0) writer.WriteNewLine();
+                writer.BeginArrayOfTablesHeader();
+                writer.WriteBareKey("rows"u8, skipValidation: true);
+                writer.EndArrayOfTablesHeader();
+                writer.WriteNewLine();
+
+                for (int c = 0; c < target.ColumnCount; c++)
+                {
+                    writer.WriteKey(Encoding.UTF8.GetBytes(target.Columns[c].Header));
+                    writer.WriteEqual();
+                    writer.WriteString(target.GetSource(r, c));
+                    writer.EndKeyValue(c == target.ColumnCount - 1 && r == target.RowCount - 1);
+                }
+            }
+
+            writer.EndScope();
+        }
+
+        /// <summary>Reads the optional [functions] table: each key is a function name, each value its definition text.</summary>
+        private static List<KeyValuePair<string, string>> ReadFunctions(TomlDocumentNode rootNode)
+        {
+            var functions = new List<KeyValuePair<string, string>>();
+
+            var functionsNode = rootNode["functions"u8];
+            if (!functionsNode.HasValue) return functions;
+
+            if (functionsNode.HasNodeOnly)
+            {
+                // A [functions] header: its entries are child nodes.
+                foreach (var entry in functionsNode)
+                {
+                    string name = entry.Key.TryGetString(out string key) ? key : string.Empty;
+                    if (!entry.Value.TryGetString(out string definition))
+                        throw NotAString(name);
+                    functions.Add(new KeyValuePair<string, string>(name, definition));
+                }
+            }
+            else if (functionsNode.TryGetObject(out var obj) && obj is IDictionary<object, object> dict)
+            {
+                // An inline table:  functions = { Twice = "x => x * 2" }
+                foreach (var kv in dict)
+                {
+                    string name = Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty;
+                    if (kv.Value is not string definition)
+                        throw NotAString(name);
+                    functions.Add(new KeyValuePair<string, string>(name, definition));
+                }
+            }
+            else
+            {
+                throw new FormatException("'functions' must be a TOML table ([functions]).");
+            }
+
+            return functions;
+        }
+
+        private static FormatException NotAString(string functionName) =>
+            new($"The function '{functionName}' must be a string such as: {functionName} = \"x => x * 2\"");
+
+        private static void ReadRows(
+            IReadOnlyList<TomlValue> rowArray,
+            List<string> colList,
+            HashSet<string> colSet,
+            List<Dictionary<string, string>> rowMaps)
+        {
+            foreach (var rowVal in rowArray)
+            {
+                if (!rowVal.TryGetObject(out var obj) || obj is not IDictionary<object, object> dict)
+                    throw new FormatException("Each entry in [[rows]] must be a TOML table.");
+
+                rowMaps.Add(ReadRowDictionary(dict, colList, colSet));
+            }
+        }
+
+        private static void ReadObjectRows(
+            object[] rows,
+            List<string> colList,
+            HashSet<string> colSet,
+            List<Dictionary<string, string>> rowMaps)
+        {
+            foreach (var item in rows)
+            {
+                if (item is not IDictionary<object, object> dict)
+                    throw new FormatException("Each row entry must be a TOML table.");
+
+                rowMaps.Add(ReadRowDictionary(dict, colList, colSet));
+            }
+        }
+
+        private static Dictionary<string, string> ReadRowDictionary(
+            IDictionary<object, object> dict,
+            List<string> colList,
+            HashSet<string> colSet)
+        {
+            var rowMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var kv in dict)
+            {
+                string key = Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty;
+                if (colSet.Add(key))
+                    colList.Add(key);
+                rowMap[key] = FormatTomlValue(kv.Value);
+            }
+            return rowMap;
+        }
+
+        private static string FormatTomlValue(object? value) => value switch
+        {
+            null => string.Empty,
+            string s => s,
+            object[] arr => string.Join(", ", arr.Select(FormatTomlValue)),
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty
+        };
+    }
+}

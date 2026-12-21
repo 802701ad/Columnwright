@@ -1,0 +1,78 @@
+namespace Exceler;
+
+/// <summary>
+/// How the text stored in a cell is interpreted. The stored text is always the source, verbatim:
+/// <code>
+/// =Qty * [Unit price]     formula (a single leading '=')
+/// ==needs review          the literal text "=needs review" (a doubled leading '=' escapes one '=')
+/// anything else           literal text
+/// </code>
+/// Nothing is re-encoded on save or load, so SQLite and TOML hold exactly what the user typed, and a
+/// column can freely mix formula cells and literal cells.
+/// </summary>
+internal static class FormulaSyntax
+{
+    /// <summary>True for a single leading '=' (including a lone "=", which then fails to parse).</summary>
+    public static bool IsFormula(string source) =>
+        source.Length > 0 && source[0] == '=' && (source.Length == 1 || source[1] != '=');
+
+    /// <summary>True for text starting with "==": a literal that displays with one '=' removed.</summary>
+    public static bool IsEscapedLiteral(string source) =>
+        source.Length > 1 && source[0] == '=' && source[1] == '=';
+
+    /// <summary>What a literal cell shows: the source, minus the escaping '=' if there is one.</summary>
+    public static string LiteralDisplay(string source) =>
+        IsEscapedLiteral(source) ? source.Substring(1) : source;
+
+    /// <summary>
+    /// True when the token at <paramref name="index"/> is the BY of an analytic call's partition clause rather than a
+    /// column that happens to be called BY. BY is a keyword only inside a call's parentheses: straight after an
+    /// argument (<c>f(x BY y)</c>), or first in the list when a key follows (<c>f(BY y)</c>). Elsewhere, such as
+    /// <c>f(BY)</c> or <c>f(a, BY)</c>, it is an ordinary column name. The parser and the rename rewriter both use this,
+    /// so they can never disagree.
+    /// </summary>
+    public static bool IsByKeyword(IReadOnlyList<Token> tokens, int index)
+    {
+        if (index < 1 || index + 1 >= tokens.Count) return false;
+        if (tokens[index].Kind != TokenKind.Ident || !tokens[index].Text.Equals("BY", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        switch (tokens[index - 1].Kind)
+        {
+            case TokenKind.Ident:
+                // "f(x BY BY)": the first BY is the keyword, so the second one is a column that happens to be called BY
+                return !IsByKeyword(tokens, index - 1);
+
+            case TokenKind.Number:
+            case TokenKind.Text:
+            case TokenKind.Bracket:
+            case TokenKind.RParen:
+                return true; // follows a complete argument
+
+            case TokenKind.LParen:
+                // first thing in a call's argument list, followed by the start of a key
+                return index >= 2 && tokens[index - 2].Kind == TokenKind.Ident
+                    && tokens[index + 1].Kind is TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.Ident;
+
+            default:
+                return false;
+        }
+    }
+
+    public static bool IsIdentifierStart(char c) => c == '_' || char.IsLetter(c);
+
+    public static bool IsIdentifierPart(char c) => c == '_' || char.IsLetterOrDigit(c);
+
+    /// <summary>True when the name can be written without brackets: letters, digits and '_', not starting with a digit.</summary>
+    public static bool IsBareIdentifier(string name)
+    {
+        if (name.Length == 0 || !IsIdentifierStart(name[0])) return false;
+        for (int i = 1; i < name.Length; i++)
+            if (!IsIdentifierPart(name[i])) return false;
+        return true;
+    }
+
+    /// <summary>A column name as it is written inside a formula: bare when possible, otherwise [bracketed].</summary>
+    public static string QuoteColumnName(string name) =>
+        IsBareIdentifier(name) ? name : "[" + name.Replace("]", "]]") + "]";
+}

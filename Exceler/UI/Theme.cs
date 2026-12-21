@@ -1,0 +1,31 @@
+namespace Exceler;
+
+/// <summary>Colors and fonts shared by the custom controls and the main form.</summary>
+internal static class Theme
+{
+    public const string MonoFontFamily = "Consolas";
+    public const float MonoFontSize = 10.5f;
+
+    /// <summary>Grid lines and bar borders.</summary>
+    public static readonly Color Border = Color.FromArgb(218, 220, 224);
+
+    /// <summary>Background of header strips and the sheet tab bar.</summary>
+    public static readonly Color ChromeBack = Color.FromArgb(243, 244, 246);
+
+    public static readonly Color Accent = Color.FromArgb(0, 120, 212);
+
+    /// <summary>Secondary text: headers and inactive tabs.</summary>
+    public static readonly Color MutedText = Color.FromArgb(60, 64, 67);
+
+    /// <summary>Primary text.</summary>
+    public static readonly Color Text = Color.FromArgb(32, 33, 36);
+
+    /// <summary>The result of a formula cell.</summary>
+    public static readonly Color FormulaText = Color.FromArgb(0, 90, 158);
+
+    /// <summary>A formula cell that shows an error (#NAME?, #DIV/0!, #CYCLE!, ...).</summary>
+    public static readonly Color ErrorText = Color.FromArgb(192, 0, 0);
+
+    /// <summary>The fixed-pitch font used for cell text and the TOML view (the cell editor assumes monospace).</summary>
+    public static Font CreateMonoFont() => new(MonoFontFamily, MonoFontSize);
+}

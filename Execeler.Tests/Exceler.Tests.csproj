@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests for the formula engine, the function catalog, the sample tables and the table model. These files have no UI or database dependencies,
+    so they are compiled straight from the app project (no copies):
+
+        dotnet run        (run it from this folder)
+
+    This folder deliberately sits beside the app project, not inside it, so the app's own build never sees it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Exceler\Model\**\*.cs" Link="Model\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Exceler\Data\TableEntry.cs" Link="Data\TableEntry.cs" />
+    <Compile Include="..\Exceler\Data\SampleTables.cs" Link="Data\SampleTables.cs" />
+    <Compile Include="FormulaTests.cs" />
+  </ItemGroup>
+
+</Project>

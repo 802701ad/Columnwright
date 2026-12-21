@@ -1,0 +1,1575 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace Exceler;
+
+// ════════════════════════════════════════════════════════════════════════
+//  CONTROL  -  everything is drawn and handled by hand: painting, scrolling,
+//  hit-testing, caret, selection, keyboard, mouse, clipboard, undo, and
+//  row / column resizing.
+//
+//  Layout (client coordinates):
+//
+//        ┌────────┬──────────────────────────────┬──┐
+//        │ corner │ column headers  (frozen row) │  │
+//        ├────────┼──────────────────────────────┤V │
+//        │ row    │ data area                    │  │
+//        │ numbers│ (scrolls both ways)          │  │
+//        │(frozen)│                              │  │
+//        ├────────┼──────────────────────────────┼──┤
+//        │        │ horizontal scroll bar        │  │
+//        └────────┴──────────────────────────────┴──┘
+//
+//  Rows have individual heights. A row with no fixed height grows to fit
+//  its tallest cell; dragging a row border fixes the height.
+// ════════════════════════════════════════════════════════════════════════
+
+public sealed class GridEditor : Control
+{
+    // ── look & feel ─────────────────────────────────────────────────────
+    private const int CellPad = 6;      // left/right padding inside a cell
+    private const int FormulaMarkWidth = 14;    // room kept at the right of a header for the f that marks a column of formulas
+    private const int FormulaMarkMinWidth = 70; // narrower columns keep all their room for the name
+    private const int TopPad = 4;       // space above the first line of text
+    private const int BorderGrab = 3;   // how close (px) the mouse must be to a header border to grab it
+    private const int WM_MOUSEHWHEEL = 0x020E;
+
+    private static readonly Color GridLineColor = Theme.Border;
+    private static readonly Color HeaderBackColor = Theme.ChromeBack;
+    private static readonly Color HeaderActiveColor = Color.FromArgb(214, 228, 247);
+    private static readonly Color HeaderTextColor = Theme.MutedText;
+    private static readonly Color AccentColor = Theme.Accent;
+    private static readonly Color SelectionColor = Color.FromArgb(173, 214, 255);
+
+    private const TextFormatFlags BaseText =
+        TextFormatFlags.Left | TextFormatFlags.SingleLine |
+        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+    private const TextFormatFlags TopClipped = BaseText | TextFormatFlags.Top;
+    private const TextFormatFlags TopEllipsis = TopClipped | TextFormatFlags.EndEllipsis;
+    private const TextFormatFlags MiddleClipped = BaseText | TextFormatFlags.VerticalCenter;
+    private const TextFormatFlags MiddleEllipsis = MiddleClipped | TextFormatFlags.EndEllipsis;
+
+    private const TextFormatFlags RowNumberText =
+        TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.SingleLine |
+        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+    private enum ResizeKind { None, Column, Row }
+
+    // ── parts ───────────────────────────────────────────────────────────
+    private GridModel _model = new();
+    private readonly VScrollBar _vBar = new() { TabStop = false, Visible = false };
+    private readonly HScrollBar _hBar = new() { TabStop = false, Visible = false };
+    private readonly System.Windows.Forms.Timer _blink = new();
+
+    // hover tips: a pause over a formula cell (or a column of formulas) explains it
+    private readonly ToolTip _hoverTip = new() { ShowAlways = true };
+    private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 450 };
+    private int _hoverRow = -1, _hoverCol = -1; // what a tip would be about; column -1 = nothing, row -1 = a column header
+    private Point _hoverPoint;
+    private bool _hoverShown;
+    private Font? _headerFont;
+
+    // ── metrics (pixels) ────────────────────────────────────────────────
+    private int _charW = 8;       // width of one character (monospace)
+    private int _lineH = 16;      // height of one line of text
+    private int _rowH = 24;       // height of a one-line row
+    private int _headerH = 24;    // height of the column-header strip
+    private int _rowHeaderW = 40; // width of the row-number strip
+    private int _contentW, _contentH; // total size of the table
+    private int _viewW, _viewH;       // size of the visible data area
+    private bool _showV, _showH;      // which scroll bars are needed
+    private int[] _colLeft = new int[1]; // x of each column's left edge (+ total width at the end)
+    private int[] _rowTop = new int[1];  // y of each row's top edge (+ total height at the end)
+    private int _rowCount;               // rows known to the current layout
+
+    // ── current cell and in-cell editing state ──────────────────────────
+    private int _curRow, _curCol;
+    private bool _editing;
+    private string _text = string.Empty; // the text being edited ('\n' separates lines)
+    private int _caret, _anchor;         // selection = [min, max) of the two
+    private int _editScroll;             // first visible character column while editing
+    private int _editTopLine;            // first visible line while editing (fixed-height rows)
+    private int _desiredCol;             // remembered column for Up/Down through short lines
+    private int _editLines = 1;          // line count of the text being edited
+    private int _editOtherLines = 1;     // tallest line count among the row's other cells
+    private bool _caretVisible = true;
+    private bool _dragSelecting;
+
+    // ── header-border resizing ──────────────────────────────────────────
+    private ResizeKind _resizeKind = ResizeKind.None;
+    private int _resizeIndex, _resizeStartPos, _resizeStartSize;
+
+    // ── undo / redo (cell level) ────────────────────────────────────────
+    private readonly record struct CellEdit(int Row, int Col, string Old, string New);
+    private readonly Stack<CellEdit> _undo = new();
+    private readonly Stack<CellEdit> _redo = new();
+
+    public event EventHandler? CurrentCellChanged;
+    public event EventHandler? EditingChanged;
+
+    /// <summary>The text or caret of the cell being edited changed (raised on every keystroke and caret move while editing).</summary>
+    public event EventHandler? EditTextChanged;
+    public event EventHandler<ColumnContextMenuEventArgs>? ColumnContextMenuRequested;
+
+    public GridEditor()
+    {
+        SetStyle(ControlStyles.UserPaint
+               | ControlStyles.AllPaintingInWmPaint
+               | ControlStyles.OptimizedDoubleBuffer
+               | ControlStyles.ResizeRedraw
+               | ControlStyles.Selectable, true);
+        TabStop = true;
+        BackColor = Color.White;
+        ForeColor = Theme.Text;
+
+        _vBar.ValueChanged += (_, _) => Invalidate();
+        _hBar.ValueChanged += (_, _) => Invalidate();
+        Controls.Add(_vBar);
+        Controls.Add(_hBar);
+
+        _blink.Interval = SystemInformation.CaretBlinkTime > 0 ? SystemInformation.CaretBlinkTime : 530;
+        _blink.Tick += OnBlinkTick;
+        _hoverTimer.Tick += OnHoverTick;
+
+        _model.StructureChanged += Model_StructureChanged;
+        _model.CellChanged += Model_CellChanged;
+
+        // The editing maths assume a monospace font: caret x = column * _charW.
+        Font = Theme.CreateMonoFont();
+        UpdateFontMetrics();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _blink.Dispose();
+            _hoverTimer.Dispose();
+            _hoverTip.Dispose();
+            _headerFont?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Public API
+    // ════════════════════════════════════════════════════════════════════
+
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public GridModel Model
+    {
+        get => _model;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (ReferenceEquals(value, _model)) return;
+
+            CancelEdit();
+            _model.StructureChanged -= Model_StructureChanged;
+            _model.CellChanged -= Model_CellChanged;
+
+            _model = value;
+            _model.StructureChanged += Model_StructureChanged;
+            _model.CellChanged += Model_CellChanged;
+
+            _undo.Clear();
+            _redo.Clear();
+            _curRow = _curCol = 0;
+            _vBar.Value = 0;
+            _hBar.Value = 0;
+
+            RecalcAll();
+            Invalidate();
+            CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    [Browsable(false)] public int CurrentRow => _curRow;
+    [Browsable(false)] public int CurrentColumn => _curCol;
+    [Browsable(false)] public bool IsEditing => _editing;
+
+    /// <summary>The text being edited; meaningful while <see cref="IsEditing"/>.</summary>
+    [Browsable(false)] public string EditText => _text;
+
+    /// <summary>The caret position in <see cref="EditText"/>.</summary>
+    [Browsable(false)] public int EditCaret => _caret;
+
+    /// <summary>Makes a cell current (committing any edit in progress) and scrolls it into view.</summary>
+    public void SelectCell(int row, int col)
+    {
+        CommitEdit();
+        if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
+
+        row = Math.Clamp(row, 0, _model.RowCount - 1);
+        col = Math.Clamp(col, 0, _model.ColumnCount - 1);
+        bool changed = row != _curRow || col != _curCol;
+        _curRow = row;
+        _curCol = col;
+
+        EnsureCellVisible(row, col);
+        Invalidate();
+        if (changed) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Selects a column (and ensures it is visible horizontally), even if the table has 0 rows.</summary>
+    public void SelectColumn(int col)
+    {
+        CommitEdit();
+        if (_model.ColumnCount == 0) return;
+
+        col = Math.Clamp(col, 0, _model.ColumnCount - 1);
+        int row = _model.RowCount > 0 ? Math.Clamp(_curRow, 0, _model.RowCount - 1) : 0;
+        bool changed = row != _curRow || col != _curCol;
+        _curRow = row;
+        _curCol = col;
+
+        if (_model.RowCount > 0)
+        {
+            EnsureCellVisible(row, col);
+        }
+        else if (_viewW > 0 && col + 1 < _colLeft.Length)
+        {
+            int left = _colLeft[col], right = _colLeft[col + 1];
+            int sx = ScrollX;
+            if (right > sx + _viewW) sx = right - _viewW;
+            if (left < sx) sx = left;
+            SetScroll(_hBar, _showH, sx);
+        }
+
+        Invalidate();
+        if (changed) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void BeginEdit() => BeginEdit(replace: false);
+
+    public void CommitEdit()
+    {
+        if (!_editing) return;
+        ApplyEdit(_curRow, _curCol, _text);
+        SetEditing(false);
+        Invalidate();
+    }
+
+    public void CancelEdit()
+    {
+        if (!_editing) return;
+        SetEditing(false);
+        Invalidate();
+    }
+
+    public void Undo()
+    {
+        if (_editing || _undo.Count == 0) return;
+        var edit = _undo.Pop();
+        _redo.Push(edit);
+        _model.SetCell(edit.Row, edit.Col, edit.Old);
+        SelectCell(edit.Row, edit.Col);
+    }
+
+    public void Redo()
+    {
+        if (_editing || _redo.Count == 0) return;
+        var edit = _redo.Pop();
+        _undo.Push(edit);
+        _model.SetCell(edit.Row, edit.Col, edit.New);
+        SelectCell(edit.Row, edit.Col);
+    }
+
+    /// <summary>Sizes a column to its widest line of text (header included), up to 255 characters.</summary>
+    public void AutoFitColumn(int column)
+    {
+        if (column < 0 || column >= _model.ColumnCount) return;
+
+        int chars = TextLines.LongestLine(_model.Columns[column].Header);
+        for (int r = 0; r < _model.RowCount; r++)
+            chars = Math.Max(chars, TextLines.LongestLine(_model.GetCell(r, column)));
+        chars = Math.Min(chars, 255);
+
+        _model.SetColumnWidth(column, chars * _charW + 2 * CellPad + 1);
+    }
+
+    /// <summary>Clears a row's fixed height so it fits its text again.</summary>
+    public void AutoFitRow(int row)
+    {
+        if (row < 0 || row >= _model.RowCount) return;
+        _model.SetRowHeight(row, 0);
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Model notifications
+    // ════════════════════════════════════════════════════════════════════
+
+    private void Model_StructureChanged(object? sender, StructureChangedEventArgs e)
+    {
+        if (e.ColumnSchemaChanged)
+        {
+            CancelEdit();
+            _undo.Clear();
+            _redo.Clear();
+        }
+
+        if (e.ColumnsChanged) RecalcColumns();
+        if (e.FirstChangedRow != int.MaxValue) RecalcRows(e.FirstChangedRow);
+
+        int prevRow = _curRow, prevCol = _curCol;
+        if (_model.ColumnCount == 0)
+        {
+            _curRow = 0;
+            _curCol = 0;
+        }
+        else
+        {
+            _curRow = _model.RowCount > 0 ? Math.Clamp(_curRow, 0, _model.RowCount - 1) : 0;
+            _curCol = Math.Clamp(_curCol, 0, _model.ColumnCount - 1);
+        }
+
+        UpdateScrollBars();
+        if (_editing) EnsureCaretVisible();
+        Invalidate();
+
+        if (prevRow != _curRow || prevCol != _curCol || e.ColumnsChanged)
+            CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Model_CellChanged(object? sender, CellChangedEventArgs e)
+    {
+        RefreshRowHeight(e.Row); // the text may have gained or lost lines
+        Invalidate();
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Layout and scrolling
+    // ════════════════════════════════════════════════════════════════════
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        UpdateFontMetrics();
+        Invalidate();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateScrollBars();
+        Invalidate();
+    }
+
+    private void UpdateFontMetrics()
+    {
+        _headerFont?.Dispose();
+        _headerFont = new Font(Font, FontStyle.Bold);
+
+        // GDI advances are whole pixels for a fixed-pitch font, so measuring 10 glyphs is exact.
+        const TextFormatFlags measure =
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        Size size = TextRenderer.MeasureText("MMMMMMMMMM", Font,
+                        new Size(int.MaxValue, int.MaxValue), measure);
+
+        _charW = Math.Max(1, size.Width / 10);
+        _lineH = Math.Max(Font.Height, size.Height);
+        _rowH = _lineH + 2 * TopPad;
+        _headerH = _rowH;
+
+        RecalcAll();
+    }
+
+    private void RecalcAll()
+    {
+        RecalcColumns();
+        _rowCount = 0;
+        RecalcRows(0);
+        UpdateScrollBars();
+    }
+
+    private void RecalcColumns()
+    {
+        int n = _model.ColumnCount;
+        if (_colLeft.Length != n + 1) _colLeft = new int[n + 1];
+
+        int x = 0;
+        for (int c = 0; c < n; c++)
+        {
+            _colLeft[c] = x;
+            x += _model.Columns[c].Width;
+        }
+        _colLeft[n] = x;
+        _contentW = x;
+    }
+
+    /// <summary>Recomputes row positions from <paramref name="fromRow"/> to the end.</summary>
+    private void RecalcRows(int fromRow)
+    {
+        int n = _model.RowCount;
+        if (_rowTop.Length < n + 1)
+            Array.Resize(ref _rowTop, Math.Max(n + 1, _rowTop.Length * 2));
+
+        for (int r = Math.Min(fromRow, _rowCount); r < n; r++)
+            _rowTop[r + 1] = _rowTop[r] + RowHeightPx(r);
+
+        _rowCount = n;
+        _contentH = _rowTop[n];
+    }
+
+    /// <summary>Height in pixels a row should have right now.</summary>
+    private int RowHeightPx(int row)
+    {
+        int fixedHeight = _model.GetRowHeight(row);
+        if (fixedHeight > 0) return fixedHeight;
+
+        int lines = _model.GetRowLines(row);
+        if (_editing && row == _curRow)
+            lines = Math.Max(_editOtherLines, _editLines); // grows and shrinks while typing
+
+        return lines * _lineH + 2 * TopPad;
+    }
+
+    /// <summary>Re-lays out the rows from this one down if its height no longer matches.</summary>
+    private void RefreshRowHeight(int row)
+    {
+        if (row < 0 || row >= _rowCount) return;
+        if (_rowTop[row + 1] - _rowTop[row] == RowHeightPx(row)) return;
+
+        RecalcRows(row);
+        UpdateScrollBars();
+        Invalidate();
+    }
+
+    /// <summary>Decides which scroll bars are needed and sets their ranges and positions.</summary>
+    private void UpdateScrollBars()
+    {
+        _rowHeaderW = Math.Max(2, _model.RowCount.ToString().Length) * _charW + 2 * CellPad;
+
+        int barW = SystemInformation.VerticalScrollBarWidth;
+        int barH = SystemInformation.HorizontalScrollBarHeight;
+        int availW = ClientSize.Width - _rowHeaderW;
+        int availH = ClientSize.Height - _headerH;
+
+        // Each scroll bar eats space the other one may need, so iterate until stable.
+        bool needV = false, needH = false;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            needV = _contentH > availH - (needH ? barH : 0);
+            needH = _contentW > availW - (needV ? barW : 0);
+        }
+        _showV = needV;
+        _showH = needH;
+        _viewW = Math.Max(0, availW - (needV ? barW : 0));
+        _viewH = Math.Max(0, availH - (needH ? barH : 0));
+
+        ConfigureBar(_vBar, needV,
+            new Rectangle(ClientSize.Width - barW, _headerH, barW, _viewH),
+            _contentH, _viewH, _rowH);
+        ConfigureBar(_hBar, needH,
+            new Rectangle(_rowHeaderW, ClientSize.Height - barH, _viewW, barH),
+            _contentW, _viewW, _charW * 4);
+    }
+
+    // For a WinForms ScrollBar the largest reachable Value is Maximum - LargeChange + 1,
+    // so Maximum = content - 1 and LargeChange = viewport gives Value in [0, content - viewport].
+    private static void ConfigureBar(ScrollBar bar, bool show, Rectangle bounds, int content, int view, int smallChange)
+    {
+        if (!show)
+        {
+            bar.Visible = false;
+            bar.Value = 0;
+            return;
+        }
+
+        bar.SetBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        bar.Minimum = 0;
+        bar.Maximum = Math.Max(0, content - 1);
+        bar.LargeChange = Math.Max(1, view);
+        bar.SmallChange = Math.Max(1, smallChange);
+        bar.Visible = true;
+        SetScroll(bar, true, bar.Value); // re-clamp
+    }
+
+    private static void SetScroll(ScrollBar bar, bool active, int value)
+    {
+        if (!active) return;
+        int max = Math.Max(0, bar.Maximum - bar.LargeChange + 1);
+        bar.Value = Math.Clamp(value, 0, max);
+    }
+
+    private int ScrollX => _showH ? _hBar.Value : 0;
+    private int ScrollY => _showV ? _vBar.Value : 0;
+
+    private void ScrollBy(int dx, int dy)
+    {
+        if (dx != 0) SetScroll(_hBar, _showH, _hBar.Value + dx);
+        if (dy != 0) SetScroll(_vBar, _showV, _vBar.Value + dy);
+    }
+
+    private void EnsureCellVisible(int row, int col)
+    {
+        if (_viewW <= 0 || _viewH <= 0 || col + 1 >= _colLeft.Length || row + 1 > _rowCount) return;
+
+        int left = _colLeft[col], right = _colLeft[col + 1];
+        int sx = ScrollX;
+        if (right > sx + _viewW) sx = right - _viewW;
+        if (left < sx) sx = left; // if the column is wider than the view, show its left edge
+        SetScroll(_hBar, _showH, sx);
+
+        int top = _rowTop[row], bottom = _rowTop[row + 1];
+        int sy = ScrollY;
+        if (bottom > sy + _viewH) sy = bottom - _viewH;
+        if (top < sy) sy = top; // if the row is taller than the view, show its top edge
+        SetScroll(_vBar, _showV, sy);
+    }
+
+    /// <summary>Index of the interval [edges[i], edges[i+1]) containing value, or -1.</summary>
+    private static int FindEdge(int[] edges, int count, int value)
+    {
+        if (count <= 0 || value < 0 || value >= edges[count]) return -1;
+        int lo = 0, hi = count - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) / 2;
+            if (edges[mid] <= value) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+    }
+
+    private int ColumnAt(int x) => FindEdge(_colLeft, _colLeft.Length - 1, x);
+    private int RowAt(int y) => FindEdge(_rowTop, _rowCount, y);
+
+    private int HitTestColumnHeader(Point p)
+    {
+        if (p.Y < 0 || p.Y >= _headerH || p.X < _rowHeaderW || p.X >= _rowHeaderW + _viewW)
+            return -1;
+        return ColumnAt(p.X - _rowHeaderW + ScrollX);
+    }
+
+    private bool HitTestCell(Point p, out int row, out int col)
+    {
+        row = col = -1;
+        if (p.X < _rowHeaderW || p.Y < _headerH ||
+            p.X >= _rowHeaderW + _viewW || p.Y >= _headerH + _viewH)
+            return false;
+
+        int c = ColumnAt(p.X - _rowHeaderW + ScrollX);
+        int r = RowAt(p.Y - _headerH + ScrollY);
+        if (c < 0 || r < 0) return false;
+
+        row = r;
+        col = c;
+        return true;
+    }
+
+    /// <summary>
+    /// Is the point on a column border (in the column-header strip) or a row border
+    /// (in the row-number strip)? Returns the index of the column / row that the border resizes.
+    /// </summary>
+    private bool HitTestBorder(Point p, out bool isColumn, out int index)
+    {
+        isColumn = false;
+        index = -1;
+
+        if (p.Y >= 0 && p.Y < _headerH && p.X >= _rowHeaderW && p.X < _rowHeaderW + _viewW)
+        {
+            int cx = p.X - _rowHeaderW + ScrollX;
+            int c = ColumnAt(cx);
+            if (c < 0) return false;
+
+            if (_colLeft[c + 1] - cx <= BorderGrab) { isColumn = true; index = c; return true; }
+            if (c > 0 && cx - _colLeft[c] <= BorderGrab) { isColumn = true; index = c - 1; return true; }
+            return false;
+        }
+
+        if (p.X >= 0 && p.X < _rowHeaderW && p.Y >= _headerH && p.Y < _headerH + _viewH)
+        {
+            int cy = p.Y - _headerH + ScrollY;
+            int r = RowAt(cy);
+            if (r < 0) return false;
+
+            if (_rowTop[r + 1] - cy <= BorderGrab) { index = r; return true; }
+            if (r > 0 && cy - _rowTop[r] <= BorderGrab) { index = r - 1; return true; }
+        }
+        return false;
+    }
+
+    /// <summary>Cell rectangle in client coordinates (includes the grid-line pixel).</summary>
+    private Rectangle CellRect(int row, int col) =>
+        new(_rowHeaderW + _colLeft[col] - ScrollX,
+            _headerH + _rowTop[row] - ScrollY,
+            _colLeft[col + 1] - _colLeft[col],
+            _rowTop[row + 1] - _rowTop[row]);
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Painting
+    // ════════════════════════════════════════════════════════════════════
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+
+        int rows = _rowCount;
+        int cols = _colLeft.Length - 1;
+        int sx = ScrollX, sy = ScrollY;
+        var data = new Rectangle(_rowHeaderW, _headerH, _viewW, _viewH);
+
+        // Which rows and columns intersect the viewport?
+        bool anyCols = cols > 0 && _viewW > 0;
+        int c0 = 0, c1 = -1;
+        if (anyCols)
+        {
+            c0 = ColumnAt(sx);
+            c1 = ColumnAt(Math.Min(sx + _viewW - 1, _contentW - 1));
+            anyCols = c0 >= 0 && c1 >= 0;
+        }
+
+        bool any = rows > 0 && anyCols && _viewH > 0;
+        int r0 = 0, r1 = -1;
+        if (any)
+        {
+            r0 = RowAt(sy);
+            r1 = RowAt(Math.Min(sy + _viewH - 1, _contentH - 1));
+            any = r0 >= 0 && r1 >= 0;
+        }
+
+        // Paint order matters: data first, then the frozen headers on top of it. Cells that are
+        // partly scrolled under a header are simply covered, so no clipping is needed.
+
+        // ── data area ──────────────────────────────────────────────────
+        if (any)
+        {
+            int gridRight = Math.Min(data.Right, _rowHeaderW + _contentW - sx);
+            int gridBottom = Math.Min(data.Bottom, _headerH + _contentH - sy);
+
+            using (var gridPen = new Pen(GridLineColor))
+            {
+                for (int r = r0; r <= r1; r++)
+                {
+                    int y = _headerH + _rowTop[r + 1] - sy - 1;
+                    g.DrawLine(gridPen, data.Left, y, gridRight, y);
+                }
+                for (int c = c0; c <= c1; c++)
+                {
+                    int x = _rowHeaderW + _colLeft[c + 1] - sx - 1;
+                    g.DrawLine(gridPen, x, data.Top, x, gridBottom);
+                }
+            }
+
+            for (int r = r0; r <= r1; r++)
+            {
+                int y = _headerH + _rowTop[r] - sy;
+                int h = _rowTop[r + 1] - _rowTop[r];
+                for (int c = c0; c <= c1; c++)
+                {
+                    if (_editing && r == _curRow && c == _curCol) continue; // drawn by DrawEditor
+                    string text = _model.GetCell(r, c);
+                    if (text.Length == 0) continue;
+                    int x = _rowHeaderW + _colLeft[c] - sx;
+                    DrawCellLines(g, text, x, y, _colLeft[c + 1] - _colLeft[c], h - 1, data.Right, CellTextColor(r, c));
+                }
+            }
+
+            if (_curRow >= r0 && _curRow <= r1 && _curCol >= c0 && _curCol <= c1)
+            {
+                var cell = CellRect(_curRow, _curCol);
+                if (_editing) DrawEditor(g, cell);
+                using var border = new Pen(Focused ? AccentColor : Color.Gray, 2f);
+                g.DrawRectangle(border, cell.X + 1, cell.Y + 1, cell.Width - 3, cell.Height - 3);
+            }
+        }
+
+        // ── frozen headers ─────────────────────────────────────────────
+        using var headerBack = new SolidBrush(HeaderBackColor);
+        using var activeBack = new SolidBrush(HeaderActiveColor);
+        using var linePen = new Pen(GridLineColor);
+        var headerFont = _headerFont ?? Font;
+        var headerBand = new Rectangle(_rowHeaderW, 0, _viewW, _headerH);
+
+        // column headers
+        g.FillRectangle(headerBack, 0, 0, ClientSize.Width, _headerH);
+        if (anyCols)
+        {
+            for (int c = c0; c <= c1; c++)
+            {
+                int x = _rowHeaderW + _colLeft[c] - sx;
+                int w = _colLeft[c + 1] - _colLeft[c];
+                if (c == _curCol)
+                {
+                    var active = Rectangle.Intersect(new Rectangle(x, 0, w - 1, _headerH - 1), headerBand);
+                    if (active.Width > 0 && active.Height > 0) g.FillRectangle(activeBack, active);
+                }
+                // A column that holds formulas is marked with an f, so calculated columns stand out at a glance.
+                bool marked = w >= FormulaMarkMinWidth && _model.GetFormulaCount(c) > 0;
+                DrawHeaderText(g, _model.Columns[c].Header, headerFont, x, marked ? w - FormulaMarkWidth : w, _headerH - 1, data.Right);
+                if (marked) DrawFormulaMark(g, headerFont, x + w - FormulaMarkWidth - 1, _headerH - 1, data.Right);
+                if (x + w - 1 < data.Right) g.DrawLine(linePen, x + w - 1, 0, x + w - 1, _headerH - 1);
+            }
+        }
+        g.DrawLine(linePen, 0, _headerH - 1, ClientSize.Width, _headerH - 1);
+
+        // row headers (row numbers)
+        g.FillRectangle(headerBack, 0, _headerH, _rowHeaderW, Math.Max(0, ClientSize.Height - _headerH));
+        if (any)
+        {
+            for (int r = r0; r <= r1; r++)
+            {
+                int y = _headerH + _rowTop[r] - sy;
+                int h = _rowTop[r + 1] - _rowTop[r];
+                if (r == _curRow) g.FillRectangle(activeBack, 0, y, _rowHeaderW - 1, h - 1);
+                TextRenderer.DrawText(g, (r + 1).ToString(), headerFont,
+                    new Rectangle(0, y + TopPad, _rowHeaderW - 1, _lineH), HeaderTextColor, RowNumberText);
+                g.DrawLine(linePen, 0, y + h - 1, _rowHeaderW - 1, y + h - 1);
+            }
+        }
+        g.DrawLine(linePen, _rowHeaderW - 1, _headerH, _rowHeaderW - 1, ClientSize.Height);
+
+        // top-left corner (covers any row-number text that scrolled up into it)
+        g.FillRectangle(headerBack, 0, 0, _rowHeaderW, _headerH);
+        g.DrawLine(linePen, 0, _headerH - 1, _rowHeaderW, _headerH - 1);
+        g.DrawLine(linePen, _rowHeaderW - 1, 0, _rowHeaderW - 1, _headerH);
+
+        // strip under the data area (hides overflow text, fills the corners beside the scroll bar)
+        int stripH = ClientSize.Height - data.Bottom;
+        if (_showH && stripH > 0)
+        {
+            using var chrome = new SolidBrush(SystemColors.Control);
+            g.FillRectangle(chrome, 0, data.Bottom, ClientSize.Width, stripH);
+        }
+
+        base.OnPaint(e);
+    }
+
+    /// <summary>
+    /// Draws a (possibly multi-line) cell value, one line at a time so the line pitch matches the
+    /// editor exactly. The right edge is limited to the viewport so text never bleeds into the
+    /// scroll-bar column; the ellipsis is only used when the whole cell width is visible.
+    /// </summary>
+    private void DrawCellLines(Graphics g, string text, int cellX, int cellY, int cellW, int cellH, int limitRight, Color color)
+    {
+        int left = cellX + CellPad;
+        int right = cellX + cellW - CellPad - 1;
+        bool clipped = right > limitRight;
+        if (clipped) right = limitRight;
+        if (right <= left) return;
+        var flags = clipped ? TopClipped : TopEllipsis;
+
+        int y = cellY + TopPad;
+        int bottom = cellY + cellH;
+        int start = 0;
+        while (start <= text.Length)
+        {
+            int h = Math.Min(_lineH, bottom - y); // a line cut off by a short row is clipped, not skipped
+            if (h <= 0) break;
+
+            int nl = text.IndexOf('\n', start);
+            int end = nl < 0 ? text.Length : nl;
+            if (end > start)
+            {
+                string line = (start == 0 && nl < 0) ? text : text.Substring(start, end - start);
+                TextRenderer.DrawText(g, line, Font, new Rectangle(left, y, right - left, h), color, flags);
+            }
+
+            if (nl < 0) break;
+            start = nl + 1;
+            y += _lineH;
+        }
+    }
+
+    /// <summary>Ordinary text, a formula's result, or a formula's error.</summary>
+    private Color CellTextColor(int row, int col)
+    {
+        if (!_model.IsFormula(row, col)) return ForeColor;
+        return _model.GetCellError(row, col) != null ? Theme.ErrorText : Theme.FormulaText;
+    }
+
+    private static void DrawFormulaMark(Graphics g, Font font, int left, int height, int limitRight)
+    {
+        if (left + FormulaMarkWidth > limitRight) return; // the column is scrolled partly out of view
+        TextRenderer.DrawText(g, "\u0192", font, new Rectangle(left, 0, FormulaMarkWidth, height),
+                              Theme.FormulaText, MiddleClipped | TextFormatFlags.HorizontalCenter);
+    }
+
+    private static void DrawHeaderText(Graphics g, string text, Font font, int cellX, int cellW, int cellH, int limitRight)
+    {
+        int left = cellX + CellPad;
+        int right = cellX + cellW - CellPad - 1;
+        bool clipped = right > limitRight;
+        if (clipped) right = limitRight;
+        if (right <= left) return;
+
+        TextRenderer.DrawText(g, text, font, new Rectangle(left, 0, right - left, cellH),
+                              HeaderTextColor, clipped ? MiddleClipped : MiddleEllipsis);
+    }
+
+    /// <summary>Draws the cell being edited: background, selection, lines of text, caret.</summary>
+    private void DrawEditor(Graphics g, Rectangle cell)
+    {
+        var box = new Rectangle(cell.X, cell.Y, cell.Width - 1, cell.Height - 1);
+        using (var back = new SolidBrush(BackColor)) g.FillRectangle(back, box);
+
+        int innerX = box.X + CellPad;
+        int innerW = Math.Max(1, box.Width - 2 * CellPad);
+        int textTop = box.Y + TopPad;
+        int capLines = Math.Max(1, (box.Height - TopPad) / _lineH);
+        int selStart = SelStart, selEnd = SelEnd;
+
+        string[] lines = _text.Split('\n');
+        int lineStart = 0; // index in _text of the first character of the current line
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            int lineEnd = lineStart + line.Length; // index of this line's '\n' (or the end of the text)
+
+            if (i >= _editTopLine && i < _editTopLine + capLines)
+            {
+                int y = textTop + (i - _editTopLine) * _lineH;
+
+                // selection highlight for this line
+                if (selEnd > lineStart && selStart <= lineEnd)
+                {
+                    int colFrom = Math.Max(selStart, lineStart) - lineStart;
+                    int colTo = Math.Min(selEnd, lineEnd) - lineStart;
+                    if (selEnd > lineEnd && i < lines.Length - 1) colTo++; // the line break itself is selected
+                    int x0 = Math.Max(colFrom - _editScroll, 0) * _charW;
+                    int x1 = Math.Min((colTo - _editScroll) * _charW, innerW);
+                    if (x1 > x0)
+                    {
+                        using var sel = new SolidBrush(SelectionColor);
+                        g.FillRectangle(sel, innerX + x0, y, x1 - x0, _lineH);
+                    }
+                }
+
+                // text, scrolled by whole characters and clipped to the cell by the draw rectangle
+                if (_editScroll < line.Length)
+                    TextRenderer.DrawText(g, line.Substring(_editScroll), Font,
+                        new Rectangle(innerX, y, innerW, _lineH), ForeColor, TopClipped);
+            }
+
+            lineStart = lineEnd + 1;
+        }
+
+        // caret
+        if (_caretVisible && Focused)
+        {
+            int caretLine = LineIndexOf(_caret);
+            if (caretLine >= _editTopLine && caretLine < _editTopLine + capLines)
+            {
+                int caretCol = _caret - LineStart(_caret);
+                int x = innerX + (caretCol - _editScroll) * _charW;
+                int y = textTop + (caretLine - _editTopLine) * _lineH;
+                using var pen = new Pen(ForeColor);
+                g.DrawLine(pen, x, y + 1, x, y + _lineH - 2);
+            }
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Keyboard
+    // ════════════════════════════════════════════════════════════════════
+
+    // Without this, arrows/Tab/Enter/Esc would be eaten by dialog navigation instead of reaching OnKeyDown.
+    protected override bool IsInputKey(Keys keyData)
+    {
+        switch (keyData & Keys.KeyCode)
+        {
+            case Keys.Left:
+            case Keys.Right:
+            case Keys.Up:
+            case Keys.Down:
+            case Keys.Home:
+            case Keys.End:
+            case Keys.PageUp:
+            case Keys.PageDown:
+            case Keys.Tab:
+            case Keys.Enter:
+            case Keys.Escape:
+            case Keys.Delete:
+            case Keys.Back:
+            case Keys.F2:
+                return true;
+            default:
+                return base.IsInputKey(keyData);
+        }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled) return;
+
+        bool handled = _editing ? HandleEditKey(e) : HandleNavigationKey(e);
+        if (handled)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+        }
+    }
+
+    // Typed characters arrive here (after KeyDown). Control keys are filtered out.
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        base.OnKeyPress(e);
+        if (e.Handled || char.IsControl(e.KeyChar)) return;
+        if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
+
+        if (!_editing) BeginEdit(replace: true); // typing over a selected cell replaces its content
+        ReplaceRange(SelStart, SelEnd, e.KeyChar.ToString());
+        e.Handled = true;
+    }
+
+    private bool HandleNavigationKey(KeyEventArgs e)
+    {
+        if (_model.RowCount == 0 || _model.ColumnCount == 0) return false;
+
+        bool ctrl = e.Control, shift = e.Shift;
+        int rows = _model.RowCount, cols = _model.ColumnCount;
+        int page = Math.Max(1, _viewH / _rowH - 1);
+
+        switch (e.KeyCode)
+        {
+            case Keys.Left: SelectCell(_curRow, _curCol - 1); return true;
+            case Keys.Right: SelectCell(_curRow, _curCol + 1); return true;
+            case Keys.Up: SelectCell(_curRow - 1, _curCol); return true;
+            case Keys.Down: SelectCell(_curRow + 1, _curCol); return true;
+            case Keys.PageUp: SelectCell(_curRow - page, _curCol); return true;
+            case Keys.PageDown: SelectCell(_curRow + page, _curCol); return true;
+            case Keys.Home: SelectCell(ctrl ? 0 : _curRow, 0); return true;
+            case Keys.End: SelectCell(ctrl ? rows - 1 : _curRow, cols - 1); return true;
+            case Keys.Enter: SelectCell(_curRow + (shift ? -1 : 1), _curCol); return true;
+            case Keys.Tab: StepHorizontally(shift ? -1 : 1); return true;
+            case Keys.F2: BeginEdit(replace: false); return true;
+
+            case Keys.Delete:
+            case Keys.Back:
+                ApplyEdit(_curRow, _curCol, string.Empty);
+                return true;
+
+            case Keys.C when ctrl:
+                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetSource(_curRow, _curCol));
+                return true;
+            case Keys.X when ctrl:
+                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetSource(_curRow, _curCol));
+                ApplyEdit(_curRow, _curCol, string.Empty);
+                return true;
+            case Keys.V when ctrl:
+                {
+                    string s = Sanitize(GetCellClipboard());
+                    if (s.Length > 0) ApplyEdit(_curRow, _curCol, s);
+                    return true;
+                }
+            case Keys.Z when ctrl: Undo(); return true;
+            case Keys.Y when ctrl: Redo(); return true;
+        }
+        return false;
+    }
+
+    private bool HandleEditKey(KeyEventArgs e)
+    {
+        bool ctrl = e.Control, shift = e.Shift;
+        int page = Math.Max(1, _viewH / _rowH - 1);
+
+        switch (e.KeyCode)
+        {
+            // Shift+Enter starts a new line; plain Enter finishes the edit and moves down.
+            case Keys.Enter:
+                if (shift) ReplaceRange(SelStart, SelEnd, "\n");
+                else SelectCell(_curRow + 1, _curCol);
+                return true;
+
+            // These finish the edit (SelectCell commits) and move.
+            case Keys.Tab: StepHorizontally(shift ? -1 : 1); return true;
+            case Keys.PageUp: SelectCell(_curRow - page, _curCol); return true;
+            case Keys.PageDown: SelectCell(_curRow + page, _curCol); return true;
+            case Keys.Escape: CancelEdit(); return true;
+
+            // Up/Down move between the lines of a multi-line cell; from the first/last line
+            // they finish the edit and move to the neighbouring cell.
+            case Keys.Up:
+                if (!MoveCaretVertically(-1, shift) && !shift) SelectCell(_curRow - 1, _curCol);
+                return true;
+            case Keys.Down:
+                if (!MoveCaretVertically(1, shift) && !shift) SelectCell(_curRow + 1, _curCol);
+                return true;
+
+            // Caret movement; Shift extends the selection, Ctrl jumps by word.
+            case Keys.Left:
+                if (!shift && HasSelection) SetCaret(SelStart, false);
+                else SetCaret(ctrl ? WordLeft(_caret) : _caret - 1, shift);
+                return true;
+            case Keys.Right:
+                if (!shift && HasSelection) SetCaret(SelEnd, false);
+                else SetCaret(ctrl ? WordRight(_caret) : _caret + 1, shift);
+                return true;
+            case Keys.Home: SetCaret(ctrl ? 0 : LineStart(_caret), shift); return true;
+            case Keys.End: SetCaret(ctrl ? _text.Length : LineEnd(_caret), shift); return true;
+
+            // Deleting
+            case Keys.Back:
+                if (HasSelection) ReplaceRange(SelStart, SelEnd, string.Empty);
+                else if (_caret > 0) ReplaceRange(ctrl ? WordLeft(_caret) : _caret - 1, _caret, string.Empty);
+                return true;
+            case Keys.Delete:
+                if (HasSelection) ReplaceRange(SelStart, SelEnd, string.Empty);
+                else if (_caret < _text.Length) ReplaceRange(_caret, ctrl ? WordRight(_caret) : _caret + 1, string.Empty);
+                return true;
+
+            // Select all / clipboard
+            case Keys.A when ctrl:
+                _anchor = 0;
+                SetCaret(_text.Length, true);
+                return true;
+            case Keys.C when ctrl:
+                if (HasSelection) SetClipboard(_text.Substring(SelStart, SelEnd - SelStart));
+                return true;
+            case Keys.X when ctrl:
+                if (HasSelection)
+                {
+                    SetClipboard(_text.Substring(SelStart, SelEnd - SelStart));
+                    ReplaceRange(SelStart, SelEnd, string.Empty);
+                }
+                return true;
+            case Keys.V when ctrl:
+                ReplaceRange(SelStart, SelEnd, GetClipboard());
+                return true;
+
+            // Swallow cell-level undo/redo while a cell is open.
+            case Keys.Z when ctrl:
+            case Keys.Y when ctrl:
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Tab / Shift+Tab: next or previous cell, wrapping across rows.</summary>
+    private void StepHorizontally(int direction)
+    {
+        CommitEdit();
+        int row = _curRow, col = _curCol + direction;
+        if (col >= _model.ColumnCount) { col = 0; row++; }
+        else if (col < 0) { col = _model.ColumnCount - 1; row--; }
+        if (row < 0 || row >= _model.RowCount) return;
+        SelectCell(row, col);
+    }
+
+    /// <summary>Moves the caret up or down a line inside the edited text. False if there is no such line.</summary>
+    private bool MoveCaretVertically(int delta, bool extendSelection)
+    {
+        int target = LineIndexOf(_caret) + delta;
+        if (target < 0 || target >= TextLines.CountLines(_text)) return false;
+
+        int start = StartOfLine(target);
+        int length = LineEnd(start) - start;
+        int wanted = _desiredCol; // SetCaret overwrites it, so keep it for the next Up/Down
+
+        SetCaret(start + Math.Min(wanted, length), extendSelection);
+        _desiredCol = wanted;
+        return true;
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Mouse
+    // ════════════════════════════════════════════════════════════════════
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        ResetHover();
+        Focus();
+
+        if (e.Button == MouseButtons.Right)
+        {
+            int headerCol = HitTestColumnHeader(e.Location);
+            if (headerCol >= 0)
+            {
+                SelectColumn(headerCol);
+                return;
+            }
+            if (HitTestCell(e.Location, out int rightRow, out int rightCol))
+            {
+                if (!(_editing && rightRow == _curRow && rightCol == _curCol))
+                    SelectCell(rightRow, rightCol);
+                return;
+            }
+            CommitEdit();
+            return;
+        }
+
+        if (e.Button != MouseButtons.Left) return;
+
+        // Header border: drag to resize, double-click to auto-fit.
+        if (HitTestBorder(e.Location, out bool isColumn, out int border))
+        {
+            if (e.Clicks >= 2)
+            {
+                if (isColumn) AutoFitColumn(border); else AutoFitRow(border);
+            }
+            else if (isColumn)
+            {
+                _resizeKind = ResizeKind.Column;
+                _resizeIndex = border;
+                _resizeStartPos = e.X;
+                _resizeStartSize = _model.Columns[border].Width;
+            }
+            else
+            {
+                _resizeKind = ResizeKind.Row;
+                _resizeIndex = border;
+                _resizeStartPos = e.Y;
+                _resizeStartSize = _rowTop[border + 1] - _rowTop[border];
+            }
+            return;
+        }
+
+        if (!HitTestCell(e.Location, out int row, out int col))
+        {
+            int headerCol = HitTestColumnHeader(e.Location);
+            if (headerCol >= 0)
+                SelectColumn(headerCol);
+            else
+                CommitEdit(); // clicked a header or empty space
+            return;
+        }
+
+        // Click inside the cell that is being edited: move the caret / start a drag-selection.
+        if (_editing && row == _curRow && col == _curCol)
+        {
+            SetCaret(IndexFromPoint(e.Location), (ModifierKeys & Keys.Shift) == Keys.Shift);
+            _dragSelecting = true;
+            return;
+        }
+
+        SelectCell(row, col);
+        if (e.Clicks >= 2) // double-click: open the cell for editing
+        {
+            BeginEdit(replace: false);
+            SetCaret(IndexFromPoint(e.Location), false);
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+
+        if (_resizeKind == ResizeKind.Column)
+        {
+            _model.SetColumnWidth(_resizeIndex, _resizeStartSize + e.X - _resizeStartPos);
+            return;
+        }
+        if (_resizeKind == ResizeKind.Row)
+        {
+            // Math.Max keeps a drag past zero from turning into "automatic height".
+            _model.SetRowHeight(_resizeIndex,
+                Math.Max(GridModel.MinRowHeight, _resizeStartSize + e.Y - _resizeStartPos));
+            return;
+        }
+
+        if (_dragSelecting && _editing && e.Button == MouseButtons.Left)
+        {
+            SetCaret(IndexFromPoint(e.Location), true);
+            return;
+        }
+
+        Cursor = HitTestBorder(e.Location, out bool overColumn, out _)
+            ? (overColumn ? Cursors.SizeWE : Cursors.SizeNS)
+            : Cursors.Default;
+
+        UpdateHover(e.Location);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _resizeKind = ResizeKind.None;
+        _dragSelecting = false;
+
+        if (e.Button == MouseButtons.Right)
+        {
+            int headerCol = HitTestColumnHeader(e.Location);
+            if (headerCol >= 0)
+            {
+                ColumnContextMenuRequested?.Invoke(this, new ColumnContextMenuEventArgs(headerCol, isHeader: true, e.Location));
+                return;
+            }
+
+            if (HitTestCell(e.Location, out _, out int cellCol))
+            {
+                ColumnContextMenuRequested?.Invoke(this, new ColumnContextMenuEventArgs(cellCol, isHeader: false, e.Location));
+                return;
+            }
+
+            bool inHeaderStrip = e.Y >= 0 && e.Y < _headerH && e.X >= _rowHeaderW;
+            ColumnContextMenuRequested?.Invoke(this, new ColumnContextMenuEventArgs(-1, inHeaderStrip, e.Location));
+        }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        ResetHover();
+        if (_resizeKind == ResizeKind.None) Cursor = Cursors.Default;
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        ResetHover();
+        int lines = SystemInformation.MouseWheelScrollLines;
+        int step = lines < 0 ? Math.Max(_rowH, _viewH) : lines * _rowH; // -1 means "one page"
+        int distance = -e.Delta * step / 120;
+
+        if ((ModifierKeys & Keys.Shift) == Keys.Shift) ScrollBy(distance, 0);
+        else ScrollBy(0, distance);
+    }
+
+    // Tilt-wheel / touchpad horizontal scrolling has no managed event, so handle the message.
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_MOUSEHWHEEL)
+        {
+            int delta = unchecked((short)((long)m.WParam >> 16));
+            ScrollBy(delta * _charW * 4 / 120, 0);
+            m.Result = IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    /// <summary>Index in the edited text nearest to a client point (line from y, column from x).</summary>
+    private int IndexFromPoint(Point p)
+    {
+        var cell = CellRect(_curRow, _curCol);
+
+        int line = _editTopLine + FloorDiv(p.Y - (cell.Y + TopPad), _lineH);
+        line = Math.Clamp(line, 0, TextLines.CountLines(_text) - 1);
+
+        int start = StartOfLine(line);
+        int length = LineEnd(start) - start;
+        int column = _editScroll + FloorDiv(p.X - (cell.X + CellPad) + _charW / 2, _charW);
+        return start + Math.Clamp(column, 0, length);
+    }
+
+    private static int FloorDiv(int a, int b)
+    {
+        int q = a / b;
+        if (a % b != 0 && (a < 0) != (b < 0)) q--;
+        return q;
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Focus and caret blinking
+    // ════════════════════════════════════════════════════════════════════
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        base.OnLostFocus(e);
+        CommitEdit(); // so a Save button elsewhere sees the typed value
+        Invalidate();
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Hover tips
+    // ════════════════════════════════════════════════════════════════════
+
+    /// <summary>Follows the pointer: when it rests on a formula cell or a column of formulas, a tip appears after a short pause.</summary>
+    private void UpdateHover(Point p)
+    {
+        int row = -1, col = -1;
+        if (!_editing)
+        {
+            int headerCol = HitTestColumnHeader(p);
+            if (headerCol >= 0)
+            {
+                if (_model.GetFormulaCount(headerCol) > 0) col = headerCol;
+            }
+            else if (HitTestCell(p, out int r, out int c) && _model.IsFormula(r, c))
+            {
+                row = r;
+                col = c;
+            }
+        }
+
+        if (col < 0) { ResetHover(); return; }
+
+        _hoverPoint = p;
+        if (row == _hoverRow && col == _hoverCol) return; // still on the same thing: keep waiting, or keep showing
+
+        ResetHover();
+        _hoverRow = row;
+        _hoverCol = col;
+        _hoverTimer.Start();
+    }
+
+    private void ResetHover()
+    {
+        _hoverTimer.Stop();
+        if (_hoverShown)
+        {
+            _hoverTip.Hide(this);
+            _hoverShown = false;
+        }
+        _hoverRow = _hoverCol = -1;
+    }
+
+    private void OnHoverTick(object? sender, EventArgs e)
+    {
+        _hoverTimer.Stop();
+        if (_editing || _hoverCol < 0) return;
+
+        string? text = HoverText();
+        if (text == null) return;
+
+        _hoverTip.Show(text, this, _hoverPoint.X + 14, _hoverPoint.Y + 22);
+        _hoverShown = true;
+    }
+
+    /// <summary>What to say about the cell or column under the pointer, or null if it no longer has anything to say.</summary>
+    private string? HoverText()
+    {
+        if (_hoverCol >= _model.ColumnCount) return null;
+
+        if (_hoverRow < 0) // a column header
+        {
+            int n = _model.GetFormulaCount(_hoverCol);
+            if (n == 0) return null;
+            return n == _model.RowCount
+                ? $"\u0192  Every cell in this column is a formula ({n:N0})."
+                : $"\u0192  {n:N0} of {_model.RowCount:N0} cells in this column are formulas.";
+        }
+
+        if (_hoverRow >= _model.RowCount || !_model.IsFormula(_hoverRow, _hoverCol)) return null;
+
+        string formula = Shorten(_model.GetSource(_hoverRow, _hoverCol));
+        string result = Shorten(_model.GetCell(_hoverRow, _hoverCol));
+        string? error = _model.GetCellError(_hoverRow, _hoverCol);
+        return error == null
+            ? $"Formula:  {formula}\nResult:    {result}"
+            : $"Formula:  {formula}\n{result}  {error}";
+    }
+
+    /// <summary>Keeps a tip to a sensible size: a few lines, a few hundred characters.</summary>
+    private static string Shorten(string text)
+    {
+        const int maxLines = 6, maxChars = 400;
+        string[] lines = text.Split('\n');
+        if (lines.Length > maxLines) text = string.Join("\n", lines.Take(maxLines)) + "\n...";
+        return text.Length > maxChars ? text.Substring(0, maxChars) + "..." : text;
+    }
+
+    private void OnBlinkTick(object? sender, EventArgs e)
+    {
+        _caretVisible = !_caretVisible;
+        if (_editing && _curRow < _rowCount && _curCol < _colLeft.Length - 1)
+            Invalidate(CellRect(_curRow, _curCol));
+    }
+
+    private void ResetBlink()
+    {
+        _caretVisible = true;
+        _blink.Stop();
+        if (_editing) _blink.Start();
+    }
+
+    // ════════════════════════════════════════════════════════════════════
+    //  Editing internals
+    // ════════════════════════════════════════════════════════════════════
+
+    private int SelStart => Math.Min(_caret, _anchor);
+    private int SelEnd => Math.Max(_caret, _anchor);
+    private bool HasSelection => _caret != _anchor;
+
+    private void BeginEdit(bool replace)
+    {
+        if (_editing || _model.RowCount == 0 || _model.ColumnCount == 0) return;
+
+        ResetHover();
+        _text = replace ? string.Empty : _model.GetSource(_curRow, _curCol); // a formula is edited as typed, not as its result
+        _caret = _anchor = _text.Length;
+        _editScroll = 0;
+        _editTopLine = 0;
+        _editLines = TextLines.CountLines(_text);
+
+        int other = 1;
+        for (int c = 0; c < _model.ColumnCount; c++)
+            if (c != _curCol) other = Math.Max(other, TextLines.CountLines(_model.GetCell(_curRow, c)));
+        _editOtherLines = other;
+
+        SetEditing(true);  // also re-fits the row height to the edit buffer
+        AfterCaretMoved();
+    }
+
+    private void SetEditing(bool value)
+    {
+        if (_editing == value) return;
+        _editing = value;
+        _dragSelecting = false;
+        ResetBlink();
+        RefreshRowHeight(_curRow); // an auto-height row grows while editing and settles when done
+        EditingChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Writes a value to the model and records it for undo.</summary>
+    private void ApplyEdit(int row, int col, string text)
+    {
+        string old = _model.GetSource(row, col);
+        if (old == text) return;
+        _undo.Push(new CellEdit(row, col, old, text));
+        _redo.Clear();
+        _model.SetCell(row, col, text);
+    }
+
+    private void SetCaret(int index, bool extendSelection)
+    {
+        _caret = Math.Clamp(index, 0, _text.Length);
+        if (!extendSelection) _anchor = _caret;
+        AfterCaretMoved();
+    }
+
+    /// <summary>Replaces [start, end) of the edit buffer and puts the caret after the inserted text.</summary>
+    private void ReplaceRange(int start, int end, string insert)
+    {
+        insert = Sanitize(insert);
+        _text = _text.Substring(0, start) + insert + _text.Substring(end);
+        _caret = _anchor = start + insert.Length;
+
+        int lines = TextLines.CountLines(_text);
+        if (lines != _editLines)
+        {
+            _editLines = lines;
+            RefreshRowHeight(_curRow); // auto-height rows grow / shrink with the text
+        }
+        AfterCaretMoved();
+    }
+
+    private void AfterCaretMoved()
+    {
+        _desiredCol = _caret - LineStart(_caret);
+        EnsureCaretVisible();
+        EnsureCellVisible(_curRow, _curCol);
+        ResetBlink();
+        Invalidate();
+        if (_editing) EditTextChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Scrolls the text inside the cell (whole characters / whole lines) so the caret stays visible.</summary>
+    private void EnsureCaretVisible()
+    {
+        if (_curCol + 1 >= _colLeft.Length || _curRow + 1 > _rowCount) return;
+
+        int cellW = _colLeft[_curCol + 1] - _colLeft[_curCol];
+        int cellH = _rowTop[_curRow + 1] - _rowTop[_curRow];
+        int capCols = Math.Max(1, (cellW - 1 - 2 * CellPad) / _charW);
+        int capLines = Math.Max(1, (cellH - 1 - TopPad) / _lineH);
+
+        int caretLine = LineIndexOf(_caret);
+        int caretCol = _caret - LineStart(_caret);
+
+        _editTopLine = Math.Clamp(_editTopLine, 0, Math.Max(0, TextLines.CountLines(_text) - capLines));
+        if (caretLine < _editTopLine) _editTopLine = caretLine;
+        else if (caretLine >= _editTopLine + capLines) _editTopLine = caretLine - capLines + 1;
+
+        _editScroll = Math.Clamp(_editScroll, 0, Math.Max(0, TextLines.LongestLine(_text) - capCols));
+        if (caretCol < _editScroll) _editScroll = caretCol;
+        else if (caretCol > _editScroll + capCols) _editScroll = caretCol - capCols;
+    }
+
+    // ── helpers for the line structure of the edit buffer ───────────────
+
+    /// <summary>Index of the first character of the line containing <paramref name="index"/>.</summary>
+    private int LineStart(int index) => index == 0 ? 0 : _text.LastIndexOf('\n', index - 1) + 1;
+
+    /// <summary>Index of the '\n' ending the line containing <paramref name="index"/> (or the text end).</summary>
+    private int LineEnd(int index)
+    {
+        int i = _text.IndexOf('\n', index);
+        return i < 0 ? _text.Length : i;
+    }
+
+    /// <summary>Zero-based line number of a character index.</summary>
+    private int LineIndexOf(int index)
+    {
+        int n = 0;
+        for (int i = 0; i < index; i++)
+            if (_text[i] == '\n') n++;
+        return n;
+    }
+
+    /// <summary>Index of the first character of a zero-based line.</summary>
+    private int StartOfLine(int line)
+    {
+        int idx = 0;
+        for (int i = 0; i < line; i++) idx = _text.IndexOf('\n', idx) + 1;
+        return idx;
+    }
+
+    private static int CharClass(char c) =>
+        char.IsWhiteSpace(c) ? 0 : (char.IsLetterOrDigit(c) || c == '_') ? 1 : 2;
+
+    private int WordLeft(int i)
+    {
+        while (i > 0 && CharClass(_text[i - 1]) == 0) i--;
+        if (i > 0)
+        {
+            int k = CharClass(_text[i - 1]);
+            while (i > 0 && CharClass(_text[i - 1]) == k) i--;
+        }
+        return i;
+    }
+
+    private int WordRight(int i)
+    {
+        while (i < _text.Length && CharClass(_text[i]) == 0) i++;
+        if (i < _text.Length)
+        {
+            int k = CharClass(_text[i]);
+            while (i < _text.Length && CharClass(_text[i]) == k) i++;
+        }
+        return i;
+    }
+
+    // Line breaks are kept (as '\n'); tabs become spaces so the monospace maths stay valid.
+    private static string Sanitize(string s) =>
+        TextLines.NormalizeNewlines(s).Replace('\t', ' ');
+
+    private static void SetClipboard(string text)
+    {
+        if (text.Length == 0) return; // Clipboard.SetText throws on empty strings
+        try { Clipboard.SetText(text.Replace("\n", "\r\n")); }
+        catch (ExternalException) { /* clipboard busy; ignore */ }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
+
+    // What the last Ctrl+C / Ctrl+X on a whole cell copied, and the clipboard's change counter right afterwards.
+    private static string? _copiedSource;
+    private static uint _copiedSequence;
+
+    /// <summary>
+    /// Copies a cell. Other programs receive what the cell shows; pasting into a cell of this grid receives its
+    /// source, so a formula copied to another row is still a formula (it refers to columns of its own row).
+    /// </summary>
+    private static void CopyCell(string display, string source)
+    {
+        if (source.Length == 0) return; // nothing to copy from an empty cell
+        SetClipboard(display.Length > 0 ? display : source);
+        _copiedSource = source;
+        _copiedSequence = GetClipboardSequenceNumber();
+    }
+
+    /// <summary>The text to paste into a cell: the copied cell's source, unless something else has since been copied.</summary>
+    private static string GetCellClipboard() =>
+        _copiedSource != null && GetClipboardSequenceNumber() == _copiedSequence
+            ? _copiedSource
+            : GetClipboard();
+
+    private static string GetClipboard()
+    {
+        try { return Clipboard.ContainsText() ? Clipboard.GetText().TrimEnd('\r', '\n') : string.Empty; }
+        catch (ExternalException) { return string.Empty; }
+    }
+}

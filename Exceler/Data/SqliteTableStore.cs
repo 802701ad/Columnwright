@@ -1,0 +1,372 @@
+using System.Data.SQLite;
+using System.Globalization;
+
+namespace Exceler;
+
+/// <summary>Reads and writes a set of <see cref="TableEntry"/> as the tables of a SQLite database file.</summary>
+/// <remarks>
+/// <para>
+/// Every cell is stored as one <c>TEXT</c> value holding its source: a formula is saved as typed (<c>=Qty * Price</c>),
+/// and a literal that starts with '=' keeps its doubled escape (<c>==note</c>). The file therefore contains the formulas,
+/// not their results; the SQL snapshot (see <see cref="CreateSavedSnapshot"/>) is written with results instead.
+/// </para>
+/// <para>
+/// Per-table settings that aren't cell data live in one generic key/value table, <c>table_meta</c>, created only when
+/// there is something to put in it. Today the only section is <c>functions</c> (a table's custom functions, one row per
+/// function: key = name, value = definition). A table that has this name but a different structure is left alone and
+/// is loaded as an ordinary sheet.
+/// </para>
+/// </remarks>
+internal static class SqliteTableStore
+{
+    private const string MetaTableName = "table_meta";
+    private const string FunctionsSection = "functions";
+    private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
+
+    /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
+    private enum WriteMode { Source, Values }
+
+    private enum MetaTableState { Missing, Ours, Foreign }
+
+    /// <summary>Reads every user table (in file order) into a <see cref="TableEntry"/>.</summary>
+    public static IReadOnlyList<TableEntry> Load(string databasePath)
+    {
+        using var connection = OpenConnection(databasePath, readOnly: true);
+        return Load(connection);
+    }
+
+    /// <summary>Reads every user table from an already-open SQLite connection.</summary>
+    public static IReadOnlyList<TableEntry> Load(SQLiteConnection connection)
+    {
+        var tables = new List<TableEntry>();
+        var tableNames = new List<string>();
+        using (var tableCommand = connection.CreateCommand())
+        {
+            tableCommand.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid";
+            using var tableReader = tableCommand.ExecuteReader();
+            while (tableReader.Read())
+                tableNames.Add(tableReader.GetString(0));
+        }
+
+        // Our own metadata table is not a sheet. One that merely shares the name stays a sheet.
+        var functions = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        if (GetMetaTableState(connection, null) == MetaTableState.Ours)
+        {
+            tableNames.RemoveAll(name => string.Equals(name, MetaTableName, StringComparison.OrdinalIgnoreCase));
+            ReadFunctionDefinitions(connection, functions);
+        }
+
+        foreach (string tableName in tableNames)
+        {
+            functions.TryGetValue(tableName, out var definitions);
+            tables.Add(new TableEntry(tableName, LoadTable(connection, tableName, definitions)));
+        }
+
+        return tables;
+    }
+
+    /// <summary>
+    /// Writes the tables to <paramref name="databasePath"/>. With <paramref name="overwriteTarget"/> (or when the file
+    /// does not exist) a fresh file is built beside the target and swapped in; otherwise the existing file is updated
+    /// in place.
+    /// </summary>
+    /// <remarks>
+    /// Known gap: when updating in place, tables that exist in the file but are no longer in
+    /// <paramref name="tables"/> (deleted or renamed in the UI) are left untouched.
+    /// </remarks>
+    public static void Save(string databasePath, IReadOnlyList<TableEntry> tables, bool overwriteTarget)
+    {
+        if (overwriteTarget || !File.Exists(databasePath))
+        {
+            string directory = Path.GetDirectoryName(databasePath) ?? AppContext.BaseDirectory;
+            Directory.CreateDirectory(directory);
+            string tempPath = Path.Combine(directory, $".{Path.GetFileName(databasePath)}.{Guid.NewGuid():N}.tmp");
+
+            try
+            {
+                using (var tempConnection = OpenConnection(tempPath))
+                    WriteTablesToConnection(tempConnection, tables, replaceExistingTables: true);
+                File.Move(tempPath, databasePath, overwrite: true);
+            }
+            catch
+            {
+                if (File.Exists(tempPath))
+                {
+                    try { File.Delete(tempPath); } catch { /* best-effort cleanup */ }
+                }
+                throw;
+            }
+            return;
+        }
+
+        using var connection = OpenConnection(databasePath);
+        WriteTablesToConnection(connection, tables, replaceExistingTables: false);
+    }
+
+    /// <summary>
+    /// Builds the database state that saving the current tables would produce, entirely in memory, for running SQL
+    /// against. Formula cells hold their computed results here (SQL over formula text would be meaningless), so this
+    /// is deliberately not byte-for-byte what <see cref="Save"/> writes.
+    /// </summary>
+    public static SQLiteConnection CreateSavedSnapshot(string? databasePath, IReadOnlyList<TableEntry> tables)
+    {
+        bool preserveExistingDatabase = !string.IsNullOrEmpty(databasePath) && File.Exists(databasePath);
+        var snapshot = OpenConnection(":memory:");
+        try
+        {
+            if (preserveExistingDatabase)
+            {
+                using var source = OpenConnection(databasePath!, readOnly: true);
+                source.BackupDatabase(snapshot, "main", "main", -1, null, 0);
+            }
+
+            WriteTablesToConnection(snapshot, tables, replaceExistingTables: !preserveExistingDatabase, WriteMode.Values);
+            return snapshot;
+        }
+        catch
+        {
+            snapshot.Dispose();
+            throw;
+        }
+    }
+
+    private static GridModel LoadTable(
+        SQLiteConnection connection, string tableName, IEnumerable<KeyValuePair<string, string>>? functionDefinitions)
+    {
+        var model = new GridModel();
+
+        // A definition that doesn't check out is kept as written (and shows #NAME? where it is called) rather than
+        // refusing to open the file; the problems list is only of interest to someone editing the text.
+        if (functionDefinitions != null)
+            model.SetFunctionDefinitions(functionDefinitions);
+
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT * FROM {QuoteIdentifier(tableName)}";
+
+        using var reader = command.ExecuteReader();
+        model.BeginUpdate();
+        for (int column = 0; column < reader.FieldCount; column++)
+        {
+            string name = reader.GetName(column);
+            model.AddColumn(name, GridColumn.DefaultWidthFor(name));
+        }
+
+        while (reader.Read())
+        {
+            var values = new string[reader.FieldCount];
+            for (int column = 0; column < reader.FieldCount; column++)
+            {
+                object value = reader.GetValue(column);
+                values[column] = value is byte[] bytes
+                    ? Convert.ToHexString(bytes)
+                    : Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            model.AddRow(values);
+        }
+        model.EndUpdate();
+        return model;
+    }
+
+    private static void WriteTablesToConnection(
+        SQLiteConnection connection, IReadOnlyList<TableEntry> tables, bool replaceExistingTables, WriteMode mode = WriteMode.Source)
+    {
+        using var transaction = connection.BeginTransaction();
+
+        foreach (var (tableName, model) in tables)
+        {
+            if (model.ColumnCount == 0) continue;
+
+            string quotedTable = QuoteIdentifier(tableName);
+            bool preserveSchema = !replaceExistingTables && TableColumnsMatch(connection, transaction, tableName, model);
+
+            if (preserveSchema)
+            {
+                using var deleteCommand = connection.CreateCommand();
+                deleteCommand.Transaction = transaction;
+                deleteCommand.CommandText = $"DELETE FROM {quotedTable}";
+                deleteCommand.ExecuteNonQuery();
+            }
+            else
+            {
+                using var dropCommand = connection.CreateCommand();
+                dropCommand.Transaction = transaction;
+                dropCommand.CommandText = $"DROP TABLE IF EXISTS {quotedTable}";
+                dropCommand.ExecuteNonQuery();
+
+                string columnDefs = string.Join(", ", model.Columns.Select(c => $"{QuoteIdentifier(c.Header)} TEXT"));
+                using var createCommand = connection.CreateCommand();
+                createCommand.Transaction = transaction;
+                createCommand.CommandText = $"CREATE TABLE {quotedTable} ({columnDefs})";
+                createCommand.ExecuteNonQuery();
+            }
+
+            string columnList = string.Join(", ", model.Columns.Select(c => QuoteIdentifier(c.Header)));
+            string paramList = string.Join(", ", Enumerable.Range(0, model.ColumnCount).Select(i => $"@p{i}"));
+
+            using var insertCommand = connection.CreateCommand();
+            insertCommand.Transaction = transaction;
+            insertCommand.CommandText = $"INSERT INTO {quotedTable} ({columnList}) VALUES ({paramList})";
+            for (int c = 0; c < model.ColumnCount; c++)
+                insertCommand.Parameters.AddWithValue($"@p{c}", string.Empty);
+
+            for (int r = 0; r < model.RowCount; r++)
+            {
+                for (int c = 0; c < model.ColumnCount; c++)
+                    insertCommand.Parameters[c].Value = mode == WriteMode.Source ? model.GetSource(r, c) : model.GetCell(r, c);
+                insertCommand.ExecuteNonQuery();
+            }
+        }
+
+        if (mode == WriteMode.Source)
+            WriteMeta(connection, transaction, tables);
+
+        transaction.Commit();
+    }
+
+    // ── table_meta ──────────────────────────────────────────────────────
+
+    /// <summary>Whether the database has a metadata table, and whether it is ours (exactly the expected columns).</summary>
+    private static MetaTableState GetMetaTableState(SQLiteConnection connection, SQLiteTransaction? transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"PRAGMA table_info({QuoteIdentifier(MetaTableName)})";
+        using var reader = command.ExecuteReader();
+
+        var columns = new List<string>();
+        while (reader.Read())
+            columns.Add(reader.GetString(1));
+
+        if (columns.Count == 0) return MetaTableState.Missing;
+        return columns.SequenceEqual(MetaColumns, StringComparer.OrdinalIgnoreCase)
+            ? MetaTableState.Ours
+            : MetaTableState.Foreign;
+    }
+
+    private static void ReadFunctionDefinitions(
+        SQLiteConnection connection, Dictionary<string, List<KeyValuePair<string, string>>> byTable)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            $"SELECT table_name, key, value FROM {QuoteIdentifier(MetaTableName)} WHERE section = @section ORDER BY table_name, key";
+        command.Parameters.AddWithValue("@section", FunctionsSection);
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            string table = reader.GetString(0);
+            if (!byTable.TryGetValue(table, out var list))
+                byTable[table] = list = new List<KeyValuePair<string, string>>();
+            list.Add(new KeyValuePair<string, string>(reader.GetString(1), reader.GetString(2)));
+        }
+    }
+
+    /// <summary>
+    /// Stores each written table's custom functions. The metadata table is only created when some table has functions,
+    /// so a file without any stays free of it. Rows of tables that no longer exist are removed.
+    /// </summary>
+    private static void WriteMeta(SQLiteConnection connection, SQLiteTransaction transaction, IReadOnlyList<TableEntry> tables)
+    {
+        var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
+        bool anyFunctions = written.Any(t => t.Model.FunctionDefinitions.Count > 0);
+        string meta = QuoteIdentifier(MetaTableName);
+
+        switch (GetMetaTableState(connection, transaction))
+        {
+            case MetaTableState.Foreign:
+                if (anyFunctions)
+                    throw new InvalidOperationException(
+                        $"The custom functions cannot be saved because the database already has a table named \"{MetaTableName}\" " +
+                        "with a different structure. Rename that table and save again.");
+                return;
+
+            case MetaTableState.Missing:
+                if (!anyFunctions) return;
+                using (var create = connection.CreateCommand())
+                {
+                    create.Transaction = transaction;
+                    create.CommandText =
+                        $"CREATE TABLE {meta} (table_name TEXT NOT NULL, section TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, " +
+                        "PRIMARY KEY (table_name, section, key)) WITHOUT ROWID";
+                    create.ExecuteNonQuery();
+                }
+                break;
+        }
+
+        foreach (var (tableName, model) in written)
+        {
+            using (var delete = connection.CreateCommand())
+            {
+                delete.Transaction = transaction;
+                delete.CommandText = $"DELETE FROM {meta} WHERE table_name = @table AND section = @section";
+                delete.Parameters.AddWithValue("@table", tableName);
+                delete.Parameters.AddWithValue("@section", FunctionsSection);
+                delete.ExecuteNonQuery();
+            }
+
+            foreach (var (name, definition) in model.FunctionDefinitions)
+            {
+                using var insert = connection.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText = $"INSERT OR REPLACE INTO {meta} (table_name, section, key, value) VALUES (@table, @section, @key, @value)";
+                insert.Parameters.AddWithValue("@table", tableName);
+                insert.Parameters.AddWithValue("@section", FunctionsSection);
+                insert.Parameters.AddWithValue("@key", name);
+                insert.Parameters.AddWithValue("@value", definition);
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        using var cleanup = connection.CreateCommand();
+        cleanup.Transaction = transaction;
+        cleanup.CommandText = $"DELETE FROM {meta} WHERE table_name NOT IN (SELECT name FROM sqlite_master WHERE type = 'table')";
+        cleanup.ExecuteNonQuery();
+    }
+
+    private static bool TableColumnsMatch(SQLiteConnection connection, SQLiteTransaction transaction, string tableName, GridModel model)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = $"PRAGMA table_info({QuoteIdentifier(tableName)})";
+        using var reader = cmd.ExecuteReader();
+
+        var existingColumns = new List<string>();
+        while (reader.Read())
+            existingColumns.Add(reader.GetString(1));
+
+        if (existingColumns.Count != model.ColumnCount) return false;
+        for (int i = 0; i < existingColumns.Count; i++)
+        {
+            if (!string.Equals(existingColumns[i], model.Columns[i].Header, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Opens a connection without pooling, so the file is released as soon as the connection is disposed.</summary>
+    internal static SQLiteConnection OpenConnection(string databasePath, bool readOnly = false)
+    {
+        var builder = new SQLiteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Pooling = false
+        };
+        if (readOnly)
+            builder.ReadOnly = true;
+
+        var connection = new SQLiteConnection(builder.ToString());
+        try
+        {
+            connection.Open();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    internal static string QuoteIdentifier(string identifier) =>
+        $"\"{identifier.Replace("\"", "\"\"")}\"";
+}

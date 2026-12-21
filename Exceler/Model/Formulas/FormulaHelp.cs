@@ -1,0 +1,185 @@
+namespace Exceler;
+
+/// <summary>The function call the caret is inside of, and which argument it is in.</summary>
+internal readonly record struct CallContext(string Function, int ArgumentIndex, bool InBy);
+
+/// <summary>
+/// What to show while a formula is being typed: the usage line split around the argument at the caret (so it can be
+/// emphasised), and a sentence about the function.
+/// </summary>
+internal sealed record SignatureHelp(string Before, string Active, string After, string Summary)
+{
+    public override string ToString() => Before + Active + After;
+}
+
+internal static class FormulaHelp
+{
+    private enum Prev { Start, Operand, Operator, OpenParen, Comma }
+
+    private sealed class Frame
+    {
+        public string? Function;   // null for a parenthesis that only groups
+        public int Argument;
+        public bool InBy;
+    }
+
+    /// <summary>
+    /// Finds the innermost function call that contains the caret. The text may be half-typed (unclosed text, brackets or
+    /// parentheses), so this is a forgiving scan rather than a parse. Returns null when the text is not a formula or
+    /// the caret is not inside a call.
+    /// </summary>
+    public static CallContext? FindCall(string text, int caret)
+    {
+        if (!FormulaSyntax.IsFormula(text)) return null;
+        caret = Math.Clamp(caret, 0, text.Length);
+
+        var stack = new List<Frame>();
+        string? pendingName = null; // an identifier that a '(' would turn into a call
+        var prev = Prev.Start;
+        int i = 1;
+
+        while (i < caret)
+        {
+            char c = text[i];
+
+            if (char.IsWhiteSpace(c)) { i++; continue; } // spaces don't break "name (" or "a BY b"
+
+            if (c == '"' || c == '[')
+            {
+                // skip text / a bracketed name; a doubled closing character is an escaped one
+                char close = c == '"' ? '"' : ']';
+                i++;
+                while (i < caret)
+                {
+                    if (text[i] == close)
+                    {
+                        if (i + 1 < caret && text[i + 1] == close) { i += 2; continue; }
+                        i++;
+                        break;
+                    }
+                    i++;
+                }
+                pendingName = null;
+                prev = Prev.Operand;
+                continue;
+            }
+
+            if (FormulaSyntax.IsIdentifierStart(c))
+            {
+                int start = i;
+                while (i < caret && FormulaSyntax.IsIdentifierPart(text[i])) i++;
+                string word = text.Substring(start, i - start);
+
+                if (stack.Count > 0 && stack[^1].Function != null && IsByHere(text, i, word, prev))
+                {
+                    stack[^1].InBy = true;
+                    pendingName = null;
+                    prev = Prev.Operator; // what follows BY is a key, which starts a fresh operand
+                }
+                else
+                {
+                    pendingName = word;
+                    prev = Prev.Operand;
+                }
+                continue;
+            }
+
+            if (char.IsAsciiDigit(c) || c == '.')
+            {
+                while (i < caret && (char.IsAsciiLetterOrDigit(text[i]) || text[i] == '.')) i++;
+                pendingName = null;
+                prev = Prev.Operand;
+                continue;
+            }
+
+            switch (c)
+            {
+                case '(':
+                    stack.Add(new Frame { Function = pendingName });
+                    pendingName = null;
+                    prev = Prev.OpenParen;
+                    break;
+
+                case ')':
+                    if (stack.Count > 0) stack.RemoveAt(stack.Count - 1);
+                    pendingName = null;
+                    prev = Prev.Operand;
+                    break;
+
+                case ',':
+                    if (stack.Count > 0 && stack[^1].Function != null)
+                    {
+                        stack[^1].Argument++;
+                        stack[^1].InBy = false;
+                    }
+                    pendingName = null;
+                    prev = Prev.Comma;
+                    break;
+
+                default:
+                    pendingName = null;
+                    prev = Prev.Operator;
+                    break;
+            }
+            i++;
+        }
+
+        for (int k = stack.Count - 1; k >= 0; k--)
+            if (stack[k].Function != null)
+                return new CallContext(stack[k].Function!, stack[k].Argument, stack[k].InBy);
+        return null;
+    }
+
+    /// <summary>
+    /// Is this word, found inside a call, the BY of a partition clause? Mirrors <see cref="FormulaSyntax.IsByKeyword"/>:
+    /// right after an argument, or first in the list when something follows it. Elsewhere BY is a column name.
+    /// </summary>
+    private static bool IsByHere(string text, int wordEnd, string word, Prev prev)
+    {
+        if (!word.Equals("BY", StringComparison.OrdinalIgnoreCase)) return false;
+        if (prev == Prev.Operand) return true;
+        return prev == Prev.OpenParen && wordEnd < text.Length && char.IsWhiteSpace(text[wordEnd]);
+    }
+
+    /// <summary>
+    /// The help to show for the caret position in a formula being edited, or null when the caret is not inside a call.
+    /// <paramref name="customFunctions"/> are the table's own functions (name, definition).
+    /// </summary>
+    public static SignatureHelp? Describe(string text, int caret, IReadOnlyList<KeyValuePair<string, string>> customFunctions)
+    {
+        if (FindCall(text, caret) is not { } call) return null;
+
+        if (FunctionCatalog.TryGet(call.Function, out var info))
+        {
+            int slot = call.InBy && info.AcceptsBy ? info.Parameters.Count : ArgumentSlot(info.Parameters, call.ArgumentIndex);
+            var signature = FunctionCatalog.FormatSignature(info.Name, info.Parameters, info.AcceptsBy, slot);
+            return new SignatureHelp(signature.Before, signature.Active, signature.After, info.Summary);
+        }
+
+        foreach (var (name, definition) in customFunctions)
+        {
+            if (!name.Equals(call.Function, StringComparison.OrdinalIgnoreCase)) continue;
+
+            var parsed = FormulaParser.ParseDefinition(definition);
+            var parameters = parsed.Parameters.Select(p => new ParameterInfo(p)).ToList();
+            int slot = ArgumentSlot(parameters, call.ArgumentIndex);
+            var signature = FunctionCatalog.FormatSignature(name, parameters, acceptsBy: false, slot);
+
+            int arrow = definition.IndexOf("=>", StringComparison.Ordinal);
+            string body = arrow >= 0 ? FunctionCatalog.OneLine(definition[(arrow + 2)..]) : string.Empty;
+            string summary = body.Length == 0 ? "A custom function of this table." : $"Custom function of this table: {body}";
+            return new SignatureHelp(signature.Before, signature.Active, signature.After, summary);
+        }
+
+        // Not a function at all: say so while it is being typed, with a suggestion if there is one.
+        string suggestion = FunctionCatalog.DidYouMean(call.Function, FunctionCatalog.All.Select(f => f.Name).Concat(customFunctions.Select(f => f.Key)));
+        return new SignatureHelp($"{call.Function}(", string.Empty, "...)", $"{call.Function} is not a function.{suggestion}");
+    }
+
+    /// <summary>The parameter an argument position belongs to; a repeating last parameter takes all the later ones.</summary>
+    private static int ArgumentSlot(IReadOnlyList<ParameterInfo> parameters, int argumentIndex)
+    {
+        if (argumentIndex < parameters.Count) return argumentIndex;
+        return parameters.Count > 0 && parameters[^1].Repeats ? parameters.Count - 1 : -1;
+    }
+}
