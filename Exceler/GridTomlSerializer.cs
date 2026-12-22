@@ -28,6 +28,8 @@ namespace Exceler;
 /// </remarks>
 public static class GridTomlSerializer
 {
+    [ThreadStatic] private static IReadOnlyList<KeyValuePair<string, string>>? _borrowedFunctions;
+
     static GridTomlSerializer()
     {
         if (!TomlValueFormatterResolver.IsRegistered<GridModel>())
@@ -78,7 +80,18 @@ public static class GridTomlSerializer
         // Heredoc values (key = <<TAG ... TAG) aren't TOML; rewrite them into plain TOML strings first.
         // Line numbers are preserved, so CsToml's error messages still match the editor.
         byte[] utf8 = Encoding.UTF8.GetBytes(HeredocToml.ExpandHeredocs(tomlText));
-        var model = CsTomlSerializer.Deserialize<GridModel>(utf8);
+        // The new model borrows the same library functions before its own are checked, so a table's function may call
+        // a library one. The formatter is created by CsToml, so they are handed to it through a field.
+        GridModel model;
+        _borrowedFunctions = previousModel?.SharedFunctionDefinitions;
+        try
+        {
+            model = CsTomlSerializer.Deserialize<GridModel>(utf8);
+        }
+        finally
+        {
+            _borrowedFunctions = null;
+        }
 
         if (previousModel != null && model.ColumnCount > 0)
         {
@@ -155,6 +168,8 @@ public static class GridTomlSerializer
 
             // Functions go in before the rows so the first evaluation of each row already knows them. Here the
             // user is editing the text, so a bad definition is reported (like any other TOML error) rather than kept.
+            if (_borrowedFunctions != null)
+                model.SetSharedFunctionDefinitions(_borrowedFunctions);
             var problems = model.SetFunctionDefinitions(functionDefinitions);
             if (problems.Count > 0)
                 throw new FormatException(string.Join("\n", problems));

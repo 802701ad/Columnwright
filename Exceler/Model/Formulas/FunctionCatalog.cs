@@ -94,6 +94,58 @@ internal static class FunctionCatalog
         Add("Text", "CONCAT", new[] { Many("value") }, "Joins the values into one text.", "=CONCAT(\"a\", 1, \"b\")");
         Add("Text", "VALUE", new[] { P("text") }, "Converts text that looks like a number into a number.", "=VALUE(\"12.5\") + 1");
 
+        // ── more logic ──
+        Add("Logic", "IFS", new[] { P("condition"), Many("value") },
+            "Takes pairs of condition and value, and gives the value of the first condition that is true.", "=IFS(1 > 2, \"a\", 2 > 1, \"b\")");
+        Add("Logic", "SWITCH", new[] { P("expression"), P("value"), Many("result") },
+            "Gives the result paired with the value that equals the expression; a last unpaired argument is the default.",
+            "=SWITCH(2, 1, \"one\", 2, \"two\", \"other\")");
+        Add("Logic", "CHOOSE", new[] { P("index"), Many("value") },
+            "The value in position index (the first is 1).", "=CHOOSE(2, \"red\", \"green\", \"blue\")");
+        Add("Logic", "ISTEXT", new[] { P("value") }, "1 when the value is text, otherwise 0.", "=ISTEXT(\"abc\")");
+
+        // ── more math ──
+        Add("Math", "ROUNDUP", new[] { P("number"), Opt("digits") }, "Rounds away from zero to the given decimals.", "=ROUNDUP(2.31, 1)");
+        Add("Math", "ROUNDDOWN", new[] { P("number"), Opt("digits") }, "Rounds towards zero to the given decimals.", "=ROUNDDOWN(2.39, 1)");
+        Add("Math", "EXP", new[] { P("number") }, "e raised to the number.", "=ROUND(EXP(1), 4)");
+        Add("Math", "LN", new[] { P("number") }, "The natural logarithm of a number above 0.", "=ROUND(LN(10), 4)");
+        Add("Math", "SIN", new[] { P("angle") }, "The sine of an angle in radians.", "=SIN(0)");
+        Add("Math", "COS", new[] { P("angle") }, "The cosine of an angle in radians.", "=COS(0)");
+        Add("Math", "ATAN2", new[] { P("x"), P("y") }, "The angle (radians) from the x axis to the point x, y.", "=ROUND(ATAN2(1, 1), 4)");
+        Add("Math", "COUNT", new[] { Many("value") }, "How many of the values are numbers.", "=COUNT(1, \"a\", 2)");
+        Add("Math", "COUNTA", new[] { Many("value") }, "How many of the values are not blank.", "=COUNTA(1, \"a\", 2)");
+        Add("Math", "PRODUCT", new[] { Many("number") }, "Multiplies the numbers; blanks are skipped.", "=PRODUCT(2, 3, 4)");
+        Add("Math", "MEDIAN", new[] { Many("number") }, "The middle one of the numbers; blanks are skipped.", "=MEDIAN(5, 1, 3)");
+        Add("Math", "STDEV", new[] { Many("number") }, "The sample standard deviation of the numbers.", "=STDEV(2, 4, 6)");
+        Add("Math", "VAR", new[] { Many("number") }, "The sample variance of the numbers.", "=VAR(2, 4, 6)");
+
+        // ── more text ──
+        Add("Text", "FIND", new[] { P("find"), P("within"), Opt("start") },
+            "The position of one text inside another (the first character is 1), matching capitals.", "=FIND(\"lo\", \"hello\")");
+        Add("Text", "SUBSTITUTE", new[] { P("text"), P("old"), P("new"), Opt("instance") },
+            "Replaces every occurrence of old with new, or only the given one.", "=SUBSTITUTE(\"a-b-c\", \"-\", \"+\")");
+        Add("Text", "REPT", new[] { P("text"), P("times") }, "Repeats the text.", "=REPT(\"ab\", 3)");
+        Add("Text", "PROPER", new[] { P("text") }, "Capitalises the first letter of each word.", "=PROPER(\"ada lovelace\")");
+        Add("Text", "EXACT", new[] { P("text1"), P("text2") }, "1 when the two texts are identical, capitals included.", "=EXACT(\"a\", \"A\")");
+        Add("Text", "CHAR", new[] { P("code") }, "The character with the given code.", "=CHAR(65)");
+        Add("Text", "CODE", new[] { P("text") }, "The code of the first character.", "=CODE(\"A\")");
+        Add("Text", "TEXT", new[] { P("value"), P("format") },
+            "Shows a number or date in the given format.", "=TEXT(1234.5, \"#,##0.00\")");
+        Add("Text", "TEXTJOIN", new[] { P("delimiter"), P("ignore_empty"), Many("value") },
+            "Joins the values with the delimiter between them.", "=TEXTJOIN(\", \", 1, \"a\", \"\", \"b\")");
+
+        // ── dates: a date is a serial number, or text such as 2025-01-03 ──
+        Add("Date", "DATE", new[] { P("year"), P("month"), P("day") },
+            "The serial number of a date.", "=TEXT(DATE(2025, 1, 3), \"yyyy-mm-dd\")");
+        Add("Date", "DATEVALUE", new[] { P("date") },
+            "The serial number of a date written as text.", "=DATEVALUE(\"2025-01-03\") - DATEVALUE(\"2025-01-01\")");
+        Add("Date", "YEAR", new[] { P("date") }, "The year of a date.", "=YEAR(\"2025-05-17\")");
+        Add("Date", "MONTH", new[] { P("date") }, "The month of a date, 1 to 12.", "=MONTH(\"2025-05-17\")");
+        Add("Date", "DAY", new[] { P("date") }, "The day of the month of a date.", "=DAY(\"2025-05-17\")");
+        Add("Date", "WEEKDAY", new[] { P("date"), Opt("type") },
+            "The day of the week: Sunday is 1, or Monday is 1 with type 2.", "=WEEKDAY(\"2025-01-03\")");
+        Add("Date", "TODAY", Array.Empty<ParameterInfo>(), "The serial number of today's date.", "=TODAY()");
+
         // ── analytic: they look at other rows, and can restart per group with BY ──
         Add("Analytic", "LAG", new[] { P("expr"), Opt("n"), Opt("default") },
             "The value of expr n rows earlier (default 1) in the group; default (blank) when there is none.",

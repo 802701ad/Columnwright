@@ -6,7 +6,7 @@ namespace Exceler;
 internal enum TokenKind
 {
     End, Number, Text, Bracket, Ident,
-    Plus, Minus, Star, Slash, Caret, Amp,
+    Plus, Minus, Star, Slash, Caret, Concat, Question, Colon, Dot,
     Eq, Ne, Lt, Le, Gt, Ge,
     LParen, RParen, Comma, Arrow
 }
@@ -146,7 +146,14 @@ internal static class FormulaLexer
                 case '*': kind = TokenKind.Star; break;
                 case '/': kind = TokenKind.Slash; break;
                 case '^': kind = TokenKind.Caret; break;
-                case '&': kind = TokenKind.Amp; break;
+                case '|':
+                    if (next == '|') { kind = TokenKind.Concat; length = 2; break; }
+                    throw new FormulaSyntaxException("Unexpected character '|' (text is joined with ||)", start);
+                case '&':
+                    throw new FormulaSyntaxException("'&' is not an operator: join text with ||", start);
+                case '?': kind = TokenKind.Question; break;
+                case ':': kind = TokenKind.Colon; break;
+                case '.': kind = TokenKind.Dot; break; // ".5" was taken as a number above
                 case '(': kind = TokenKind.LParen; break;
                 case ')': kind = TokenKind.RParen; break;
                 case ',': kind = TokenKind.Comma; break;

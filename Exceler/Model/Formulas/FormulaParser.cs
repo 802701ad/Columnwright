@@ -3,8 +3,10 @@ namespace Exceler;
 /// <summary>The outcome of parsing one cell formula: a tree, or an error message (never both).</summary>
 internal sealed class ParsedFormula
 {
-    private ParsedFormula(FormulaNode? root, string? error, IReadOnlyList<string> references, IReadOnlyList<CallNode> calls)
+    private ParsedFormula(FormulaNode? root, string? error, IReadOnlyList<string> references, IReadOnlyList<CallNode> calls,
+        IReadOnlyList<LookupNode>? lookups = null)
     {
+        Lookups = lookups ?? Array.Empty<LookupNode>();
         Root = root;
         Error = error;
         References = references;
@@ -20,12 +22,16 @@ internal sealed class ParsedFormula
     /// <summary>Every function call in the formula (for checking names and argument counts).</summary>
     public IReadOnlyList<CallNode> Calls { get; }
 
+    /// <summary>Every LookupByID in the formula.</summary>
+    public IReadOnlyList<LookupNode> Lookups { get; }
+
     public static ParsedFormula Success(FormulaNode root)
     {
         var refs = new List<string>();
         var calls = new List<CallNode>();
-        FormulaAnalysis.Collect(root, refs, calls);
-        return new ParsedFormula(root, null, refs, calls);
+        var lookups = new List<LookupNode>();
+        FormulaAnalysis.Collect(root, refs, calls, lookups);
+        return new ParsedFormula(root, null, refs, calls, lookups);
     }
 
     public static ParsedFormula Failure(string error) =>
@@ -66,7 +72,7 @@ internal sealed class ParsedDefinition
 internal static class FormulaAnalysis
 {
     /// <summary>Collects the distinct names referenced and all calls made anywhere under <paramref name="node"/>.</summary>
-    public static void Collect(FormulaNode node, List<string> references, List<CallNode> calls)
+    public static void Collect(FormulaNode node, List<string> references, List<CallNode> calls, List<LookupNode>? lookups = null)
     {
         switch (node)
         {
@@ -74,16 +80,20 @@ internal static class FormulaAnalysis
                 if (!references.Contains(r.Name, StringComparer.Ordinal)) references.Add(r.Name);
                 break;
             case UnaryNode u:
-                Collect(u.Operand, references, calls);
+                Collect(u.Operand, references, calls, lookups);
                 break;
             case BinaryNode b:
-                Collect(b.Left, references, calls);
-                Collect(b.Right, references, calls);
+                Collect(b.Left, references, calls, lookups);
+                Collect(b.Right, references, calls, lookups);
                 break;
             case CallNode c:
                 calls.Add(c);
-                foreach (var arg in c.Args) Collect(arg, references, calls);
-                if (c.By != null) Collect(c.By, references, calls);
+                foreach (var arg in c.Args) Collect(arg, references, calls, lookups);
+                if (c.By != null) Collect(c.By, references, calls, lookups);
+                break;
+            case LookupNode l:
+                lookups?.Add(l);
+                Collect(l.Id, references, calls, lookups);
                 break;
         }
     }
@@ -92,13 +102,16 @@ internal static class FormulaAnalysis
 /// <summary>
 /// Recursive-descent parser. From loosest to tightest binding:
 /// <code>
+/// conditional  c ? a : b   (right-associative; the same as IF(c, a, b))
+/// or           OR
+/// and          AND
 /// comparison   =  &lt;&gt;  !=  &lt;  &lt;=  &gt;  &gt;=
-/// concat       &amp;
+/// concat       ||
 /// additive     +  -
 /// term         *  /
 /// power        ^   (right-associative; binds looser than unary minus, so -2^2 is 4, as in Excel)
 /// unary        -  +
-/// primary      number, "text", column, [column name], f(args), (expression)
+/// primary      number, "text", column, [column name], f(args), LookupByID(id).column, (expression)
 /// </code>
 /// </summary>
 internal sealed class FormulaParser
@@ -206,9 +219,42 @@ internal sealed class FormulaParser
     private FormulaNode ParseExpression()
     {
         Enter();
-        var node = ParseComparison();
+        var node = ParseOr();
+        if (Peek.Kind == TokenKind.Question)
+        {
+            _pos++;
+            var whenTrue = ParseExpression();
+            if (Peek.Kind != TokenKind.Colon)
+                throw new FormulaSyntaxException($"Expected ':' but found {Describe(Peek)}", Peek.Start);
+            _pos++;
+            var whenFalse = ParseExpression();
+            node = Make(new CallNode("IF", new[] { node, whenTrue, whenFalse }));
+        }
         _nesting--;
         return node;
+    }
+
+    // Infix AND and OR are the functions of the same names, so both forms always agree.
+    private FormulaNode ParseOr()
+    {
+        var left = ParseAnd();
+        while (FormulaSyntax.IsWord(Peek, "OR"))
+        {
+            _pos++;
+            left = Make(new CallNode("OR", new[] { left, ParseAnd() }));
+        }
+        return left;
+    }
+
+    private FormulaNode ParseAnd()
+    {
+        var left = ParseComparison();
+        while (FormulaSyntax.IsWord(Peek, "AND"))
+        {
+            _pos++;
+            left = Make(new CallNode("AND", new[] { left, ParseComparison() }));
+        }
+        return left;
     }
 
     private FormulaNode ParseComparison()
@@ -235,7 +281,7 @@ internal sealed class FormulaParser
     private FormulaNode ParseConcat()
     {
         var left = ParseAdditive();
-        while (Peek.Kind == TokenKind.Amp)
+        while (Peek.Kind == TokenKind.Concat)
         {
             _pos++;
             left = Make(new BinaryNode(BinaryOp.Concat, left, ParseAdditive()));
@@ -312,7 +358,8 @@ internal sealed class FormulaParser
 
             case TokenKind.Ident:
                 _pos++;
-                return Peek.Kind == TokenKind.LParen ? ParseCall(t) : new ReferenceNode(t.Text);
+                if (Peek.Kind != TokenKind.LParen) return new ReferenceNode(t.Text);
+                return FormulaSyntax.IsWord(t, LookupNode.Keyword) ? ParseLookup() : ParseCall(t);
 
             case TokenKind.LParen:
             {
@@ -366,6 +413,20 @@ internal sealed class FormulaParser
             throw new FormulaSyntaxException($"Expected ',' or ')' but found {Describe(Peek)}", Peek.Start);
         }
         return Make(new CallNode(name.Text, args, by));
+    }
+
+    /// <summary>Parses "(id).column" after LookupByID, with the current token on '('.</summary>
+    private FormulaNode ParseLookup()
+    {
+        _pos++; // '('
+        var id = ParseExpression();
+        ExpectCloseParen();
+
+        if (Peek.Kind != TokenKind.Dot || _tokens[_pos + 1].Kind is not (TokenKind.Ident or TokenKind.Bracket))
+            throw new FormulaSyntaxException("LookupByID needs a column, as in LookupByID(id).Name", Peek.Start);
+        var column = _tokens[_pos + 1];
+        _pos += 2;
+        return Make(new LookupNode(id, column.Text, column.Start, column.End));
     }
 
     /// <summary>Parses "BY key", with the current token on BY.</summary>

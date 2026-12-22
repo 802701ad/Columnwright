@@ -149,6 +149,10 @@ internal static class FormulaHelp
     {
         if (FindCall(text, caret) is not { } call) return null;
 
+        if (call.Function.Equals(LookupNode.Keyword, StringComparison.OrdinalIgnoreCase))
+            return new SignatureHelp($"{LookupNode.Keyword}(", "id", ").Column",
+                "The value of a column in the row, in any table, that has this ID.");
+
         if (FunctionCatalog.TryGet(call.Function, out var info))
         {
             int slot = call.InBy && info.AcceptsBy ? info.Parameters.Count : ArgumentSlot(info.Parameters, call.ArgumentIndex);

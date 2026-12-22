@@ -6,6 +6,12 @@ internal interface IReferenceResolver
     FormulaValue Resolve(string name);
 }
 
+/// <summary>Answers LookupByID: the value of a column in the row that has the given ID.</summary>
+internal interface ILookupHost
+{
+    FormulaValue Lookup(string id, string column);
+}
+
 /// <summary>
 /// Evaluates a formula tree against a resolver for names, a table of custom functions and, when the formula belongs
 /// to a table cell, a host that answers analytic functions.
@@ -18,9 +24,12 @@ internal sealed class FormulaEvaluator
     private readonly IReferenceResolver _references;
     private readonly IAnalyticHost? _analytics;
     private readonly int _callDepth;
+    private readonly ILookupHost? _lookups;
 
-    public FormulaEvaluator(FunctionTable functions, IReferenceResolver references, IAnalyticHost? analytics = null, int callDepth = 0)
+    public FormulaEvaluator(FunctionTable functions, IReferenceResolver references, IAnalyticHost? analytics = null, int callDepth = 0,
+        ILookupHost? lookups = null)
     {
+        _lookups = lookups ?? references as ILookupHost;
         _functions = functions;
         _references = references;
         _analytics = analytics;
@@ -57,6 +66,7 @@ internal sealed class FormulaEvaluator
         UnaryNode u => EvalUnary(u),
         BinaryNode b => EvalBinary(b),
         CallNode c => EvalCall(c),
+        LookupNode l => EvalLookup(l),
         _ => FormulaValue.Error(FormulaErrors.Parse, "Unsupported expression")
     };
 
@@ -167,6 +177,15 @@ internal sealed class FormulaEvaluator
     /// <summary>Equality as the = operator sees it: numbers by value, text ignoring case.</summary>
     public static bool AreEqual(FormulaValue a, FormulaValue b) => CompareValues(a, b) == 0;
 
+    private FormulaValue EvalLookup(LookupNode node)
+    {
+        var id = Eval(node.Id);
+        if (id.IsError) return id;
+        return _lookups == null
+            ? FormulaValue.Error(FormulaErrors.Name, "LookupByID needs a table to look in")
+            : _lookups.Lookup(id.ToDisplay(), node.Column);
+    }
+
     // ── function calls ──────────────────────────────────────────────────
 
     private FormulaValue EvalCall(CallNode call)
@@ -237,7 +256,7 @@ internal sealed class FormulaEvaluator
             values[i] = Eval(args[i]);
 
         var scope = new ParameterScope(function.Parameters, values);
-        return new FormulaEvaluator(_functions, scope, analytics: null, _callDepth + 1).Eval(function.Body);
+        return new FormulaEvaluator(_functions, scope, analytics: null, _callDepth + 1, _lookups).Eval(function.Body);
     }
 
     private sealed class ParameterScope : IReferenceResolver

@@ -55,6 +55,7 @@ namespace Exceler
         private bool _textDirty;
         private bool _suppressTextChanged;
         private bool _updatingTabs;
+        private readonly TableLinks _links = new(); // lets formulas in one table look up rows in the others
 
         /// <summary>The model of the selected table tab, or null when there is none.</summary>
         private GridModel? CurrentModel => _tableTabs.SelectedTab?.Tag as GridModel;
@@ -310,6 +311,7 @@ namespace Exceler
             }
 
             MarkDirty();
+            BeginInvoke(RefreshLibrary); // the tab takes its new name after this handler returns
         }
 
         private void OnTextEditorTextChanged(object? sender, EventArgs e)
@@ -445,8 +447,13 @@ namespace Exceler
                 DetachModel(currentModel);
                 AttachModel(updatedModel);
                 selectedTab.Tag = updatedModel;
+                RefreshLibrary();
                 _grid.Model = updatedModel;
                 _textDirty = false;
+                // If the text view stays open (e.g. on save), it has to show the new IDs, or applying it again
+                // after a further edit would generate different ones.
+                if (RowIds.Ensure(updatedModel) && IsTextViewActive)
+                    RefreshTextViewFromModel();
                 UpdateFileUiState();
                 return true;
             }
@@ -474,6 +481,8 @@ namespace Exceler
                 else
                 {
                     _textEditor.ReadOnly = false;
+                    if (RowIds.Ensure(model))
+                        MarkDirty();
                     _textEditor.Text = GridTomlSerializer.Serialize(model);
                     _textEditor.SelectionStart = 0;
                     _textEditor.SelectionLength = 0;
@@ -504,6 +513,7 @@ namespace Exceler
             AttachModel(model);
 
             _tableTabs.AddTab(tableName, model, select: true);
+            RefreshLibrary();
             MarkDirty();
             UpdateFileUiState();
             FocusActiveView();
@@ -538,6 +548,7 @@ namespace Exceler
                 DetachModel(model);
 
             _tableTabs.RemoveTabAt(index);
+            RefreshLibrary();
             MarkDirty();
             UpdateFileUiState();
             UpdateStatus();
@@ -639,6 +650,7 @@ namespace Exceler
         /// <summary>Follow-up after the columns of the selected table changed (insert, rename, drop).</summary>
         private void AfterSchemaEdit()
         {
+            RefreshLibrary();
             if (IsTextViewActive)
                 RefreshTextViewFromModel();
 
@@ -756,6 +768,9 @@ namespace Exceler
             {
                 for (int c = 0; c < model.ColumnCount; c++)
                 {
+                    // IDs are filled in automatically, so on their own they don't count as data.
+                    if (model.ColumnCount > 1 && RowIds.IsIdColumn(model.Columns[c].Header) && Guid.TryParse(model.GetCell(r, c), out _))
+                        continue;
                     if (!string.IsNullOrEmpty(model.GetCell(r, c)))
                         return true;
                 }
@@ -795,6 +810,7 @@ namespace Exceler
             try
             {
                 var tables = CollectTables();
+                EnsureRowIds(tables);
                 SqliteTableStore.Save(targetPath, tables, overwriteTarget);
                 _currentFilePath = targetPath;
                 _isDirty = false;
@@ -807,6 +823,20 @@ namespace Exceler
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
+        }
+
+        /// <summary>Gives every table its ID column and values before it is written.</summary>
+        private void EnsureRowIds(IReadOnlyList<TableEntry> tables)
+        {
+            bool changed = false;
+            foreach (var table in tables)
+                changed |= RowIds.Ensure(table.Model);
+            if (!changed) return;
+
+            MarkDirty(); // stays set if the write fails
+            if (IsTextViewActive)
+                RefreshTextViewFromModel();
+            UpdateStatus();
         }
 
         private void LoadDatabaseFile(string databasePath)
@@ -833,6 +863,7 @@ namespace Exceler
                 _hasOpenDocument = true;
                 _isDirty = false;
                 _textDirty = false;
+                RefreshLibrary();
             }
             finally
             {
@@ -889,8 +920,24 @@ namespace Exceler
 
         private void DetachModel(GridModel model) => model.CellChanged -= OnModelCellChanged;
 
+        /// <summary>
+        /// Lets every open table look up the others' rows, and gives each the functions of the Library table (or none if
+        /// there is no such table). Cheap when nothing changed.
+        /// </summary>
+        private void RefreshLibrary()
+        {
+            var tables = CollectTables();
+            _links.SetTables(tables.Select(t => t.Model).ToList());
+            FunctionLibrary.Apply(tables);
+        }
+
+        private bool IsLibraryModel(object? model) =>
+            _tableTabs.Tabs.Any(tab => ReferenceEquals(tab.Tag, model) && FunctionLibrary.IsLibrary(tab.Name));
+
         private void OnModelCellChanged(object? sender, CellChangedEventArgs e)
         {
+            if (IsLibraryModel(sender))
+                RefreshLibrary();
             MarkDirty();
             UpdateStatus();
         }
@@ -966,7 +1013,7 @@ namespace Exceler
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;
             if (_hasOpenDocument && _tableTabs.TabCount > 0 && !IsTextViewActive && _grid.IsEditing)
-                help = FormulaHelp.Describe(_grid.EditText, _grid.EditCaret, _grid.Model.FunctionDefinitions);
+                help = FormulaHelp.Describe(_grid.EditText, _grid.EditCaret, _grid.Model.EffectiveFunctionDefinitions);
             ShowHelp(help);
         }
 

@@ -42,7 +42,7 @@ internal static class SampleTables
             "=ROUND(Net * 0.23, 2)",
             "=Net + VAT",
             "=IF(Gross >= 100, \"large\", \"small\")",
-            "=UPPER(LEFT(Item, 3)) & \"-\" & Qty",
+            "=UPPER(LEFT(Item, 3)) || \"-\" || Qty",
             "=IFERROR(Net, 0)",
             notes
         };
@@ -202,15 +202,15 @@ internal static class SampleTables
         L("Text", "StartsWith", "text, prefix => LEFT(text, LEN(prefix)) = prefix", "1 when the text begins with the prefix.", "=StartsWith(\"hello\", \"he\")", "1"),
         L("Text", "EndsWith", "text, suffix => RIGHT(text, LEN(suffix)) = suffix", "1 when the text ends with the suffix.", "=EndsWith(\"hello\", \"lo\")", "1"),
         L("Text", "Search", "find, within => FIND(UPPER(find), UPPER(within))", "Like FIND, but ignoring capitals.", "=Search(\"WORLD\", \"hello world\")", "7"),
-        L("Text", "Replace", "text, start, count, replacement => LEFT(text, start - 1) & replacement & MID(text, start + count, LEN(text))",
+        L("Text", "Replace", "text, start, count, replacement => LEFT(text, start - 1) || replacement || MID(text, start + count, LEN(text))",
             "Replaces count characters from position start.", "=Replace(\"abcdef\", 3, 2, \"XY\")", "abXYef"),
         L("Text", "TextBefore", "text, delimiter => LEFT(text, FIND(delimiter, text) - 1)", "The text before the first delimiter.", "=TextBefore(\"john@example.com\", \"@\")", "john"),
         L("Text", "TextAfter", "text, delimiter => MID(text, FIND(delimiter, text) + LEN(delimiter), LEN(text))", "The text after the first delimiter.", "=TextAfter(\"john@example.com\", \"@\")", "example.com"),
         L("Text", "FirstWord", "text => IFERROR(TextBefore(text, \" \"), text)", "The first word of the text.", "=FirstWord(\"hello big world\")", "hello"),
-        L("Text", "PadLeft", "text, width, fill => RIGHT(REPT(fill, width) & text, width)", "The text padded on the left to a width.", "=PadLeft(42, 5, \"0\")", "00042"),
-        L("Text", "PadRight", "text, width, fill => LEFT(text & REPT(fill, width), width)", "The text padded on the right to a width.", "=PadRight(\"ab\", 5, \".\")", "ab..."),
+        L("Text", "PadLeft", "text, width, fill => RIGHT(REPT(fill, width) || text, width)", "The text padded on the left to a width.", "=PadLeft(42, 5, \"0\")", "00042"),
+        L("Text", "PadRight", "text, width, fill => LEFT(text || REPT(fill, width), width)", "The text padded on the right to a width.", "=PadRight(\"ab\", 5, \".\")", "ab..."),
         L("Text", "CountChar", "text, character => LEN(text) - LEN(SUBSTITUTE(text, character, \"\"))", "How many times a character occurs in the text.", "=CountChar(\"banana\", \"a\")", "3"),
-        L("Text", "Initials", "first, last => UPPER(LEFT(first, 1) & LEFT(last, 1))", "The initials of a first and last name.", "=Initials(\"ada\", \"lovelace\")", "AL"),
+        L("Text", "Initials", "first, last => UPPER(LEFT(first, 1) || LEFT(last, 1))", "The initials of a first and last name.", "=Initials(\"ada\", \"lovelace\")", "AL"),
         L("Text", "Money", "x => TEXT(x, \"#,##0.00\")", "A number with thousands separators and two decimals.", "=Money(1234.5)", "1,234.50"),
         L("Text", "PercentText", "x => TEXT(x, \"0.0%\")", "A fraction shown as a percentage.", "=PercentText(0.256)", "25.6%"),
 

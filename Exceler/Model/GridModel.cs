@@ -41,8 +41,12 @@ public sealed class GridModel
     private int _generation;                                 // bumped by every change that can alter an analytic result
     private RowScope? _evalScope;                            // reused to evaluate one row at a time
     private IReadOnlyList<KeyValuePair<string, string>> _functionDefinitions = Array.Empty<KeyValuePair<string, string>>();
+    private IReadOnlyList<KeyValuePair<string, string>> _sharedDefinitions = Array.Empty<KeyValuePair<string, string>>();
     private Dictionary<string, int>? _exactNames;            // header -> column, rebuilt when columns change
     private Dictionary<string, int>? _foldedNames;           // the same, ignoring case
+    private TableLinks? _links;                              // the tables LookupByID can see; null = only this one
+    private bool _usedLookups;                               // some result here has looked at another row by ID
+    private int _seenVersion;                                // the TableLinks.Version those results were computed at
     private int _updateDepth;
     private bool _pendingColumns;
     private bool _pendingColumnSchema;
@@ -159,7 +163,7 @@ public sealed class GridModel
         if (_columns[column].Header == header) return;
 
         // Names are resolved against the old headers, so the rewrite happens before the header changes.
-        bool rewritten = false;
+        bool rewritten = Links.RewriteLookups(this, column, header);
         var rewrites = new Dictionary<string, string>(StringComparer.Ordinal); // identical formulas are rewritten once
         for (int r = 0; r < _rows.Count; r++)
         {
@@ -284,6 +288,30 @@ public sealed class GridModel
         CellChanged?.Invoke(this, new CellChangedEventArgs(row, column));
     }
 
+    /// <summary>
+    /// Gives every blank cell of a column its own literal value from <paramref name="value"/>. Listeners are told once,
+    /// not cell by cell, so this stays quick on large tables. Returns true if any cell was blank.
+    /// </summary>
+    internal bool FillBlankCells(int column, Func<string> value)
+    {
+        int first = int.MaxValue;
+        for (int r = 0; r < _rows.Count; r++)
+        {
+            var cells = _rows[r];
+            if (!string.IsNullOrWhiteSpace(cells[column])) continue;
+
+            cells[column] = value();
+            _results[r] = null;
+            if (_formulaCounts[r] == 0) _rowLines[r] = CountSourceLines(r);
+            first = Math.Min(first, r);
+        }
+        if (first == int.MaxValue) return false;
+
+        Touch();
+        RaiseStructureChanged(false, first);
+        return true;
+    }
+
     /// <summary>How many formula cells (across all rows) refer to the column; used to warn before dropping it.</summary>
     public int CountFormulasReferencing(int column)
     {
@@ -306,6 +334,125 @@ public sealed class GridModel
         return count;
     }
 
+    // ── lookups by ID ───────────────────────────────────────────────────
+
+    internal TableLinks Links
+    {
+        get
+        {
+            // On its own, a table can still look up its own rows. This happens in the middle of a calculation, so it must
+            // not notify anyone: a listener that read a cell now would restart the calculation underneath us.
+            return _links ??= TableLinks.Alone(this);
+        }
+    }
+
+    /// <summary>The column that holds the rows' IDs, or -1.</summary>
+    internal int IdColumn => _columns.FindIndex(c => RowIds.IsIdColumn(c.Header));
+
+    /// <summary>Sets which tables this one can see; call <see cref="ForgetResults"/> once every table has been told.</summary>
+    internal void SetLinks(TableLinks? links) => _links = links;
+
+    /// <summary>The set of visible tables changed: recalculate, and let the grid know.</summary>
+    internal void ForgetResults()
+    {
+        _usedLookups = false;
+        if (RefreshFormulaRows() == 0)
+            RaiseStructureChanged(false, 0);
+    }
+
+    /// <summary>Drops results that looked at other rows by ID, if any table has changed since they were computed.</summary>
+    private void SyncLookups()
+    {
+        if (!_usedLookups || _seenVersion == _links!.Version) return;
+        _seenVersion = _links.Version;
+        for (int r = 0; r < _results.Count; r++)
+            _results[r] = null;
+        _vectors.Clear();
+        _generation++;
+    }
+
+    private FormulaValue LookupValue(string id, string columnName)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return default;
+
+        var links = Links;
+        if (!_usedLookups)
+        {
+            _usedLookups = true;
+            _seenVersion = links.Version;
+        }
+
+        if (links.Find(id) is not { } target)
+            return FormulaValue.Error(FormulaErrors.NotAvailable, $"No row has the ID '{id}'");
+        if (target.Table is not { } table)
+            return FormulaValue.Error(FormulaErrors.Value, $"More than one row has the ID '{id}'");
+
+        int column = table.ResolveColumn(columnName);
+        if (column < 0)
+            return FormulaValue.Error(FormulaErrors.Name, $"{table.DescribeUnknownColumn(columnName)} in the table that row is in");
+
+        string source = table._rows[target.Row][column];
+        if (!FormulaSyntax.IsFormula(source))
+            return FormulaValue.ParseLiteral(FormulaSyntax.LiteralDisplay(source));
+
+        if (!links.Enter(table, target.Row, column))
+            return FormulaValue.Error(FormulaErrors.Cycle, $"Circular reference through LookupByID, at column '{table._columns[column].Header}'");
+        try
+        {
+            var scope = new RowScope(table); // its own scope: the table may be in the middle of calculating another row
+            scope.Reset(target.Row);
+            return scope.Cell(column);
+        }
+        finally
+        {
+            links.Leave(table, target.Row, column);
+        }
+    }
+
+    internal void CollectLookupRewrites(GridModel renamed, int column, string newName, bool nameIsElsewhere,
+        List<(GridModel Table, int Row, int Column, string Source)> edits)
+    {
+        var scope = new RowScope(this);
+        for (int r = 0; r < _rows.Count; r++)
+        {
+            if (_formulaCounts[r] == 0) continue;
+            for (int c = 0; c < _rows[r].Count; c++)
+            {
+                string source = _rows[r][c];
+                if (!FormulaSyntax.IsFormula(source)) continue;
+
+                string updated = source;
+                // Right to left, so the positions still to be used stay correct.
+                foreach (var lookup in _engine.GetFormula(source).Lookups.OrderByDescending(l => l.ColumnStart))
+                {
+                    if (renamed.ResolveColumn(lookup.Column) != column) continue;
+
+                    scope.Reset(r);
+                    var id = scope.Evaluate(lookup.Id);
+                    var target = id.IsError || id.IsBlank ? null : Links.Find(id.ToDisplay());
+                    bool reads = target?.Table is { } table ? table == renamed : !nameIsElsewhere;
+                    if (reads)
+                        updated = updated[..lookup.ColumnStart] + FormulaSyntax.QuoteColumnName(newName) + updated[lookup.ColumnEnd..];
+                }
+                if (updated != source)
+                    edits.Add((this, r, c, updated));
+            }
+        }
+    }
+
+    /// <summary>Swaps one formula's text for another; call <see cref="FormulasRewritten"/> afterwards.</summary>
+    internal void ReplaceFormula(int row, int column, string source)
+    {
+        _rows[row][column] = source;
+        _results[row] = null;
+    }
+
+    internal void FormulasRewritten()
+    {
+        int first = RefreshFormulaRows();
+        RaiseStructureChanged(false, first, columnSchema: true); // older undo entries hold the old names
+    }
+
     // ── custom functions ────────────────────────────────────────────────
 
     /// <summary>
@@ -313,6 +460,16 @@ public sealed class GridModel
     /// <c>price, cost =&gt; (price - cost) / price</c>.
     /// </summary>
     public IReadOnlyList<KeyValuePair<string, string>> FunctionDefinitions => _functionDefinitions;
+
+    /// <summary>The functions borrowed from the shared library (see <see cref="SetSharedFunctionDefinitions"/>).</summary>
+    internal IReadOnlyList<KeyValuePair<string, string>> SharedFunctionDefinitions => _sharedDefinitions;
+
+    /// <summary>
+    /// Every function a formula in this table can call: its own, plus the shared library's (see <see cref="FunctionLibrary"/>)
+    /// except those the table has redefined. Used for help and suggestions; only <see cref="FunctionDefinitions"/> is saved.
+    /// </summary>
+    public IReadOnlyList<KeyValuePair<string, string>> EffectiveFunctionDefinitions { get; private set; } =
+        Array.Empty<KeyValuePair<string, string>>();
 
     /// <summary>
     /// Replaces the table's custom functions. Every definition is kept as given (so nothing is lost on save), even
@@ -328,10 +485,8 @@ public sealed class GridModel
             .ThenBy(d => d.Key, StringComparer.Ordinal)
             .ToList();
 
-        var problems = new List<string>();
-        _engine.Functions = FunctionTable.Build(list, problems);
         _functionDefinitions = list;
-        _evalScope = null; // its evaluator holds the old function table
+        var problems = RebuildFunctions();
 
         if (_formulaCounts.Any(n => n > 0))
         {
@@ -339,6 +494,51 @@ public sealed class GridModel
             RaiseStructureChanged(false, 0); // results (and perhaps row heights) changed; relayout and repaint
         }
         return problems;
+    }
+
+    /// <summary>
+    /// Sets the functions this table borrows from the shared library. They are not part of the table (they are not saved with
+    /// it or shown in its text); a function the table defines itself takes precedence over a shared one of the same name.
+    /// Nothing happens when the library hasn't changed.
+    /// </summary>
+    public void SetSharedFunctionDefinitions(IEnumerable<KeyValuePair<string, string>> definitions)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+
+        var list = definitions
+            .Select(d => new KeyValuePair<string, string>(d.Key, TextLines.NormalizeNewlines(d.Value ?? string.Empty)))
+            .ToList();
+        if (list.SequenceEqual(_sharedDefinitions)) return;
+
+        _sharedDefinitions = list;
+        RebuildFunctions();
+
+        if (_formulaCounts.Any(n => n > 0))
+        {
+            RefreshFormulaRows();
+            RaiseStructureChanged(false, 0);
+        }
+    }
+
+    /// <summary>Rebuilds the table of callable functions from the table's own and the shared ones. Returns the problems with the table's own.</summary>
+    private List<string> RebuildFunctions()
+    {
+        var ownNames = new HashSet<string>(_functionDefinitions.Select(d => d.Key), StringComparer.OrdinalIgnoreCase);
+        var effective = _functionDefinitions
+            .Concat(_sharedDefinitions.Where(d => !ownNames.Contains(d.Key)))
+            .OrderBy(d => d.Key, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(d => d.Key, StringComparer.Ordinal)
+            .ToList();
+
+        var problems = new List<string>();
+        _engine.Functions = FunctionTable.Build(effective, problems);
+        EffectiveFunctionDefinitions = effective;
+        _evalScope = null; // its evaluator holds the old function table
+
+        // Problems with a shared function are for whoever maintains the library to see (the call says so); report only the table's own.
+        return problems
+            .Where(p => ownNames.Any(n => p.StartsWith($"Function '{n}':", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
     }
 
     // ── evaluation ──────────────────────────────────────────────────────
@@ -410,11 +610,13 @@ public sealed class GridModel
     {
         _generation++;
         if (_vectors.Count > 0) _vectors.Clear();
+        _links?.Changed();
     }
 
     /// <summary>Computed cells of a row, evaluating the row's formulas if that hasn't been done since it (or what it depends on) last changed.</summary>
     private RowResult ResultsFor(int row)
     {
+        SyncLookups();
         var cached = _results[row];
         if (cached != null && (!cached.UsesAnalytics || cached.Generation == _generation))
             return cached;
@@ -453,6 +655,7 @@ public sealed class GridModel
     /// </summary>
     private AnalyticVector GetAnalyticVector(CallNode call, AnalyticFunction function, string? ownerColumn)
     {
+        SyncLookups();
         if (_vectors.TryGetValue(call, out var cached)) return cached;
 
         if (!_vectorsInProgress.Add(call))
@@ -523,7 +726,7 @@ public sealed class GridModel
     /// every cell in the loop reports as #CYCLE! with the path. It also answers the row's analytic calls, using the
     /// table's shared vectors.
     /// </summary>
-    private sealed class RowScope : IReferenceResolver, IAnalyticHost
+    private sealed class RowScope : IReferenceResolver, IAnalyticHost, ILookupHost
     {
         private readonly GridModel _model;
         private readonly FormulaEvaluator _evaluator;
@@ -560,7 +763,11 @@ public sealed class GridModel
         }
 
         /// <summary>Evaluates an expression as it stands on the current row (used to feed analytic functions).</summary>
-        public FormulaValue Evaluate(FormulaNode expression) => _evaluator.Eval(expression);
+        public FormulaValue Evaluate(FormulaNode expression)
+        {
+            FormulaEvaluator.BeginWork();
+            return _evaluator.Eval(expression);
+        }
 
         public FormulaValue Resolve(string name)
         {
@@ -569,6 +776,8 @@ public sealed class GridModel
                 ? FormulaValue.Error(FormulaErrors.Name, _model.DescribeUnknownColumn(name))
                 : Cell(column);
         }
+
+        public FormulaValue Lookup(string id, string column) => _model.LookupValue(id, column);
 
         public AnalyticResult Lookup(CallNode call, AnalyticFunction function)
         {
@@ -594,6 +803,8 @@ public sealed class GridModel
             }
 
             _state[column] = 1;
+            // A cell evaluated on its own gets a fresh allowance of work; one reached through a lookup shares its caller's.
+            if (_stack.Count == 0 && _model._links?.IsLookingUp != true) FormulaEvaluator.BeginWork();
             _stack.Add(column);
 
             var parsed = _model._engine.GetFormula(source);

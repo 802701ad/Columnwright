@@ -259,19 +259,24 @@ source text ──► FormulaLexer ──► tokens ──► FormulaParser ─�
 ### Syntax
 
 ```
-expression  = comparison
+expression  = or [ "?" expression ":" expression ]   becomes IF(c, a, b)
+or          = and { "OR" and }                  becomes OR(a, b)
+and         = comparison { "AND" comparison }   becomes AND(a, b)
 comparison  = concat  { ("=" | "<>" | "!=" | "<" | "<=" | ">" | ">=") concat }
-concat      = additive { "&" additive }
+concat      = additive { "||" additive }
 additive    = term { ("+" | "-") term }
 term        = power { ("*" | "/") power }
 power       = unary [ "^" power ]               right-associative; unary binds tighter (so -2^2 = 4)
 unary       = ("-" | "+") unary | primary
-primary     = number | "text" | name | [bracketed name] | call | "(" expression ")"
+primary     = number | "text" | name | [bracketed name] | call | lookup | "(" expression ")"
+lookup      = "LookupByID" "(" expression ")" "." (name | [bracketed name])
 call        = ident "(" [ args ] [ "BY" expression ] ")"
 ```
 
 * What a token **is** depends only on how it is written, never on which columns exist: a letter/underscore start is a name (or a function if `(` follows), `[...]` is always a name, quotes are text, digits are numbers. A typo can therefore never silently become a literal; it becomes `#NAME?`.
 * `BY` is a keyword only inside a call, directly after an argument or first in the list with a key after it. Everywhere else it is a column name. `FormulaSyntax.IsByKeyword` implements this and is shared by the parser and the rewriter so they cannot disagree. `FormulaHelp` has its own tolerant version (it must work on half-typed text).
+* `AND` and `OR` are operators only after a complete operand (`FormulaSyntax.IsOperatorKeyword`, shared with the rewriter); elsewhere they are column names.
+* `LookupByID(id).Column` parses to a `LookupNode`. `Model/TableLinks.cs` holds the tables that can see each other (`MainForm.RefreshLibrary` keeps it current), indexes rows by ID, carries a version number bumped by every change so that rows which looked elsewhere are recalculated, detects cycles, and rewrites `.Column` names on rename.
 * Depth is capped (`FormulaParser.MaxDepth` = 128, tracked per node as `FormulaNode.Depth`) so evaluation can't blow the stack, however hostile the formula.
 * Parse errors don't throw out of the parser's API: `ParseCell` returns a `ParsedFormula` holding either a tree or an error message with a position. `ParsedFormula` also lists the distinct names it references and every call it contains.
 
@@ -341,7 +346,7 @@ cell formula  =RUNNING_SUM(Amount BY Region)
 
 **Scale (measured):** 50,000 rows with six analytic columns load in ~35 ms, lay out in ~0.4 s, and an edit plus repaint costs ~0.2 s. Every edit discards all vectors, so cost grows with rows × analytic call sites.
 
-**Not allowed inside custom functions:** `RowScope` is the only analytic host, and function bodies are evaluated with no host, so an analytic call there returns an explanatory `#NAME?`; `FunctionTable` also rejects it when the definitions are validated.
+**Inside custom functions:** `RowScope` is the only analytic host, so a custom function that uses an analytic function is not called but expanded into the caller's formula (see section 9).
 
 ---
 
@@ -409,6 +414,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
   Today the only section is `functions` (key = function name, value = definition). It is created **only when some table has custom functions**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
+* **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save, when rendering the Text view and after applying edited text; loading and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
 ### TOML: `GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
 

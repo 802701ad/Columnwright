@@ -177,7 +177,9 @@ internal static class SqliteTableStore
             if (model.ColumnCount == 0) continue;
 
             string quotedTable = QuoteIdentifier(tableName);
-            bool preserveSchema = !replaceExistingTables && TableColumnsMatch(connection, transaction, tableName, model);
+            bool preserveSchema = !replaceExistingTables &&
+                (TableColumnsMatch(connection, transaction, tableName, model) ||
+                 TryAddIdColumn(connection, transaction, tableName, model));
 
             if (preserveSchema)
             {
@@ -323,7 +325,32 @@ internal static class SqliteTableStore
         cleanup.ExecuteNonQuery();
     }
 
-    private static bool TableColumnsMatch(SQLiteConnection connection, SQLiteTransaction transaction, string tableName, GridModel model)
+    /// <summary>
+    /// When the only thing the stored table lacks is the ID column at the end, adds it in place, so the table keeps its
+    /// types, keys and indexes instead of being dropped and recreated.
+    /// </summary>
+    private static bool TryAddIdColumn(SQLiteConnection connection, SQLiteTransaction transaction, string tableName, GridModel model)
+    {
+        string last = model.Columns[^1].Header;
+        if (!RowIds.IsIdColumn(last)) return false;
+
+        var existing = ReadColumnNames(connection, transaction, tableName);
+        if (!existing.SequenceEqual(model.Columns.Take(model.ColumnCount - 1).Select(c => c.Header), StringComparer.Ordinal))
+            return false;
+        if (existing.Count == 0) return false;
+
+        using var alter = connection.CreateCommand();
+        alter.Transaction = transaction;
+        alter.CommandText = $"ALTER TABLE {QuoteIdentifier(tableName)} ADD COLUMN {QuoteIdentifier(last)} TEXT";
+        alter.ExecuteNonQuery();
+        return true;
+    }
+
+    private static bool TableColumnsMatch(SQLiteConnection connection, SQLiteTransaction transaction, string tableName, GridModel model) =>
+        ReadColumnNames(connection, transaction, tableName)
+            .SequenceEqual(model.Columns.Select(c => c.Header), StringComparer.Ordinal);
+
+    private static List<string> ReadColumnNames(SQLiteConnection connection, SQLiteTransaction transaction, string tableName)
     {
         using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
@@ -333,14 +360,7 @@ internal static class SqliteTableStore
         var existingColumns = new List<string>();
         while (reader.Read())
             existingColumns.Add(reader.GetString(1));
-
-        if (existingColumns.Count != model.ColumnCount) return false;
-        for (int i = 0; i < existingColumns.Count; i++)
-        {
-            if (!string.Equals(existingColumns[i], model.Columns[i].Header, StringComparison.Ordinal))
-                return false;
-        }
-        return true;
+        return existingColumns;
     }
 
     /// <summary>Opens a connection without pooling, so the file is released as soon as the connection is disposed.</summary>

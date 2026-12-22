@@ -67,6 +67,7 @@ internal sealed class FunctionTable
             string? nameProblem =
                 !FormulaSyntax.IsBareIdentifier(name) ? "the name may use only letters, digits and '_', and cannot start with a digit" :
                 BuiltIns.TryGet(name, out _) || AnalyticFunctions.TryGet(name, out _) ? "the name is already a built-in function" :
+                name.Equals(LookupNode.Keyword, StringComparison.OrdinalIgnoreCase) ? "the name is already a built-in function" :
                 table._byName.ContainsKey(name) ? "a function with this name is already defined" :
                 null;
             if (nameProblem != null)
@@ -231,6 +232,12 @@ internal sealed class FunctionTable
                 return changed ? new CallNode(c.Name, args, by) : c;
             }
 
+            case LookupNode l:
+            {
+                var id = Substitute(l.Id, arguments);
+                return ReferenceEquals(id, l.Id) ? l : l with { Id = id };
+            }
+
             default:
                 return node;
         }
@@ -245,6 +252,7 @@ internal sealed class FunctionTable
         switch (node)
         {
             case UnaryNode u: size += TreeSize(u.Operand, memo); break;
+            case LookupNode l: size += TreeSize(l.Id, memo); break;
             case BinaryNode b: size += TreeSize(b.Left, memo) + TreeSize(b.Right, memo); break;
             case CallNode c:
                 foreach (var arg in c.Args) size += TreeSize(arg, memo);

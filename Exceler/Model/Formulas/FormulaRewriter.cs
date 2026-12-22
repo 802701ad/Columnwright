@@ -23,9 +23,10 @@ internal static class FormulaRewriter
             var token = tokens[i];
 
             // A bracketed name is always a column; a bare name is a column unless a '(' follows it.
-            bool isReference = token.Kind == TokenKind.Bracket
-                || (token.Kind == TokenKind.Ident && tokens[i + 1].Kind != TokenKind.LParen
-                    && !FormulaSyntax.IsByKeyword(tokens, i));
+            bool isReference = (token.Kind == TokenKind.Bracket
+                    || (token.Kind == TokenKind.Ident && tokens[i + 1].Kind != TokenKind.LParen
+                        && !FormulaSyntax.IsByKeyword(tokens, i) && !FormulaSyntax.IsOperatorKeyword(tokens, i)))
+                && !(i > 0 && tokens[i - 1].Kind == TokenKind.Dot);
             if (!isReference || resolve(token.Text) != targetIndex) continue;
 
             sb ??= new StringBuilder(source.Length + 16);

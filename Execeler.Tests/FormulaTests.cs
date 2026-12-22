@@ -44,9 +44,164 @@ public static class FormulaTests
         SuggestionTests();
         HelpTests();
         FormulaCountTests();
+        RowIdTests();
+        OperatorTests();
+        LookupTests();
         SampleTableTests();
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
+    }
+
+    static void OperatorTests()
+    {
+        var m = Sheet(new[] { "A", "B", "and", "out" }, new[] { "1", "0", "7", "" });
+        string Run(string formula) { m.SetCell(0, 3, formula); return m.GetCell(0, 3); }
+        string Why(string formula) { m.SetCell(0, 3, formula); return m.GetCellError(0, 3) ?? "(no error)"; }
+
+        Check("concat", Run("=\"Hello \" || \"World\""), "Hello World");
+        Check("concat binds looser than +", Run("=1 + 1 || \"x\""), "2x");
+        Check("concat binds tighter than =", Run("=\"a\" || \"b\" = \"ab\""), "1");
+        Check("& is gone, and says what to use", Why("=\"a\" & \"b\"").StartsWith("'&' is not an operator: join text with ||"), true);
+        Check("a single | says what to use", Why("=1 | 2").Contains("||"), true);
+
+        Check("AND", Run("=A = 1 AND B = 0"), "1");
+        Check("AND false", Run("=A AND B"), "0");
+        Check("OR", Run("=A or B"), "1");
+        Check("AND binds tighter than OR", Run("=1 OR 0 AND 0"), "1");
+        Check("parentheses", Run("=(1 OR 0) AND 0"), "0");
+        Check("chain", Run("=1 AND 1 AND 1"), "1");
+        Check("function form still works", Run("=AND(1, OR(0, 1))"), "1");
+        Check("a column called and", Run("=and"), "7");
+        Check("a column called and, as both operands", Run("=and AND and"), "1");
+
+        Check("ternary", Run("=A > 0 ? \"yes\" : \"no\""), "yes");
+        Check("ternary false", Run("=B ? \"yes\" : \"no\""), "no");
+        Check("ternary nests to the right", Run("=B ? 1 : A ? 2 : 3"), "2");
+        Check("ternary is lazy", Run("=A ? 5 : 1 / 0"), "5");
+        Check("ternary after OR", Run("=B OR A ? 1 : 2"), "1");
+        Check("ternary inside a call", Run("=SUM(A ? 10 : 20, 1)"), "11");
+        Check("missing colon", Why("=A ? 1").StartsWith("Expected ':'"), true);
+
+        m.SetCell(0, 3, "=and AND A");
+        m.RenameColumn(2, "Both");
+        Check("rename leaves the operator alone", m.GetSource(0, 3), "=Both AND A");
+
+        var f = Sheet(new[] { "x", "out" }, new[] { "5", "=Pick(x)" });
+        f.SetFunctionDefinitions(new[] { KeyValuePair.Create("Pick", "v => v > 0 AND v < 10 ? \"in\" : \"out\"") });
+        Check("operators in a custom function", f.GetCell(0, 1), "in");
+    }
+
+    static void LookupTests()
+    {
+        var people = Sheet(new[] { "ID", "Name", "Unit price", "Double" },
+            new[] { "p1", "Ada", "3", "=[Unit price] * 2" },
+            new[] { "p2", "Bob", "4", "=[Unit price] * 2" });
+        var orders = Sheet(new[] { "ID", "Who", "Out" }, new[] { "o1", "p2", "" }, new[] { "o2", "", "" });
+        var links = new TableLinks();
+        links.SetTables(new[] { people, orders });
+
+        string Run(string formula) { orders.SetCell(0, 2, formula); return orders.GetCell(0, 2); }
+        Check("lookup", Run("=LookupByID(Who).Name"), "Bob");
+        Check("name is case-insensitive", Run("=lookupbyid(Who).name"), "Bob");
+        Check("bracketed column", Run("=LookupByID(Who).[Unit price] + 1"), "5");
+        Check("a looked-up formula", Run("=LookupByID(Who).Double"), "8");
+        Check("own table", Run("=LookupByID(ID).Who"), "p2");
+        Check("joined", Run("=LookupByID(Who).Name || \"!\""), "Bob!");
+        Check("blank ID", Run("=LookupByID(\"\").Name"), "");
+        Check("unknown ID", Run("=LookupByID(\"nope\").Name"), "#N/A");
+        Check("unknown column", Run("=LookupByID(Who).Nmae"), "#NAME?");
+        Check("error in the ID", Run("=LookupByID(1/0).Name"), "#DIV/0!");
+        Check("needs a column", Run("=LookupByID(Who)").StartsWith("#"), true);
+
+        Run("=LookupByID(Who).Double");
+        people.SetCell(1, 2, "10");
+        Check("follows an edit in the other table", orders.GetCell(0, 2), "20");
+        orders.SetCell(0, 1, "p1");
+        Check("follows the ID", orders.GetCell(0, 2), "6");
+
+        people.SetCell(1, 0, "p1");
+        Check("duplicate ID", orders.GetCell(0, 2), "#VALUE!");
+        people.SetCell(1, 0, "p2");
+        Check("duplicate fixed", orders.GetCell(0, 2), "6");
+
+        // a column of analytic results that depends on another table
+        orders.SetCell(0, 2, "=RUNNING_SUM(LookupByID(Who).[Unit price])");
+        orders.SetCell(1, 2, "=RUNNING_SUM(LookupByID(Who).[Unit price])");
+        Check("analytic over lookups", orders.GetCell(1, 2), "3");
+        people.SetCell(0, 2, "30");
+        Check("analytic follows the other table", orders.GetCell(1, 2), "30");
+        orders.SetCell(1, 2, "");
+
+        // cycles, within and across tables
+        orders.SetCell(0, 2, "=LookupByID(ID).Out");
+        Check("self cycle", orders.GetCell(0, 2), "#CYCLE!");
+        people.SetCell(0, 3, "=LookupByID(\"o1\").Out");
+        orders.SetCell(0, 2, "=LookupByID(\"p1\").Double");
+        Check("cycle across tables", orders.GetCell(0, 2), "#CYCLE!");
+        Check("cycle seen from the other side", people.GetCell(0, 3), "#CYCLE!");
+        people.SetCell(0, 3, "=[Unit price] * 2");
+        Check("cycle healed", orders.GetCell(0, 2), "60");
+
+        // renames reach across tables, but only lookups that read the renamed table
+        orders.SetCell(0, 2, "=LookupByID(Who).Name || LookupByID(ID).Who");
+        orders.SetCell(1, 2, "=LookupByID(Who).Name");
+        people.RenameColumn(1, "Full name");
+        Check("rename rewrites the lookup", orders.GetSource(0, 2), "=LookupByID(Who).[Full name] || LookupByID(ID).Who");
+        Check("rename rewrites a blank-ID row", orders.GetSource(1, 2), "=LookupByID(Who).[Full name]");
+        Check("still works", orders.GetCell(0, 2), "Adap1");
+        orders.RenameColumn(1, "Person");
+        Check("rename in own table", orders.GetSource(0, 2), "=LookupByID(Person).[Full name] || LookupByID(ID).Person");
+
+        links.SetTables(new[] { orders });
+        Check("a removed table can't be looked up", orders.GetCell(0, 2), "#N/A");
+
+        // custom functions can look up
+        var t = Sheet(new[] { "ID", "Name", "out" }, new[] { "a", "Ann", "=NameOf(ID)" });
+        t.SetFunctionDefinitions(new[] { KeyValuePair.Create("NameOf", "key => LookupByID(key).Name") });
+        Check("lookup in a custom function, single table", t.GetCell(0, 2), "Ann");
+
+        // a grid re-reads every row as soon as it hears of a change, including while tables are joining or leaving
+        var shown = Sheet(new[] { "ID", "Name", "out" }, new[] { "s", "Sue", "=LookupByID(ID).Name" });
+        var shared = new TableLinks();
+        shared.SetTables(new[] { shown });
+        shown.StructureChanged += (_, _) => { for (int r = 0; r < shown.RowCount; r++) shown.GetRowLines(r); };
+        shown.GetCell(0, 2);
+        shared.SetTables(Array.Empty<GridModel>());
+        Check("a removed table that is still on screen", shown.GetCell(0, 2), "Sue");
+
+        // a long chain of lookups ends in an error, not a crash
+        var chain = Sheet(new[] { "ID", "Prev", "Total" });
+        for (int i = 0; i < 5000; i++) chain.AddRow($"c{i}", i == 0 ? "" : $"c{i - 1}", "=1 + LookupByID(Prev).Total");
+        Check("short chain", chain.GetCell(20, 2), "21");
+        Check("long chain stops safely", chain.GetCell(4999, 2).StartsWith("#"), true);
+    }
+
+    static void RowIdTests()
+    {
+        var m = Sheet(new[] { "A", "B" }, new[] { "2", "=A*2" }, new[] { "", "" });
+        Check("adds ID", RowIds.Ensure(m), true);
+        Check("ID is last", m.Columns[^1].Header, "ID");
+        string first = m.GetSource(0, 2), second = m.GetSource(1, 2);
+        Check("ID is a GUID", Guid.TryParseExact(first, "D", out _), true);
+        Check("version 4", first[14], '4');
+        Check("IDs differ", first == second, false);
+        Check("formula intact", m.GetCell(0, 1), "4");
+        Check("second call changes nothing", RowIds.Ensure(m), false);
+        Check("ID kept", m.GetSource(0, 2), first);
+
+        var own = Sheet(new[] { "Id", "A" }, new[] { "7", "x" }, new[] { "", "y" });
+        Check("fills blank", RowIds.Ensure(own), true);
+        Check("no second column", own.ColumnCount, 2);
+        Check("existing value kept", own.GetSource(0, 0), "7");
+        Check("blank filled", Guid.TryParse(own.GetSource(1, 0), out _), true);
+
+        var empty = new GridModel();
+        Check("empty table", RowIds.Ensure(empty), true);
+        Check("empty table column", empty.ColumnCount, 1);
+
+        var ids = new HashSet<string>();
+        for (int i = 0; i < 10000; i++) ids.Add(RowIds.NewId());
+        Check("unique", ids.Count, 10000);
     }
 
     static void Basics()
@@ -68,7 +223,7 @@ public static class FormulaTests
         Check("chain D", m.GetCell(0, 3), "8.61");
 
         var f = Sheet(new[] { "x" }, new[] { "=0.1+0.2" }, new[] { "=1/3" }, new[] { "=-2^2" }, new[] { "=2^3^2" },
-            new[] { "=(1+2)*3-4/2" }, new[] { "=1e3+.5" }, new[] { "=\"a\"&\"b\"&1" }, new[] { "=10%3" });
+            new[] { "=(1+2)*3-4/2" }, new[] { "=1e3+.5" }, new[] { "=\"a\"||\"b\"||1" }, new[] { "=10%3" });
         Check("0.1+0.2", f.GetCell(0, 0), "0.3");
         Check("1/3", f.GetCell(1, 0), "0.333333333333333");
         Check("-2^2 (unary binds tighter, like Excel)", f.GetCell(2, 0), "4");
@@ -329,12 +484,12 @@ public static class FormulaTests
         Check("case-insensitive fallback", ci.GetCell(0, 1), "8");
 
         // row lines reflect displayed results
-        var l = Sheet(new[] { "a", "b" }, new[] { "x", "=\"p\"&A&\"q\"" });
+        var l = Sheet(new[] { "a", "b" }, new[] { "x", "=\"p\"||A||\"q\"" });
         Check("single line", l.GetRowLines(0), 1);
         l.SetCell(0, 0, "1\n2\n3");
         Check("A has 3 lines", l.GetRowLines(0), 3);
         var multi = Sheet(new[] { "a", "b" }, new[] { "1", "=\"x\"" });
-        multi.SetCell(0, 1, "=A&\"\n\"&A");
+        multi.SetCell(0, 1, "=A||\"\n\"||A");
         Check("result with a newline is 2 lines", multi.GetRowLines(0), 2);
         multi.SetCell(0, 1, "=A\n+1");
         Check("newline in the formula source does not make the row taller", multi.GetRowLines(0), 1);
@@ -663,7 +818,7 @@ public static class FormulaTests
         Col(m, "=RUNNING_SUM(Amount)");
         Check("healed", m.GetCell(4, 2), "55");
 
-        // analytic functions can't be used inside a custom function
+        // a custom function may use analytic functions, but BY and built-in names are still restricted
         var f = Sales();
         var problems = f.SetFunctionDefinitions(new[]
         {
@@ -672,7 +827,7 @@ public static class FormulaTests
             KeyValuePair.Create("LAG", "x => x"),
         });
         string all = string.Join("\n", problems);
-        Check("custom function can't use analytics", all.Contains("Function 'Bad': it uses RUNNING_SUM, which looks at other rows"), true);
+        Check("custom function can use analytics", all.Contains("Function 'Bad'"), false);
         Check("custom function can't use BY", all.Contains("Function 'AlsoBad': BY can only be used with analytic functions, not with ABS"), true);
         Check("custom function can't take an analytic's name", all.Contains("Function 'LAG': the name is already a built-in function"), true);
     }
@@ -835,7 +990,7 @@ public static class FormulaTests
         var documented = FunctionCatalog.All.Select(f => f.Name).OrderBy(n => n).ToList();
         Check("every function is documented", string.Join(",", coded.Except(documented)), "");
         Check("every documented function exists", string.Join(",", documented.Except(coded)), "");
-        Check("function count", documented.Count, 50);
+        Check("function count", documented.Count, 83);
 
         // parameters agree with the argument counts the code enforces
         var wrong = new List<string>();
@@ -854,7 +1009,7 @@ public static class FormulaTests
                 if (!info.AcceptsBy) wrong.Add($"{info.Name}: analytic functions take BY");
             }
             if (string.IsNullOrWhiteSpace(info.Summary) || !info.Example.StartsWith("=")) wrong.Add($"{info.Name}: summary/example missing");
-            if (!new[] { "Logic", "Math", "Text", "Analytic" }.Contains(info.Category)) wrong.Add($"{info.Name}: category {info.Category}");
+            if (!new[] { "Logic", "Math", "Text", "Date", "Analytic" }.Contains(info.Category)) wrong.Add($"{info.Name}: category {info.Category}");
             if ((info.Category == "Analytic") != AnalyticFunctions.TryGet(info.Name, out _)) wrong.Add($"{info.Name}: category/kind mismatch");
         }
         Check("catalog agrees with the code", string.Join("; ", wrong), "");
@@ -879,6 +1034,12 @@ public static class FormulaTests
             ["SUM"] = "6", ["AVERAGE"] = "5", ["MIN"] = "1", ["MAX"] = "3",
             ["LEN"] = "5", ["UPPER"] = "ABC", ["LOWER"] = "abc", ["TRIM"] = "a b", ["LEFT"] = "ab", ["RIGHT"] = "ef", ["MID"] = "bcd",
             ["CONCAT"] = "a1b", ["VALUE"] = "13.5",
+            ["IFS"] = "b", ["SWITCH"] = "two", ["CHOOSE"] = "green", ["ISTEXT"] = "1",
+            ["ROUNDUP"] = "2.4", ["ROUNDDOWN"] = "2.3", ["EXP"] = "2.7183", ["LN"] = "2.3026", ["SIN"] = "0", ["COS"] = "1",
+            ["ATAN2"] = "0.7854", ["COUNT"] = "2", ["COUNTA"] = "3", ["PRODUCT"] = "24", ["MEDIAN"] = "3", ["STDEV"] = "2", ["VAR"] = "4",
+            ["FIND"] = "4", ["SUBSTITUTE"] = "a+b+c", ["REPT"] = "ababab", ["PROPER"] = "Ada Lovelace", ["EXACT"] = "0",
+            ["CHAR"] = "A", ["CODE"] = "65", ["TEXT"] = "1,234.50", ["TEXTJOIN"] = "a, b",
+            ["DATE"] = "2025-01-03", ["DATEVALUE"] = "2", ["YEAR"] = "2025", ["MONTH"] = "5", ["DAY"] = "17", ["WEEKDAY"] = "6",
         };
         var docs = Sheet(new[] { "Region", "Amount", "Notes", "out" },
             new[] { "East", "10", "", "" }, new[] { "West", "5", "", "" }, new[] { "East", "20", "", "" },
@@ -899,21 +1060,21 @@ public static class FormulaTests
     static void SuggestionTests()
     {
         var names = FunctionCatalog.All.Select(f => f.Name).ToList();
-        Check("typo in a function", string.Join(",", FunctionCatalog.Suggest("Roun", names)), "ROUND");
+        Check("typo in a function", string.Join(",", FunctionCatalog.Suggest("Roun", names)), "ROUND,ROUNDUP,ROUNDDOWN");
         Check("one letter too many", string.Join(",", FunctionCatalog.Suggest("SUMM", names)), "SUM");
         Check("missing letter", string.Join(",", FunctionCatalog.Suggest("RUNNING_SM", names).Take(1)), "RUNNING_SUM");
         Check("a prefix", string.Join(",", FunctionCatalog.Suggest("RUNN", names)).StartsWith("RUNNING_"), true);
         Check("short names get no suggestion", FunctionCatalog.Suggest("AB", names).Count, 0);
         Check("nothing close", FunctionCatalog.Suggest("Zebra", names).Count, 0);
-        Check("an exact match is not a suggestion", FunctionCatalog.Suggest("round", names).Count, 0);
-        Check("sentence", FunctionCatalog.DidYouMean("Roun", names), " Did you mean ROUND?");
+        Check("an exact match is not a suggestion", FunctionCatalog.Suggest("round", names).Contains("ROUND"), false);
+        Check("sentence", FunctionCatalog.DidYouMean("Roun", names), " Did you mean ROUND, ROUNDUP, ROUNDDOWN?");
         Check("no sentence without a suggestion", FunctionCatalog.DidYouMean("Zebra", names), "");
 
         // in the cells themselves
         var m = Sheet(new[] { "Qty", "Unit price", "out" }, new[] { "2", "3", "" });
         m.SetFunctionDefinitions(new[] { KeyValuePair.Create("Margin", "price, cost => (price - cost) / price") });
         string Err(string f) { m.SetCell(0, 2, f); return m.GetCellError(0, 2) ?? "(no error)"; }
-        Check("unknown function, with a hint", Err("=Roun(2.5)"), "Unknown function 'Roun'. Did you mean ROUND?");
+        Check("unknown function, with a hint", Err("=Roun(2.5)"), "Unknown function 'Roun'. Did you mean ROUND, ROUNDUP, ROUNDDOWN?");
         Check("unknown function, nothing to suggest", Err("=Nope(1)"), "Unknown function 'Nope'");
         Check("custom function typo", Err("=Margn(1, 2)"), "Unknown function 'Margn'. Did you mean Margin?");
         Check("unknown column, with a hint", Err("=Qtty * 2"), "Unknown column 'Qtty'. Did you mean Qty?");
@@ -937,7 +1098,7 @@ public static class FormulaTests
             KeyValuePair.Create("Margin2", "a, b => a - b"),
         });
         string all = string.Join("\n", problems);
-        Check("definition: unknown function hint", all.Contains("Function 'A': it calls the unknown function 'Roun'. Did you mean ROUND?"), true);
+        Check("definition: unknown function hint", all.Contains("Function 'A': it calls the unknown function 'Roun'. Did you mean ROUND, ROUNDUP, ROUNDDOWN?"), true);
         Check("definition: built-in arity", all.Contains("Function 'B': ROUND expects 1 to 2 argument(s) but is given 3. Usage: ROUND(number [, digits])"), true);
         Check("definition: custom arity", all.Contains("Function 'C': Margin2 expects 2 argument(s) but is given 1. Usage: Margin2(a, b)"), true);
     }
@@ -1011,7 +1172,7 @@ public static class FormulaTests
 
         // a name that is not a function is called out while it is being typed
         var typo = FormulaHelp.Describe("=Roun(", 6, custom)!;
-        Check("unknown function", typo.Summary, "Roun is not a function. Did you mean ROUND?");
+        Check("unknown function", typo.Summary, "Roun is not a function. Did you mean ROUND, ROUNDUP, ROUNDDOWN?");
         var nothing = FormulaHelp.Describe("=Zebra(", 7, custom)!;
         Check("unknown function, no suggestion", nothing.Summary, "Zebra is not a function.");
     }
@@ -1042,7 +1203,7 @@ public static class FormulaTests
     static void SampleTableTests()
     {
         var tables = SampleTables.Create();
-        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Function reference");
+        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Function reference");
 
         foreach (var (name, model) in tables)
         {
@@ -1089,7 +1250,14 @@ public static class FormulaTests
         Check("Custom: Tier", string.Join("|", Enumerable.Range(0, 7).Select(r => cf.GetCell(r, col(cf, "Tier")))), "high|medium|high|medium|medium|medium|high");
         Check("Custom: WithVat", cf.GetCell(0, col(cf, "Price with VAT")), "12.29");
 
-        var rf = tables[3].Model;
+        var lib = tables[3].Model;
+        var wrongExamples = SampleTables.LibraryFunctions
+            .Select((entry, row) => (entry, shown: lib.GetCell(row, col(lib, "Result"))))
+            .Where(t => t.entry.Expected != null && t.shown != t.entry.Expected)
+            .Select(t => $"{t.entry.Name}: {t.shown}, expected {t.entry.Expected}");
+        Check("Library: every checkable example gives its expected result", string.Join("; ", wrongExamples), "");
+
+        var rf = tables[5].Model;
         Check("Reference: one row per function", rf.RowCount, FunctionCatalog.All.Count);
         int ex = col(rf, "Example"), res = col(rf, "Result");
         int round = Enumerable.Range(0, rf.RowCount).First(r => rf.GetCell(r, 1) == "ROUND");

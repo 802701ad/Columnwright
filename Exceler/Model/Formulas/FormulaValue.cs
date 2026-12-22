@@ -11,6 +11,7 @@ internal static class FormulaErrors
     public const string DivZero = "#DIV/0!";
     public const string Num = "#NUM!";
     public const string Cycle = "#CYCLE!";
+    public const string NotAvailable = "#N/A";
 }
 
 /// <summary>

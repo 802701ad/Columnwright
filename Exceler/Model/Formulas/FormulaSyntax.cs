@@ -41,7 +41,7 @@ internal static class FormulaSyntax
         {
             case TokenKind.Ident:
                 // "f(x BY BY)": the first BY is the keyword, so the second one is a column that happens to be called BY
-                return !IsByKeyword(tokens, index - 1);
+                return !IsByKeyword(tokens, index - 1) && !IsOperatorKeyword(tokens, index - 1);
 
             case TokenKind.Number:
             case TokenKind.Text:
@@ -58,6 +58,26 @@ internal static class FormulaSyntax
                 return false;
         }
     }
+
+    /// <summary>
+    /// True when the token at <paramref name="index"/> is the infix AND or OR rather than a column of that name: it is one
+    /// of those words and it follows a complete operand.
+    /// </summary>
+    public static bool IsOperatorKeyword(IReadOnlyList<Token> tokens, int index)
+    {
+        if (index < 1 || tokens[index].Kind != TokenKind.Ident) return false;
+        if (!IsWord(tokens[index], "AND") && !IsWord(tokens[index], "OR")) return false;
+
+        return tokens[index - 1].Kind switch
+        {
+            TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen => true,
+            TokenKind.Ident => !IsOperatorKeyword(tokens, index - 1) && !IsByKeyword(tokens, index - 1),
+            _ => false
+        };
+    }
+
+    public static bool IsWord(Token token, string word) =>
+        token.Kind == TokenKind.Ident && token.Text.Equals(word, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsIdentifierStart(char c) => c == '_' || char.IsLetter(c);
 

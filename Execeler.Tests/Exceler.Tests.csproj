@@ -20,6 +20,7 @@
     <Compile Include="..\Exceler\Model\**\*.cs" Link="Model\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\Exceler\Data\TableEntry.cs" Link="Data\TableEntry.cs" />
     <Compile Include="..\Exceler\Data\SampleTables.cs" Link="Data\SampleTables.cs" />
+    <Compile Include="..\Exceler\Data\FunctionLibrary.cs" Link="Data\FunctionLibrary.cs" />
     <Compile Include="FormulaTests.cs" />
   </ItemGroup>
 

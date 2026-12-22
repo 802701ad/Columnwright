@@ -100,6 +100,14 @@ An Exceler "file" is a SQLite database. Each **table** in the database is one sh
 - Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
 - Column widths and row heights are not saved; they reset when you reopen the file.
 
+### The ID column
+
+Every table is given an `ID` column when you save it, or when you switch between the **Grid** and **Text** views. It is added as the last column, and each row gets its own random GUID (such as `3f2b9c1e-7a4d-4e8b-9c0f-5d6a1b2e3c4f`), which is not sequential or predictable.
+
+- If a table already has a column called `ID` (capitals don't matter), that column is used. Values in it are kept; only blank cells are filled.
+- A row you add in the Text view can leave `ID` out; one is generated for it. If you copy a whole `[[rows]]` block, delete its `ID` line, or the copy keeps the same value.
+- If you drop or rename the column, a new one with new values is added the next time the table is saved or switches view.
+
 > **Heads-up: tables you delete or rename may reappear.** Saving *over an existing file* only rewrites the tables that are open. A table you deleted, or the old name of one you renamed, is left behind in the file and shows up again next time you open it. To get rid of them, use **Save As** to write a clean new file.
 
 ---
@@ -253,14 +261,46 @@ From loosest to tightest binding:
 | Operators | Meaning |
 |---|---|
 | `=`  `<>` (or `!=`)  `<`  `<=`  `>`  `>=` | Comparison. Gives **1** (true) or **0** (false) |
-| `&` | Join text: `="Item " & Id` |
+| `\|\|` | Join text: `="Item " \|\| Id` |
 | `+`  `-` | Add, subtract |
 | `*`  `/` | Multiply, divide |
 | `^` | Power (`2^3^2` is `2^(3^2)`) |
 | `-`  `+` (in front of a value) | Negative / positive. Note, as in Excel, that `-2^2` is `4` |
 | `( )` | Grouping |
+| `AND`, `OR` | Both conditions, or either: `=Qty > 0 AND Price > 0`. `AND` is applied before `OR` |
+| `? :` | Choose a value: `=Qty > 10 ? "bulk" : "single"` |
+
+From tightest to loosest binding: sign, `^`, `*` `/`, `+` `-`, `||`, comparisons, `AND`, `OR`, `? :`.
+
+`a AND b` is the same as `AND(a, b)`, `a OR b` as `OR(a, b)`, and `c ? a : b` as `IF(c, a, b)`; error messages may use the function names. Only the chosen side of `? :` is calculated. Both sides of `AND` and `OR` always are.
+
+> **`&` is not an operator.** Use `||` to join text. A formula that still uses `&` shows `#PARSE!` and says so; its text is kept, so you only need to change the operator.
 
 Comparing numbers compares their values; if either side is text, both are compared as text, ignoring case. There are no separate true/false values: conditions are numbers, where 0 is false and anything else is true.
+
+### Looking up another row: LookupByID
+
+`LookupByID(id).Column` gives the value of a column in the row that has that ID, in **any** table of the file. No table name is needed, because every row's [ID](#the-id-column) is unique.
+
+```
+=LookupByID(CustomerID).Name
+=LookupByID(ProductID).[Unit price] * Qty
+=LookupByID(LookupByID(OrderID).CustomerID).Name
+```
+
+Here `CustomerID` is a column of yours holding the ID copied from the customer's row.
+
+| When | The cell shows |
+|---|---|
+| The ID is blank | blank |
+| No row has that ID | `#N/A` |
+| More than one row has that ID | `#VALUE!` |
+| The row's table has no such column | `#NAME?` |
+| Lookups lead back to where they started | `#CYCLE!` |
+
+- Results follow edits in the other table. Renaming a column rewrites the `.Column` of the lookups that read it, but not inside custom function definitions. Dropping a column does not warn about lookups in use.
+- A new row has no ID until the table is saved or switched between Grid and Text, so it can't be looked up before then.
+- A very long chain of lookups (each row looking up the one before, a hundred or more deep) shows an error. For running totals use `RUNNING_SUM`.
 
 ### Dates
 
