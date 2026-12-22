@@ -50,6 +50,7 @@ Three ideas explain most of the design:
 Exceler/                          the application project
 ├── Program.cs                     entry point
 ├── MainForm.cs                    the window: toolbar, tabs, status bar, file lifecycle        (~1,060 lines)
+├── MainForm.Menu.cs               the menu bar
 ├── GridEditor.cs                  owner-drawn grid control: painting, selection, editing, tips (~1,575)
 ├── SheetTabBar.cs                 the table tabs along the bottom                               (~770)
 ├── SqlQueryDialog.cs              "Run SQL" window                                              (~420)
@@ -71,6 +72,7 @@ Exceler/                          the application project
 │       ├── FormulaParser.cs       tokens -> tree; also function definitions
 │       ├── FormulaValue.cs        the value type (blank / number / text / error) and error codes
 │       ├── FormulaEvaluator.cs    tree -> value
+│       ├── SqlStatement.cs        what SQL(...) gives: a statement waiting to run
 │       ├── BuiltIns.cs               the registry, and the first 28 ordinary functions
 │       ├── BuiltIns.Logic / .Numbers / .Text / .Dates .cs    33 more core functions, by theme
 │       ├── FormulaDates.cs           Excel-style date serial numbers
@@ -84,6 +86,7 @@ Exceler/                          the application project
 │
 ├── Data/
 │   ├── SqliteTableStore.cs        load / save / snapshot a set of tables as a SQLite file       (~370)
+│   ├── SqlExecution.cs            runs the SQL() statements, step by step
 │   ├── TableEntry.cs              record: table name + GridModel
 │   ├── FunctionLibrary.cs         the shared "Library" table: rows -> functions for every table
 │   ├── SampleDatabase.cs          creates the demo file.sqlite on first start
@@ -95,7 +98,8 @@ Exceler/                          the application project
 
 Exceler.Tests/                    beside the app project, not inside it
 ├── Exceler.Tests.csproj          compiles Model/** and two Data files straight from the app
-└── FormulaTests.cs                ~470 checks: engine, catalog, help, samples, model
+├── FormulaTests.cs                ~590 checks: engine, catalog, help, samples, model
+└── SqlTests.cs                    SQL() cells and execution (uses a real in-memory SQLite)
 ```
 
 ---
@@ -187,6 +191,20 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 ### Run SQL
 
 `OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables written in **values mode** (formulas replaced by results). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
+
+---
+
+### Execute SQL
+
+`SQL()` calculates to a `SqlStatement` carried on its `FormulaValue` (`FormulaEvaluator.EvalSql`); nothing runs during calculation. A statement belongs only to the cell that wrote it: references, lookups and analytics get its text (`WithoutStatement`), so it can't run twice. `STEP` is parsed like `BY`, only inside `SQL(` (`FormulaSyntax.IsStepKeyword`).
+
+`SqlExecution.Run` works entirely on copies:
+
+1. Give the tables row IDs, clone the models, load their **calculated values** into a `:memory:` database (all-numeric columns get `NUMERIC` affinity).
+2. Take the lowest pending step, run its statements, and after each one copy the rows SQLite's update hook reports into the clones. The authorizer allows only row reading and writing; a change to a formula cell is an error.
+3. Write recalculated formula results back into the database, then repeat from 2 with the next higher step.
+
+`MainForm.ExecuteSql` shows the summary and, only on Yes, swaps the changed models into their tabs.
 
 ---
 
@@ -538,7 +556,7 @@ Add an icon in `ToolbarIcons`, create it with `CreateToolbarButton` in the `Main
 
 ## 15. Tests
 
-`Exceler.Tests/` is a console project (no test framework needed). It compiles `Model/**` and `Data/TableEntry.cs` + `Data/SampleTables.cs` **straight from the app project**, so it always tests the real code. From the `Exceler.Tests` folder:
+`Exceler.Tests/` is a console project (no test framework needed; it references `System.Data.SQLite.Core` for `SqlTests.cs`, and also compiles `Data/SqliteTableStore.cs` and `Data/SqlExecution.cs`). It compiles `Model/**` and `Data/TableEntry.cs` + `Data/SampleTables.cs` **straight from the app project**, so it always tests the real code. From the `Exceler.Tests` folder:
 
 ```
 dotnet run
@@ -562,7 +580,7 @@ It prints failures with expected/actual values and a total (about 740 checks, an
 | Macro-style functions | PctOfTotal, SumIf, AvgIf (a function built on two others), literals passed through, redefinition, cycles, run-away nesting refused quickly |
 | Library | every sample library entry is valid, every example gives its stated result, and sharing: borrow, override, edit, add, break, remove |
 
-**Not covered by the repository's tests:** the Windows Forms code, `SqliteTableStore` and `GridTomlSerializer` (they need the NuGet packages and a display). During development the storage code was exercised against a real SQLite engine and the real CsToml library (round trips, the metadata table, snapshots, error handling); the UI code was checked by reading it and by parsing it. A natural next step is a second test project that references `System.Data.SQLite.Core` and `CsToml` and compiles `Data/SqliteTableStore.cs` and `GridTomlSerializer.cs`.
+**Not covered by the repository's tests:** the Windows Forms code, saving and loading in `SqliteTableStore`, and `GridTomlSerializer`. During development the storage code was exercised against a real SQLite engine and the real CsToml library (round trips, the metadata table, snapshots, error handling); the UI code was checked by reading it and by parsing it. A natural next step is to test `SqliteTableStore` saving and `GridTomlSerializer` there too.
 
 ---
 

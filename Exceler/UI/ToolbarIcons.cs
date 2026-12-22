@@ -11,7 +11,6 @@ internal static class ToolbarIcons
     private const int IconSize = 16;
 
     private static readonly Color Green = Color.FromArgb(46, 160, 67);
-    private static readonly Color Red = Color.FromArgb(200, 55, 55);
 
     public static Bitmap CreateNew() => Draw(g =>
     {
@@ -54,18 +53,6 @@ internal static class ToolbarIcons
         g.DrawLine(pen, 12, 4, 4, 12);
     });
 
-    public static Bitmap CreateAddColumn() => Draw(g =>
-    {
-        DrawColumn(g);
-        DrawBadge(g, Green, plus: true);
-    });
-
-    public static Bitmap CreateDropColumn() => Draw(g =>
-    {
-        DrawColumn(g);
-        DrawBadge(g, Red, plus: false);
-    });
-
     // ── building blocks ─────────────────────────────────────────────────
 
     private static Bitmap Draw(Action<Graphics> paint)
@@ -86,20 +73,6 @@ internal static class ToolbarIcons
         g.DrawRectangle(border, 2, 2, 12, 12);
         g.FillRectangle(white, 4, 2, 7, 4);
         g.FillRectangle(white, 4, 9, 8, 5);
-    }
-
-    /// <summary>A table column: blue header cell above a few rows.</summary>
-    private static void DrawColumn(Graphics g)
-    {
-        using var fill = new SolidBrush(Color.White);
-        using var header = new SolidBrush(Color.FromArgb(40, 115, 195));
-        using var border = new Pen(Color.FromArgb(80, 90, 100));
-        using var rule = new Pen(Color.FromArgb(190, 196, 204));
-        g.FillRectangle(fill, 2, 1, 8, 13);
-        g.FillRectangle(header, 3, 2, 7, 3);
-        g.DrawRectangle(border, 2, 1, 8, 13);
-        g.DrawLine(rule, 3, 8, 9, 8);
-        g.DrawLine(rule, 3, 11, 9, 11);
     }
 
     /// <summary>A small round "+" or "-" badge in the bottom-right corner.</summary>

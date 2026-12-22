@@ -72,9 +72,17 @@ internal static class FormulaHelp
 
                 if (stack.Count > 0 && stack[^1].Function != null && IsByHere(text, i, word, prev))
                 {
-                    stack[^1].InBy = true;
+                    stack[^1].InBy = true; // the trailing clause: BY, or STEP below
                     pendingName = null;
                     prev = Prev.Operator; // what follows BY is a key, which starts a fresh operand
+                }
+                else if (prev == Prev.Operand && stack.Count > 0
+                    && SqlStatement.FunctionName.Equals(stack[^1].Function, StringComparison.OrdinalIgnoreCase)
+                    && word.Equals(SqlStatement.StepKeyword, StringComparison.OrdinalIgnoreCase))
+                {
+                    stack[^1].InBy = true;
+                    pendingName = null;
+                    prev = Prev.Operator;
                 }
                 else
                 {
@@ -155,7 +163,7 @@ internal static class FormulaHelp
 
         if (FunctionCatalog.TryGet(call.Function, out var info))
         {
-            int slot = call.InBy && info.AcceptsBy ? info.Parameters.Count : ArgumentSlot(info.Parameters, call.ArgumentIndex);
+            int slot = call.InBy && (info.AcceptsBy || info.Name == SqlStatement.FunctionName) ? info.Parameters.Count : ArgumentSlot(info.Parameters, call.ArgumentIndex);
             var signature = FunctionCatalog.FormatSignature(info.Name, info.Parameters, info.AcceptsBy, slot);
             return new SignatureHelp(signature.Before, signature.Active, signature.After, info.Summary);
         }

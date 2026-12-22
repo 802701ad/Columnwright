@@ -90,6 +90,7 @@ internal static class FormulaAnalysis
                 calls.Add(c);
                 foreach (var arg in c.Args) Collect(arg, references, calls, lookups);
                 if (c.By != null) Collect(c.By, references, calls, lookups);
+                if (c.Step != null) Collect(c.Step, references, calls, lookups);
                 break;
             case LookupNode l:
                 lookups?.Add(l);
@@ -384,6 +385,8 @@ internal sealed class FormulaParser
         _pos++; // '('
         var args = new List<FormulaNode>();
         FormulaNode? by = null;
+        FormulaNode? step = null;
+        bool isSql = FormulaSyntax.IsWord(name, SqlStatement.FunctionName);
 
         if (Peek.Kind == TokenKind.RParen)
         {
@@ -408,11 +411,18 @@ internal sealed class FormulaParser
                 ExpectCloseParen();
                 break;
             }
+            if (isSql && FormulaSyntax.IsStepKeyword(_tokens, _pos))
+            {
+                _pos++; // STEP
+                step = ParseExpression();
+                ExpectCloseParen();
+                break;
+            }
             if (Peek.Kind == TokenKind.Comma) { _pos++; continue; }
             if (Peek.Kind == TokenKind.RParen) { _pos++; break; }
             throw new FormulaSyntaxException($"Expected ',' or ')' but found {Describe(Peek)}", Peek.Start);
         }
-        return Make(new CallNode(name.Text, args, by));
+        return Make(new CallNode(name.Text, args, by, step));
     }
 
     /// <summary>Parses "(id).column" after LookupByID, with the current token on '('.</summary>

@@ -60,6 +60,25 @@ internal static class FormulaSyntax
     }
 
     /// <summary>
+    /// True when the token at <paramref name="index"/> is written like the STEP of <c>SQL(... STEP n)</c>: the word STEP
+    /// straight after a complete argument, with something following it. Whether the call is SQL is for the caller to check.
+    /// </summary>
+    public static bool IsStepKeyword(IReadOnlyList<Token> tokens, int index)
+    {
+        if (index < 1 || index + 1 >= tokens.Count || !IsWord(tokens[index], SqlStatement.StepKeyword)) return false;
+        if (tokens[index + 1].Kind is not (TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.Ident
+            or TokenKind.LParen or TokenKind.Minus))
+            return false;
+
+        return tokens[index - 1].Kind switch
+        {
+            TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen => true,
+            TokenKind.Ident => !IsOperatorKeyword(tokens, index - 1),
+            _ => false
+        };
+    }
+
+    /// <summary>
     /// True when the token at <paramref name="index"/> is the infix AND or OR rather than a column of that name: it is one
     /// of those words and it follows a complete operand.
     /// </summary>

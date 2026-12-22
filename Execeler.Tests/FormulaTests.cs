@@ -48,6 +48,7 @@ public static class FormulaTests
         OperatorTests();
         LookupTests();
         SampleTableTests();
+        SqlTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }
@@ -990,7 +991,7 @@ public static class FormulaTests
         var documented = FunctionCatalog.All.Select(f => f.Name).OrderBy(n => n).ToList();
         Check("every function is documented", string.Join(",", coded.Except(documented)), "");
         Check("every documented function exists", string.Join(",", documented.Except(coded)), "");
-        Check("function count", documented.Count, 83);
+        Check("function count", documented.Count, 84);
 
         // parameters agree with the argument counts the code enforces
         var wrong = new List<string>();
@@ -1009,7 +1010,7 @@ public static class FormulaTests
                 if (!info.AcceptsBy) wrong.Add($"{info.Name}: analytic functions take BY");
             }
             if (string.IsNullOrWhiteSpace(info.Summary) || !info.Example.StartsWith("=")) wrong.Add($"{info.Name}: summary/example missing");
-            if (!new[] { "Logic", "Math", "Text", "Date", "Analytic" }.Contains(info.Category)) wrong.Add($"{info.Name}: category {info.Category}");
+            if (!new[] { "Logic", "Math", "Text", "Date", "Database", "Analytic" }.Contains(info.Category)) wrong.Add($"{info.Name}: category {info.Category}");
             if ((info.Category == "Analytic") != AnalyticFunctions.TryGet(info.Name, out _)) wrong.Add($"{info.Name}: category/kind mismatch");
         }
         Check("catalog agrees with the code", string.Join("; ", wrong), "");
@@ -1203,7 +1204,7 @@ public static class FormulaTests
     static void SampleTableTests()
     {
         var tables = SampleTables.Create();
-        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Function reference");
+        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Stock,Sales,Reorders,Function reference");
 
         foreach (var (name, model) in tables)
         {
@@ -1257,7 +1258,7 @@ public static class FormulaTests
             .Select(t => $"{t.entry.Name}: {t.shown}, expected {t.entry.Expected}");
         Check("Library: every checkable example gives its expected result", string.Join("; ", wrongExamples), "");
 
-        var rf = tables[5].Model;
+        var rf = tables.First(x => x.Name == "Function reference").Model;
         Check("Reference: one row per function", rf.RowCount, FunctionCatalog.All.Count);
         int ex = col(rf, "Example"), res = col(rf, "Result");
         int round = Enumerable.Range(0, rf.RowCount).First(r => rf.GetCell(r, 1) == "ROUND");

@@ -25,7 +25,8 @@ internal static class FormulaRewriter
             // A bracketed name is always a column; a bare name is a column unless a '(' follows it.
             bool isReference = (token.Kind == TokenKind.Bracket
                     || (token.Kind == TokenKind.Ident && tokens[i + 1].Kind != TokenKind.LParen
-                        && !FormulaSyntax.IsByKeyword(tokens, i) && !FormulaSyntax.IsOperatorKeyword(tokens, i)))
+                        && !FormulaSyntax.IsByKeyword(tokens, i) && !FormulaSyntax.IsOperatorKeyword(tokens, i)
+                        && !(FormulaSyntax.IsStepKeyword(tokens, i) && IsInSqlCall(tokens, i))))
                 && !(i > 0 && tokens[i - 1].Kind == TokenKind.Dot);
             if (!isReference || resolve(token.Text) != targetIndex) continue;
 
@@ -37,5 +38,18 @@ internal static class FormulaRewriter
         if (sb == null) return source;
         sb.Append(source, copied, source.Length - copied);
         return sb.ToString();
+    }
+
+    /// <summary>Is the innermost parenthesis around this token the argument list of SQL(...)?</summary>
+    private static bool IsInSqlCall(List<Token> tokens, int index)
+    {
+        int depth = 0;
+        for (int i = index - 1; i >= 0; i--)
+        {
+            if (tokens[i].Kind == TokenKind.RParen) depth++;
+            else if (tokens[i].Kind == TokenKind.LParen && depth-- == 0)
+                return i > 0 && FormulaSyntax.IsWord(tokens[i - 1], SqlStatement.FunctionName);
+        }
+        return false;
     }
 }

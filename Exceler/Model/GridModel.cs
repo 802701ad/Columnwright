@@ -269,6 +269,55 @@ public sealed class GridModel
     public string? GetCellError(int row, int column) =>
         FormulaSyntax.IsFormula(_rows[row][column]) ? ResultsFor(row).Cells[column].Error : null;
 
+    /// <summary>The statement an SQL(...) cell is waiting to run, or null.</summary>
+    internal SqlStatement? GetSqlStatement(int row, int column) =>
+        FormulaSyntax.IsFormula(_rows[row][column]) ? ResultsFor(row).Cells[column].Statement : null;
+
+    /// <summary>Every statement waiting to run, in row then column order.</summary>
+    internal IEnumerable<SqlStatement> PendingSql()
+    {
+        for (int r = 0; r < _rows.Count; r++)
+        {
+            if (_formulaCounts[r] == 0) continue;
+            for (int c = 0; c < _columns.Count; c++)
+                if (GetSqlStatement(r, c) is { } statement)
+                    yield return statement;
+        }
+    }
+
+    /// <summary>A separate copy of the columns, cells, sizes and own functions, with no listeners.</summary>
+    internal GridModel Clone()
+    {
+        var copy = new GridModel();
+        copy.BeginUpdate();
+        foreach (var column in _columns)
+            copy.AddColumn(column.Header, column.Width);
+        copy.SetFunctionDefinitions(_functionDefinitions);
+        for (int r = 0; r < _rows.Count; r++)
+        {
+            copy.AddRow(_rows[r].ToArray());
+            copy._rowHeights[r] = _rowHeights[r];
+        }
+        copy.EndUpdate();
+        return copy;
+    }
+
+    public void RemoveRow(int row)
+    {
+        if (row < 0 || row >= _rows.Count)
+            throw new ArgumentOutOfRangeException(nameof(row));
+
+        for (int c = 0; c < _columns.Count; c++)
+            if (FormulaSyntax.IsFormula(_rows[row][c])) _columnFormulaCounts[c]--;
+        _rows.RemoveAt(row);
+        _rowHeights.RemoveAt(row);
+        _rowLines.RemoveAt(row);
+        _formulaCounts.RemoveAt(row);
+        _results.RemoveAt(row);
+        Touch(); // totals, ranks and neighbours all change
+        RaiseStructureChanged(false, row, columnSchema: true); // undo entries refer to rows by position
+    }
+
     /// <summary>Sets the cell's source text (a formula if it starts with a single '=').</summary>
     public void SetCell(int row, int column, string value)
     {
@@ -401,7 +450,7 @@ public sealed class GridModel
         {
             var scope = new RowScope(table); // its own scope: the table may be in the middle of calculating another row
             scope.Reset(target.Row);
-            return scope.Cell(column);
+            return scope.Cell(column).WithoutStatement();
         }
         finally
         {
@@ -544,7 +593,7 @@ public sealed class GridModel
     // ── evaluation ──────────────────────────────────────────────────────
 
     /// <summary>The outcome of one formula cell as shown: its text and, if it is an error, the explanation.</summary>
-    private readonly record struct CellResult(string? Display, string? Error);
+    private readonly record struct CellResult(string? Display, string? Error, SqlStatement? Statement = null);
 
     /// <summary>The computed cells of one row, and what it takes for them to stay valid.</summary>
     private sealed class RowResult
@@ -634,7 +683,7 @@ public sealed class GridModel
             {
                 var value = scope.Cell(c);
                 text = value.ToDisplay();
-                results[c] = new CellResult(text, value.IsError ? value.Detail ?? text : null);
+                results[c] = new CellResult(text, value.IsError ? value.Detail ?? text : null, value.Statement);
             }
             else
             {
@@ -774,7 +823,7 @@ public sealed class GridModel
             int column = _model.ResolveColumn(name);
             return column < 0
                 ? FormulaValue.Error(FormulaErrors.Name, _model.DescribeUnknownColumn(name))
-                : Cell(column);
+                : Cell(column).WithoutStatement();
         }
 
         public FormulaValue Lookup(string id, string column) => _model.LookupValue(id, column);

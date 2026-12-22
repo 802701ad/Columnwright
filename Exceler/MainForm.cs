@@ -24,8 +24,7 @@ namespace Exceler
         private readonly ToolStripButton _saveButton;
         private readonly ToolStripButton _saveAsButton;
         private readonly ToolStripButton _closeButton;
-        private readonly ToolStripButton _addColumnButton;
-        private readonly ToolStripButton _dropColumnButton;
+        private readonly ToolStripButton _executeButton;
         private readonly ToolStripButton _sqlButton;
         private readonly ToolStripLabel _fileLabel;
         private readonly List<Image> _toolbarIcons = new();
@@ -73,8 +72,12 @@ namespace Exceler
             _saveButton = CreateToolbarButton("Save", "Save file (Ctrl+S)", ToolbarIcons.CreateSave(), (_, _) => SaveDocument());
             _saveAsButton = CreateToolbarButton("Save As", "Save file as... (Ctrl+Shift+S)", ToolbarIcons.CreateSaveAs(), (_, _) => SaveDocumentAs());
             _closeButton = CreateToolbarButton("Close", "Close file (Ctrl+W)", ToolbarIcons.CreateClose(), (_, _) => CloseDocument());
-            _addColumnButton = CreateToolbarButton("Add Column", "Add a new column to the current table", ToolbarIcons.CreateAddColumn(), (_, _) => AddColumnAtEnd());
-            _dropColumnButton = CreateToolbarButton("Drop Column", "Drop the selected column from the current table", ToolbarIcons.CreateDropColumn(), (_, _) => DropCurrentColumn());
+            _executeButton = new ToolStripButton("Execute SQL", null, (_, _) => ExecuteSql())
+            {
+                DisplayStyle = ToolStripItemDisplayStyle.Text,
+                ToolTipText = "Run the statements of every SQL() cell, in STEP order (F9)",
+                Margin = new Padding(1, 1, 2, 1)
+            };
             _sqlButton = new ToolStripButton("Run SQL", null, (_, _) => OpenSqlDialog())
             {
                 DisplayStyle = ToolStripItemDisplayStyle.Text,
@@ -103,8 +106,7 @@ namespace Exceler
                 new ToolStripSeparator(),
                 _closeButton,
                 new ToolStripSeparator(),
-                _addColumnButton,
-                _dropColumnButton,
+                _executeButton,
                 _sqlButton,
                 _fileLabel
             });
@@ -169,6 +171,8 @@ namespace Exceler
             // Fill control first, edge-docked controls afterward.
             Controls.Add(PerspectiveTabs);
             Controls.Add(_toolbar);
+            MainMenuStrip = CreateMenu();
+            Controls.Add(MainMenuStrip); // added after the toolbar, so it sits above it
             Controls.Add(_tableTabs);
             Controls.Add(status);
 
@@ -225,6 +229,9 @@ namespace Exceler
                     return true;
                 case Keys.Control | Keys.W:
                     CloseDocument();
+                    return true;
+                case Keys.F9:
+                    ExecuteSql();
                     return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
@@ -554,18 +561,6 @@ namespace Exceler
             UpdateStatus();
         }
 
-        private void AddColumnAtEnd()
-        {
-            if (!TryCommitAndGetActiveModel(out var model)) return;
-            PromptAndInsertColumn(model.ColumnCount, "Add Column");
-        }
-
-        private void DropCurrentColumn()
-        {
-            if (!TryCommitAndGetActiveModel(out var model) || model.ColumnCount == 0) return;
-            DropColumn(_grid.CurrentColumn);
-        }
-
         private void PromptAndInsertColumn(int insertIndex, string title)
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
@@ -805,6 +800,76 @@ namespace Exceler
             }
         }
 
+        private void ExecuteSql()
+        {
+            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
+
+            var tables = CollectTables();
+            if (!SqlExecution.HasStatements(tables))
+            {
+                MessageBox.Show(this, "No SQL() statements are waiting to run.", "Execute SQL",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            SqlExecutionResult result;
+            try
+            {
+                Cursor.Current = Cursors.WaitCursor;
+                EnsureRowIds(tables); // rows are matched by ID
+                result = SqlExecution.Run(tables);
+            }
+            catch (SqlExecutionException ex)
+            {
+                MessageBox.Show(this, $"{ex.Message}\n\nNothing was changed.", "Execute SQL",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            finally
+            {
+                Cursor.Current = Cursors.Default;
+            }
+
+            string summary = string.Join("\n", result.Summary);
+            if (result.ChangedTables.Count == 0)
+            {
+                MessageBox.Show(this, $"{summary}\n\nThe statements changed no data.", "Execute SQL",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // Everything so far happened to copies, so this is a preview of exactly what will change.
+            var confirm = MessageBox.Show(this,
+                $"{summary}\n\nApply these changes? They are not saved until you save the file, and cannot be undone with Ctrl+Z.",
+                "Execute SQL", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (confirm != DialogResult.Yes) return;
+
+            ApplyTables(result.Tables);
+        }
+
+        /// <summary>Puts new models in the tabs whose table changed, keeping the current cell.</summary>
+        private void ApplyTables(IReadOnlyList<TableEntry> tables)
+        {
+            int row = _grid.CurrentRow, column = _grid.CurrentColumn;
+            var tabs = _tableTabs.Tabs.Where(tab => tab.Tag is GridModel).ToList();
+            for (int i = 0; i < tabs.Count; i++)
+            {
+                var old = (GridModel)tabs[i].Tag!;
+                if (ReferenceEquals(old, tables[i].Model)) continue;
+                DetachModel(old);
+                AttachModel(tables[i].Model);
+                tabs[i].Tag = tables[i].Model;
+            }
+            RefreshLibrary();
+            if (CurrentModel is { } current && !ReferenceEquals(_grid.Model, current))
+            {
+                _grid.Model = current;
+                _grid.SelectCell(row, column);
+            }
+            MarkDirty();
+            AfterSchemaEdit();
+        }
+
         private bool WriteCurrentDocument(string targetPath, bool overwriteTarget)
         {
             try
@@ -977,12 +1042,8 @@ namespace Exceler
             _saveAsButton.Enabled = _hasOpenDocument;
             _closeButton.Enabled = _hasOpenDocument;
             _sqlButton.Enabled = _hasOpenDocument;
+            _executeButton.Enabled = _hasOpenDocument;
             _tableTabs.AllowCreate = _hasOpenDocument;
-
-            GridModel? activeModel = _hasOpenDocument ? CurrentModel : null;
-            int colCount = activeModel?.ColumnCount ?? 0;
-            _addColumnButton.Enabled = activeModel != null;
-            _dropColumnButton.Enabled = colCount > 1;
 
             string dirtyMark = _isDirty ? "*" : "";
             if (!_hasOpenDocument)

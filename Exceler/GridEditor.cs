@@ -244,6 +244,9 @@ public sealed class GridEditor : Control
 
     public void BeginEdit() => BeginEdit(replace: false);
 
+    /// <summary>Does what pressing the key in the grid would do (for menu commands), whether or not a cell is being edited.</summary>
+    public void PerformKey(Keys keys) => OnKeyDown(new KeyEventArgs(keys));
+
     public void CommitEdit()
     {
         if (!_editing) return;

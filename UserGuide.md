@@ -28,7 +28,7 @@ This guide is organised by task. If you just want to see what it can do, start w
 
 The first time Exceler starts, it creates a demonstration database called `file.sqlite` in the same folder as the program, and opens it. From then on it opens that same file at every start. Because it is the open file, **Save writes back into it**.
 
-The demonstration file has seven tables, shown as tabs along the bottom of the window:
+The demonstration file has ten tables, shown as tabs along the bottom of the window:
 
 | Table | What it shows |
 |---|---|
@@ -37,6 +37,7 @@ The demonstration file has seven tables, shown as tabs along the bottom of the w
 | **Custom functions** | Three functions defined for that one table (`Margin`, `Tier`, `WithVat`) and used in its formulas. |
 | **Library** | 71 ready-made functions (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `ZScore`...) shared by *every* table. Each is written out in plain sight, with an example and a live result. Add your own in the blank rows. |
 | **Using the library** | The library at work on a small sales ledger: dates, shares of total, changes, z-scores, running shares, conditional totals. |
+| **Stock**, **Sales**, **Reorders** | `SQL()` statements that run when you ask, one step after another ([Running SQL](#12-running-sql)). |
 | **Function reference** | Every built-in function with its usage, a description and a working example. |
 | **SampleData** | A large table (5,000 rows, 18 columns) to scroll around in. It contains no formulas. |
 
@@ -48,8 +49,9 @@ The demonstration file has seven tables, shown as tabs along the bottom of the w
 4. Open **Analytics** and click through the columns to see what each analytic function does.
 5. Open **Library**, change a definition (say `Clamp`), then look at **Using the library**: every table that uses the function has changed.
 6. Open the **Text** view (the second tab at the top) on **Custom functions** to see its `[functions]` section.
+7. Open **Stock** and press **F9** (Data → Execute SQL). Read the preview, choose **Yes**, and see what changed in Stock, Sales and Reorders.
 
-> **To get a fresh copy of the demonstration data,** close Exceler and delete `file.sqlite` from the program's folder. The next start creates it again. Any changes you made to that file are lost, so use *Save As* first if you want to keep it.
+> **To get a fresh copy of the demonstration data,** close Exceler and delete `file.sqlite` from the program's folder. The next start creates it again. (**File → New from Samples** gives you the example tables, without `SampleData`, as a new unsaved file and leaves `file.sqlite` alone.) Any changes you made to that file are lost, so use *Save As* first if you want to keep it.
 
 ---
 
@@ -57,7 +59,8 @@ The demonstration file has seven tables, shown as tabs along the bottom of the w
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│ New  Open  Save  Save As  Close  Add Column  Drop Column  Run SQL  file.sqlite*    │  toolbar
+│ File  Edit  Table  Data  View                                                      │  menu bar
+│ New  Open  Save  Save As  Close  Execute SQL  Run SQL               file.sqlite*    │  toolbar
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ [ Grid ]  [ Text ]                                                                 │  view tabs
 │ ┌────┬──────────┬──────────┬─────────────┐                                         │
@@ -73,7 +76,8 @@ The demonstration file has seven tables, shown as tabs along the bottom of the w
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Toolbar.** New, Open, Save, Save As, Close, Add Column, Drop Column and Run SQL. On the right is the name of the open file; an asterisk (`*`) means there are unsaved changes. The same name and asterisk appear in the window title.
+- **Menu bar.** **File** (including *New from Samples*), **Edit** (undo, redo, cut, copy, paste, clear), **Table** (tables and columns), **Data** (Execute SQL, query with SQL) and **View** (Grid, Text).
+- **Toolbar.** New, Open, Save, Save As, Close, Execute SQL and Run SQL. On the right is the name of the open file; an asterisk (`*`) means there are unsaved changes. The same name and asterisk appear in the window title.
 - **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The program's window is titled "Grid editor", preceded by the file name.
@@ -174,14 +178,14 @@ The grid has no Add Row or Delete Row command. To add rows, use the [Text view](
 
 ## 6. Columns
 
-Right-click a column header (or any cell) for the column menu, or use the toolbar buttons.
+Right-click a column header (or any cell) for the column menu, or use the **Table** menu, which acts on the column of the selected cell.
 
 | To do this | Use |
 |---|---|
-| Add a column at the end | **Add Column** on the toolbar, or right-click → **Add Column...** |
+| Add a column at the end | **Table → Add Column...**, or right-click → **Add Column...** |
 | Insert a column next to another | Right-click → **Insert Column Before...** / **Insert Column After...** |
 | Rename a column | Right-click → **Rename Column...** |
-| Drop (delete) a column | **Drop Column** on the toolbar (drops the column of the selected cell), or right-click → **Drop Column "name"** |
+| Drop (delete) a column | **Table → Drop Column**, or right-click → **Drop Column "name"** |
 
 Column names must not be empty and must be unique within the table (capital letters don't count: `Qty` and `qty` are the same name). A table must keep at least one column.
 
@@ -459,6 +463,12 @@ Exceler has **83 built-in functions**: 61 ordinary ones and 22 analytic ones. Th
 | `WEEKDAY(date [, type])` | The day of the week: type 1 (default) Sunday = 1 to Saturday = 7; type 2 Monday = 1 to Sunday = 7; type 3 Monday = 0 to Sunday = 6. | `=WEEKDAY("2025-01-03")` |
 | `TODAY()` | Today's date as a serial number. It is worked out when the row is calculated, so it refreshes when the row next changes or the file is opened. | `=TODAY()` |
 
+### Database
+
+| Function | What it does | Example |
+|---|---|---|
+| `SQL(statement [, value, ...] [STEP n])` | A statement that waits until you choose Execute SQL. See [Running SQL](#12-running-sql). | `=SQL("UPDATE Stock SET OnHand = OnHand - ? WHERE Sku = ?", Qty, Sku STEP 1)` |
+
 ### Analytic
 
 | Function | What it does | Example |
@@ -629,7 +639,31 @@ What follows from that:
 
 ## 12. Running SQL
 
-**Run SQL** (toolbar) opens a window where you can query your tables with SQL.
+There are two ways. `SQL()` formulas **change your tables** when you ask; **Run SQL** is for **looking** at them.
+
+### Statements in cells: SQL()
+
+```
+=SQL("UPDATE Stock SET OnHand = OnHand - ? WHERE Sku = ?", Qty, Sku STEP 1)
+```
+
+Calculating never runs anything: the cell just shows the statement and its values. **Data → Execute SQL** (toolbar, or **F9**) runs every statement in every table.
+
+- **Values.** Each `?` takes the next value after the statement. They are passed to SQL as values, so quotes in your data are harmless. A blank is passed as `NULL`.
+- **Order.** `STEP n` sets when a statement runs: lower first, 1 if omitted. Within a step, statements run in table, row, then column order.
+- **Formulas run first, and again between steps.** SQL reads formula *results*. A step sees what earlier steps changed, including which `SQL()` cells now have something to run. Everything within one step is decided before the step starts.
+- **Conditions.** `=IF(Status = "new", SQL(...), "")` runs only for new rows. Have a later step change the condition, and the statement won't run twice.
+- **Preview, then apply.** You are shown how many rows would be updated, added and deleted, and nothing happens unless you choose **Yes**. The file changes only when you **Save**. It cannot be undone with Ctrl+Z; to discard, close without saving.
+- **All or nothing.** If any statement fails, nothing changes.
+- **Formulas are protected.** A statement that would overwrite a formula cell is refused. A row added by SQL gets a column's formula when every filled cell of that column holds the same one.
+- **Rows only.** `SELECT`, `INSERT`, `UPDATE` and `DELETE` are allowed, one statement per cell. Creating, altering or dropping tables is not. SQL sees the open tables and their columns, not keys or indexes of the file.
+- **Numbers.** A column whose values are all plain numbers compares as numbers. Any other column, including codes such as `007`, compares as text.
+- `SQL()` must be what the cell gives (or a branch of `IF`); it cannot be joined or calculated with.
+- Quote names that are SQL words or contain spaces: `[Order]`, `"Unit price"`. Inside a formula's text, write a double quote twice.
+
+### Looking: Run SQL
+
+**Run SQL** (toolbar, or Data → Query with SQL) opens a window where you can query your tables with SQL.
 
 - It works on an **in-memory snapshot** of the state that saving would produce, so it **includes your unsaved changes**. Nothing you run there changes your file or your grid; even `UPDATE` or `DELETE` only affects the throwaway snapshot.
 - In the snapshot, **formula cells hold their calculated results**, so you can query and total them. (The saved file itself holds the formulas.)
@@ -663,6 +697,7 @@ ORDER BY total DESC;
 | Ctrl+N / Ctrl+O | New / Open |
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
+| F9 | Execute SQL |
 
 ### In the grid (not editing)
 
@@ -714,7 +749,7 @@ ORDER BY total DESC;
 - **Deleted or renamed tables can linger** after a Save over an existing file; use **Save As** for a clean file ([see Files](#3-files)).
 - **Column widths and row heights aren't saved.**
 - **A table with zero columns isn't saved.** Every table needs at least one column.
-- **Undo covers cell edits only**, not column or table changes, and is cleared on table switches and column changes.
+- **Undo covers cell edits only**, not column, table or Execute SQL changes, and is cleared on table switches and column changes.
 - **Whole tables are held in memory.** Very large files take memory in proportion to their size.
 - **Analytic functions can't refer to their own column** (see [section 10](#10-analytic-functions-looking-at-other-rows)), so recurrences like `previous balance + amount` need `RUNNING_SUM`.
 - **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.

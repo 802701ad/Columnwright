@@ -64,6 +64,9 @@ internal static partial class BuiltIns
         Add("CONCAT", 1, -1, Concat);
         Add("VALUE", 1, 1, Value);
 
+        // Listed so the name is reserved and checked like any other; the evaluator handles it itself, for its STEP clause.
+        Add(SqlStatement.FunctionName, 1, -1, (ev, a) => FormulaValue.Error(FormulaErrors.Value, "SQL() cannot be used here"));
+
         // the rest of the library, grouped by theme in BuiltIns.*.cs
         AddMoreLogic();
         AddMoreNumbers();

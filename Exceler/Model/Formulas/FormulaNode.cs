@@ -37,7 +37,8 @@ internal sealed record LookupNode(FormulaNode Id, string Column, int ColumnStart
 
 /// <summary>
 /// A function call. <see cref="By"/> is the optional partition clause of an analytic call,
-/// as in <c>RUNNING_SUM(Amount BY Region)</c>; it is null for every other call.
+/// as in <c>RUNNING_SUM(Amount BY Region)</c>; it is null for every other call. <see cref="Step"/> is the optional
+/// order clause of <c>SQL(... STEP n)</c>.
 /// </summary>
-internal sealed record CallNode(string Name, IReadOnlyList<FormulaNode> Args, FormulaNode? By = null)
-    : FormulaNode(1 + Math.Max(Args.Count == 0 ? 0 : Args.Max(a => a.Depth), By?.Depth ?? 0));
+internal sealed record CallNode(string Name, IReadOnlyList<FormulaNode> Args, FormulaNode? By = null, FormulaNode? Step = null)
+    : FormulaNode(1 + Math.Max(Args.Count == 0 ? 0 : Args.Max(a => a.Depth), Math.Max(By?.Depth ?? 0, Step?.Depth ?? 0)));

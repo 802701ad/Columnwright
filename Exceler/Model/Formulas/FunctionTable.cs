@@ -229,7 +229,9 @@ internal sealed class FunctionTable
                 }
                 var by = c.By == null ? null : Substitute(c.By, arguments);
                 changed |= !ReferenceEquals(by, c.By);
-                return changed ? new CallNode(c.Name, args, by) : c;
+                var step = c.Step == null ? null : Substitute(c.Step, arguments);
+                changed |= !ReferenceEquals(step, c.Step);
+                return changed ? new CallNode(c.Name, args, by, step) : c;
             }
 
             case LookupNode l:
@@ -257,6 +259,7 @@ internal sealed class FunctionTable
             case CallNode c:
                 foreach (var arg in c.Args) size += TreeSize(arg, memo);
                 if (c.By != null) size += TreeSize(c.By, memo);
+                if (c.Step != null) size += TreeSize(c.Step, memo);
                 break;
         }
 

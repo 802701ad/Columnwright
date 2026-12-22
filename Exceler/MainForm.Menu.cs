@@ -1,0 +1,98 @@
+namespace Exceler
+{
+    // The menu bar. Shortcuts are shown here but handled where they always were (the form and the grid), so that a key
+    // means the same thing whether a cell, the Text view or a dialog has the focus.
+    public partial class MainForm
+    {
+        private MenuStrip CreateMenu()
+        {
+            bool Open() => _hasOpenDocument;
+            bool HasTable() => _hasOpenDocument && CurrentModel != null;
+            bool HasColumn() => HasTable() && CurrentModel!.ColumnCount > 0;
+            bool InGrid() => HasColumn() && !IsTextViewActive;
+
+            var file = DropDown("&File",
+                Item("&New", NewDocument, "Ctrl+N"),
+                Item("New from Sa&mples", NewFromSamples),
+                Item("&Open...", OpenDocument, "Ctrl+O"),
+                new ToolStripSeparator(),
+                Item("&Save", () => SaveDocument(), "Ctrl+S", Open),
+                Item("Save &As...", () => SaveDocumentAs(), "Ctrl+Shift+S", Open),
+                new ToolStripSeparator(),
+                Item("&Close", () => CloseDocument(), "Ctrl+W", Open),
+                Item("E&xit", Close, "Alt+F4"));
+
+            var edit = DropDown("&Edit",
+                Item("&Undo", () => EditCommand(Keys.Control | Keys.Z, _textEditor.Undo), "Ctrl+Z", HasColumn),
+                Item("&Redo", () => _grid.Redo(), "Ctrl+Y", InGrid),
+                new ToolStripSeparator(),
+                Item("Cu&t", () => EditCommand(Keys.Control | Keys.X, _textEditor.Cut), "Ctrl+X", HasColumn),
+                Item("&Copy", () => EditCommand(Keys.Control | Keys.C, _textEditor.Copy), "Ctrl+C", HasColumn),
+                Item("&Paste", () => EditCommand(Keys.Control | Keys.V, _textEditor.Paste), "Ctrl+V", HasColumn),
+                Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.SelectedText = string.Empty), "Del", HasColumn));
+
+            var table = DropDown("&Table",
+                Item("&New Table", CreateNewTable, enabled: Open),
+                Item("&Rename Table...", () => _tableTabs.BeginRename(_tableTabs.SelectedIndex), enabled: HasTable),
+                Item("&Delete Table", () => DeleteTable(_tableTabs.SelectedIndex), enabled: HasTable),
+                new ToolStripSeparator(),
+                Item("&Add Column...", () => PromptAndInsertColumn(int.MaxValue, "Add Column"), enabled: HasTable),
+                Item("Insert Column &Before...", () => PromptAndInsertColumn(_grid.CurrentColumn, "Insert Column Before"), enabled: InGrid),
+                Item("Insert Column A&fter...", () => PromptAndInsertColumn(_grid.CurrentColumn + 1, "Insert Column After"), enabled: InGrid),
+                Item("Rena&me Column...", () => PromptAndRenameColumn(_grid.CurrentColumn), enabled: InGrid),
+                Item("Dr&op Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
+
+            var data = DropDown("&Data",
+                Item("&Execute SQL", ExecuteSql, "F9", Open),
+                Item("&Query with SQL...", OpenSqlDialog, enabled: Open));
+
+            var view = DropDown("&View",
+                Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),
+                Item("&Text", () => PerspectiveTabs.SelectedTab = tabPageText));
+
+            var menu = new MenuStrip { Dock = DockStyle.Top };
+            menu.Items.AddRange(new ToolStripItem[] { file, edit, table, data, view });
+            return menu;
+        }
+
+        private static ToolStripMenuItem Item(string text, Action onClick, string? shortcut = null, Func<bool>? enabled = null) =>
+            new(text, null, (_, _) => onClick()) { ShortcutKeyDisplayString = shortcut, Tag = enabled };
+
+        /// <summary>A top-level menu; its items are enabled or disabled as it opens.</summary>
+        private static ToolStripMenuItem DropDown(string text, params ToolStripItem[] items)
+        {
+            var menu = new ToolStripMenuItem(text);
+            menu.DropDownItems.AddRange(items);
+            menu.DropDownOpening += (_, _) =>
+            {
+                foreach (ToolStripItem item in menu.DropDownItems)
+                    if (item.Tag is Func<bool> enabled)
+                        item.Enabled = enabled();
+            };
+            // Re-enabled once closed, so a state from the last opening never lingers.
+            menu.DropDownClosed += (_, _) =>
+            {
+                foreach (ToolStripItem item in menu.DropDownItems)
+                    item.Enabled = true;
+            };
+            return menu;
+        }
+
+        /// <summary>Sends an Edit command to whichever view is showing.</summary>
+        private void EditCommand(Keys gridKey, Action inText)
+        {
+            if (IsTextViewActive)
+                inText();
+            else
+                _grid.PerformKey(gridKey);
+        }
+
+        private void NewFromSamples()
+        {
+            if (!ConfirmDiscardOrSave()) return;
+
+            SetTables(SampleTables.Create(), filePath: null);
+            FocusActiveView();
+        }
+    }
+}

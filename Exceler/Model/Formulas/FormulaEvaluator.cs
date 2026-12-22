@@ -76,6 +76,7 @@ internal sealed class FormulaEvaluator
     public bool TryNumber(FormulaNode node, out double number, out FormulaValue error)
     {
         var value = Eval(node);
+        if (value.Statement != null) { number = 0; error = MisusedStatement(); return false; }
         if (value.IsError) { number = 0; error = value; return false; }
         if (value.TryGetNumber(out number)) { error = default; return true; }
         error = NotANumber(value);
@@ -86,6 +87,7 @@ internal sealed class FormulaEvaluator
     public bool TryText(FormulaNode node, out string text, out FormulaValue error)
     {
         var value = Eval(node);
+        if (value.Statement != null) { text = string.Empty; error = MisusedStatement(); return false; }
         if (value.IsError) { text = string.Empty; error = value; return false; }
         text = value.ToDisplay();
         error = default;
@@ -95,12 +97,16 @@ internal sealed class FormulaEvaluator
     public static FormulaValue NotANumber(FormulaValue value) =>
         FormulaValue.Error(FormulaErrors.Value, $"'{value.ToDisplay()}' is not a number");
 
+    private static FormulaValue MisusedStatement() => FormulaValue.Error(FormulaErrors.Value,
+        "SQL() must be what the cell (or a branch of IF) gives; it cannot be calculated with");
+
     // ── operators ───────────────────────────────────────────────────────
 
     private FormulaValue EvalUnary(UnaryNode u)
     {
         var v = Eval(u.Operand);
         if (v.IsError) return v;
+        if (v.Statement != null) return MisusedStatement();
         if (!v.TryGetNumber(out double x)) return NotANumber(v);
         return FormulaValue.FromNumber(u.Op == UnaryOp.Negate ? -x : x);
     }
@@ -111,6 +117,7 @@ internal sealed class FormulaEvaluator
         var right = Eval(b.Right);
         if (left.IsError) return left;
         if (right.IsError) return right;
+        if (left.Statement != null || right.Statement != null) return MisusedStatement();
 
         switch (b.Op)
         {
@@ -197,6 +204,9 @@ internal sealed class FormulaEvaluator
             return FormulaValue.Error(FormulaErrors.Value,
                 $"BY can only be used with analytic functions such as RUNNING_SUM, not with {call.Name}");
 
+        if (call.Name.Equals(SqlStatement.FunctionName, StringComparison.OrdinalIgnoreCase))
+            return EvalSql(call);
+
         if (BuiltIns.TryGet(call.Name, out var builtIn))
         {
             int n = call.Args.Count;
@@ -224,6 +234,39 @@ internal sealed class FormulaEvaluator
         if (result.UseDefault)
             return call.Args.Count > 2 ? Eval(call.Args[2]) : default; // LAG/LEAD with nothing to look at
         return result.Value;
+    }
+
+    /// <summary>SQL(statement [, value...] [STEP n]): describes a statement to run later. Nothing is run here.</summary>
+    private FormulaValue EvalSql(CallNode call)
+    {
+        if (call.Args.Count == 0)
+            return FormulaValue.Error(FormulaErrors.Value, $"SQL needs a statement. Usage: {FunctionCatalog.Usage(SqlStatement.FunctionName)}");
+        if (!TryText(call.Args[0], out string sql, out var error)) return error;
+
+        if (SqlStatement.Check(sql, out int placeholders) is { } problem)
+            return FormulaValue.Error(FormulaErrors.Value, problem);
+        if (placeholders != call.Args.Count - 1)
+            return FormulaValue.Error(FormulaErrors.Value,
+                $"The statement has {placeholders} ? parameter(s) but {call.Args.Count - 1} value(s) were given");
+
+        var parameters = new object?[placeholders];
+        for (int i = 0; i < placeholders; i++)
+        {
+            var value = Eval(call.Args[i + 1]);
+            if (value.IsError) return value;
+            if (value.Statement != null) return MisusedStatement();
+            parameters[i] = value.ToSqlParameter();
+        }
+
+        double step = 1;
+        if (call.Step != null)
+        {
+            if (!TryNumber(call.Step, out step, out error)) return error;
+            if (step != Math.Floor(step) || step < 0 || step > int.MaxValue)
+                return FormulaValue.Error(FormulaErrors.Value, "STEP must be a whole number, 0 or more");
+        }
+
+        return FormulaValue.FromStatement(new SqlStatement(sql, parameters, (int)step));
     }
 
     private FormulaValue CallCustom(CallNode call, CustomFunction function)

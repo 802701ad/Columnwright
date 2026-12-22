@@ -40,6 +40,18 @@ internal readonly struct FormulaValue
     /// <summary>For an error, what went wrong in words; otherwise null.</summary>
     public string? Detail { get; }
 
+    /// <summary>For the result of SQL(...), the statement waiting to be run; otherwise null.</summary>
+    public SqlStatement? Statement { get; private init; }
+
+    public static FormulaValue FromStatement(SqlStatement statement) =>
+        new(Kinds.Text, 0, statement.Preview, null) { Statement = statement };
+
+    /// <summary>
+    /// The value as other cells see it. A statement belongs to the one cell that wrote it; anything that reads that
+    /// cell gets only its text, so the statement can never be run twice.
+    /// </summary>
+    public FormulaValue WithoutStatement() => Statement == null ? this : FromText(_text!);
+
     public bool IsBlank => Kind == Kinds.Blank;
     public bool IsError => Kind == Kinds.Error;
 
@@ -84,6 +96,17 @@ internal readonly struct FormulaValue
             case Kinds.Text: return TryParseNumber(_text!, out number);
             default: number = 0; return false;
         }
+    }
+
+    /// <summary>
+    /// The value as bound to a SQL parameter: null, a number, or text. A number that was typed in an unusual way
+    /// ("007", "1.50") is bound as the typed text, which is what a text column holds.
+    /// </summary>
+    public object? ToSqlParameter()
+    {
+        if (Kind == Kinds.Blank) return null;
+        if (Kind != Kinds.Number || (_text != null && _text != FormatNumber(_number))) return _text;
+        return _number == Math.Floor(_number) && Math.Abs(_number) < 9e15 ? (object)(long)_number : _number;
     }
 
     private static bool TryParseNumber(string text, out double number) =>

@@ -146,6 +146,11 @@ internal static class FunctionCatalog
             "The day of the week: Sunday is 1, or Monday is 1 with type 2.", "=WEEKDAY(\"2025-01-03\")");
         Add("Date", "TODAY", Array.Empty<ParameterInfo>(), "The serial number of today's date.", "=TODAY()");
 
+        // ── database ──
+        Add("Database", "SQL", new[] { P("statement"), new ParameterInfo("value", Optional: true, Repeats: true) },
+            "A statement to run with Data > Execute SQL, with a ? for each value; lower STEP runs first (default 1).",
+            "=SQL(\"UPDATE Stock SET OnHand = OnHand - ? WHERE Sku = ?\", 2, \"A-1\" STEP 1)");
+
         // ── analytic: they look at other rows, and can restart per group with BY ──
         Add("Analytic", "LAG", new[] { P("expr"), Opt("n"), Opt("default") },
             "The value of expr n rows earlier (default 1) in the group; default (blank) when there is none.",
@@ -205,6 +210,7 @@ internal static class FunctionCatalog
             pieces.Add((text, i));
         }
         if (acceptsBy) pieces.Add(((parameters.Count == 0 ? "" : " ") + "[BY key]", parameters.Count));
+        if (name == SqlStatement.FunctionName) pieces.Add((" [STEP n]", parameters.Count));
         pieces.Add((")", -1));
 
         string before = "", active = "", after = "";
