@@ -59,6 +59,19 @@ public static class GridTomlSerializer
         const string NewLine = "\r\n";
         var sb = new StringBuilder();
 
+        // Columns are discovered from the rows, so with no rows there is nothing for a format to belong to.
+        if (rowCount > 0 && model.Columns.Any(c => c.Format != null))
+        {
+            sb.Append("[columns]").Append(NewLine);
+            foreach (var column in model.Columns)
+            {
+                if (column.Format is not { } format) continue;
+                HeredocToml.AppendKey(sb, column.Header);
+                sb.Append(" = ").Append(SerializeColumnFormat(format)).Append(NewLine);
+            }
+            sb.Append(NewLine);
+        }
+
         AppendSection("functions", model.FunctionDefinitions);
         AppendSection("values", model.ValueDefinitions);
         AppendSection("validations", model.ValidationDefinitions);
@@ -94,6 +107,80 @@ public static class GridTomlSerializer
             sb.Length -= NewLine.Length;
         return sb.ToString();
     }
+
+    /// <summary>A column's format as the inline table used in [columns] and in the database.</summary>
+    internal static string SerializeColumnFormat(ColumnFormat format)
+    {
+        var sb = new StringBuilder("{ type = ");
+        HeredocToml.AppendQuoted(sb, format.Type);
+        sb.Append(", format = ");
+        HeredocToml.AppendQuoted(sb, format.Format);
+        return sb.Append(" }").ToString();
+    }
+
+    /// <summary>Reads the text of <see cref="SerializeColumnFormat"/>; null if it isn't a column format.</summary>
+    internal static ColumnFormat? ParseColumnFormat(string text)
+    {
+        try
+        {
+            var model = Deserialize("[columns]\nc = " + text + "\n[[rows]]\nc = \"\"");
+            return model.ColumnCount == 1 ? model.Columns[0].Format : null;
+        }
+        catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>One row as <c>column = value</c> lines, as inside a <c>[[rows]]</c> block of the Text view.</summary>
+    internal static string SerializeRow(IReadOnlyList<string> headers, IReadOnlyList<string> values)
+    {
+        var sb = new StringBuilder();
+        for (int c = 0; c < headers.Count; c++)
+        {
+            if (c > 0) sb.Append("\r\n");
+            HeredocToml.AppendKeyValue(sb, headers[c], values[c], "\r\n");
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Reads the text of <see cref="SerializeRow"/> back. The result has one entry per column of
+    /// <paramref name="model"/>, null where the text does not mention the column.
+    /// </summary>
+    /// <exception cref="FormatException">The text is not valid, or names a column the table does not have.</exception>
+    internal static string?[] DeserializeRow(string text, GridModel model)
+    {
+        GridModel parsed;
+        try
+        {
+            parsed = Deserialize("[[rows]]\n" + text);
+        }
+        catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
+        {
+            throw new FormatException(ShiftLineNumbers(FormatErrorMessage(ex), -1), ex);
+        }
+
+        if (parsed.RowCount != 1 || parsed.FunctionDefinitions.Count > 0 ||
+            parsed.ValueDefinitions.Count > 0 || parsed.ValidationDefinitions.Count > 0 ||
+            parsed.Columns.Any(c => c.Format != null))
+            throw new FormatException("Enter the cells of one row only, as lines of the form: column = \"value\"");
+
+        var values = new string?[model.ColumnCount];
+        for (int c = 0; c < parsed.ColumnCount; c++)
+        {
+            string name = parsed.Columns[c].Header;
+            int column = model.ResolveColumn(name);
+            if (column < 0) throw new FormatException($"This table has no column named '{name}'.");
+            if (values[column] != null) throw new FormatException($"The column '{model.Columns[column].Header}' appears twice.");
+            values[column] = parsed.GetSource(0, c);
+        }
+        return values;
+    }
+
+    private static string ShiftLineNumbers(string message, int offset) =>
+        System.Text.RegularExpressions.Regex.Replace(message, @"(?m)^Line (\d+):",
+            m => $"Line {Math.Max(1, int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) + offset)}:");
 
     public static GridModel Deserialize(string tomlText, GridModel? previousModel = null) =>
         Deserialize(tomlText, previousModel, sharedFunctions: null, strictDefinitions: true);
@@ -198,6 +285,15 @@ public static class GridTomlSerializer
             foreach (var col in colList)
                 model.AddColumn(col, GridColumn.DefaultWidthFor(col));
 
+            foreach (var (name, format) in ReadColumnFormats(rootNode))
+            {
+                int column = colList.IndexOf(name);
+                if (column >= 0)
+                    model.SetColumnFormat(column, format);
+                else if (!_lenientDefinitions)
+                    throw new FormatException($"[columns] names '{name}', but no row has a column called that.");
+            }
+
             // Functions go in before the rows so the first evaluation of each row already knows them. Here the
             // user is editing the text, so a bad definition is reported (like any other TOML error) rather than kept.
             if (_borrowedFunctions != null)
@@ -286,6 +382,48 @@ public static class GridTomlSerializer
             }
 
             return entries;
+        }
+
+        /// <summary>Reads the optional [columns] section: each key is a column, each value { type = ..., format = ... }.</summary>
+        private static List<(string Name, ColumnFormat Format)> ReadColumnFormats(TomlDocumentNode rootNode)
+        {
+            var formats = new List<(string, ColumnFormat)>();
+            var sectionNode = rootNode["columns"u8];
+            if (!sectionNode.HasValue) return formats;
+            if (!sectionNode.TryGetObject(out var obj) && !sectionNode.HasNodeOnly)
+                throw new FormatException("'columns' must be a TOML table ([columns]).");
+
+            void Add(string name, string? type, string? format)
+            {
+                if (type == null)
+                    throw new FormatException(
+                        $"The column '{name}' in [columns] needs a type, such as: {name} = {{ type = \"date\", format = \"short\" }}");
+                formats.Add((name, new ColumnFormat(type, format ?? string.Empty)));
+            }
+
+            if (sectionNode.HasNodeOnly)
+            {
+                foreach (var entry in sectionNode)
+                {
+                    string name = entry.Key.TryGetString(out string key) ? key : string.Empty;
+                    var settings = entry.Value;
+                    Add(name,
+                        settings["type"u8].TryGetString(out string type) ? type : null,
+                        settings["format"u8].TryGetString(out string format) ? format : null);
+                }
+            }
+            else if (obj is IDictionary<object, object> dict)
+            {
+                // An inline table:  columns = { Due = { type = "date" } }
+                foreach (var kv in dict)
+                {
+                    var settings = kv.Value as IDictionary<object, object>;
+                    string? Setting(string key) =>
+                        settings != null && settings.TryGetValue(key, out var value) ? value as string : null;
+                    Add(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty, Setting("type"), Setting("format"));
+                }
+            }
+            return formats;
         }
 
         private static void ReadRows(

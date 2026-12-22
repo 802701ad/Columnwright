@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Exceler;
 
 /// <summary>
@@ -200,6 +202,16 @@ public sealed partial class GridModel
     /// <summary>Adds a row. Missing values become empty strings, extra values are ignored.</summary>
     public int AddRow(params string[] values)
     {
+        InsertRow(_rows.Count, values);
+        return _rows.Count - 1;
+    }
+
+    /// <summary>Inserts a row before <paramref name="index"/> (RowCount adds at the end). Values are treated as in <see cref="AddRow"/>.</summary>
+    public void InsertRow(int index, params string[] values)
+    {
+        if (index < 0 || index > _rows.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+
         var row = new List<string>(_columns.Count);
         for (int c = 0; c < _columns.Count; c++)
         {
@@ -209,19 +221,20 @@ public sealed partial class GridModel
             row.Add(text);
         }
 
-        _rows.Add(row);
-        _rowHeights.Add(0);
+        bool inMiddle = index < _rows.Count;
+        _rows.Insert(index, row);
+        _rowHeights.Insert(index, 0);
         int formulas = CountFormulas(row);
-        _formulaCounts.Add(formulas);
+        _formulaCounts.Insert(index, formulas);
         if (formulas > 0)
             for (int c = 0; c < row.Count; c++)
                 if (FormulaSyntax.IsFormula(row[c])) _columnFormulaCounts[c]++;
-        _results.Add(null);
-        int index = _rows.Count - 1;
-        _rowLines.Add(formulas == 0 ? CountSourceLines(index) : 1);
+        _results.Insert(index, null);
+        _rowLines.Insert(index, 1);
+        if (formulas == 0) _rowLines[index] = CountSourceLines(index);
         Touch(); // a new row changes every total, rank and neighbour
-        RaiseStructureChanged(false, index);
-        return index;
+        // In the middle of a table with formulas, the rows that moved may now show other results.
+        RaiseStructureChanged(false, inMiddle && _formulaCounts.Any(n => n > 0) ? 0 : index);
     }
 
     public void SetColumnWidth(int column, int width)
@@ -229,6 +242,14 @@ public sealed partial class GridModel
         int w = Math.Max(MinColumnWidth, width);
         if (_columns[column].Width == w) return;
         _columns[column] = _columns[column] with { Width = w };
+        RaiseStructureChanged(true, int.MaxValue);
+    }
+
+    /// <summary>Sets how a column is shown, or null for plain text. No cell is changed.</summary>
+    public void SetColumnFormat(int column, ColumnFormat? format)
+    {
+        if (_columns[column].Format == format) return;
+        _columns[column] = _columns[column] with { Format = format };
         RaiseStructureChanged(true, int.MaxValue);
     }
 
@@ -256,6 +277,21 @@ public sealed partial class GridModel
         if (!FormulaSyntax.IsFormula(source))
             return FormulaSyntax.LiteralDisplay(source);
         return ResultsFor(row).Cells[column].Display ?? string.Empty;
+    }
+
+    /// <summary>
+    /// What the grid draws: <see cref="GetCell"/> with the column's format applied. Only for the screen; formulas, SQL,
+    /// saving and export use the unformatted value.
+    /// </summary>
+    public string GetDisplay(int row, int column, CultureInfo? culture = null)
+    {
+        string text = GetCell(row, column);
+        if (_columns[column].Format is not { } format) return text;
+
+        culture ??= CultureInfo.CurrentCulture;
+        return IsFormula(row, column) && ResultsFor(row).Cells[column].Number is { } number
+            ? format.ShowNumber(number, text, culture)
+            : format.Show(text, culture);
     }
 
     /// <summary>What was typed into the cell. This is what gets saved, edited, undone and copied between cells.</summary>
@@ -565,7 +601,7 @@ public sealed partial class GridModel
     // ── evaluation ──────────────────────────────────────────────────────
 
     /// <summary>The outcome of one formula cell as shown: its text and, if it is an error, the explanation.</summary>
-    private readonly record struct CellResult(string? Display, string? Error);
+    private readonly record struct CellResult(string? Display, string? Error, double? Number);
 
     /// <summary>The computed cells of one row, and what it takes for them to stay valid.</summary>
     private sealed class RowResult
@@ -656,7 +692,8 @@ public sealed partial class GridModel
             {
                 var value = scope.Cell(c);
                 text = value.ToDisplay();
-                results[c] = new CellResult(text, value.IsError ? value.Detail ?? text : null);
+                double? number = value.Kind == FormulaValue.Kinds.Number && value.TryGetNumber(out double n) ? n : null;
+                results[c] = new CellResult(text, value.IsError ? value.Detail ?? text : null, number);
             }
             else
             {

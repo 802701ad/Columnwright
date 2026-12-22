@@ -1,0 +1,103 @@
+namespace Exceler
+{
+    // Adding rows, and editing a row as text.
+    public partial class MainForm
+    {
+        private void InsertRow(int index)
+        {
+            if (!TryCommitAndGetActiveModel(out _)) return;
+            _grid.InsertRow(index);
+            FocusActiveView();
+        }
+
+        private void AddRowAtEnd() => InsertRow(int.MaxValue);
+
+        private void InsertRowAbove() => InsertRow(_grid.CurrentRow);
+
+        private void InsertRowBelow() => InsertRow(_grid.CurrentRow + 1);
+
+        private void DeleteRow()
+        {
+            if (!TryCommitAndGetActiveModel(out _)) return;
+            _grid.DeleteRow();
+            UpdateStatus();
+            FocusActiveView();
+        }
+
+        private void EditRowAsText()
+        {
+            if (!TryCommitAndGetActiveModel(out var model) || model.RowCount == 0 || model.ColumnCount == 0) return;
+
+            int row = _grid.CurrentRow;
+            var current = new string[model.ColumnCount];
+            for (int c = 0; c < current.Length; c++)
+                current[c] = model.GetSource(row, c);
+            var headers = model.Columns.Select(column => column.Header).ToList();
+
+            using var dialog = new RowTextDialog(model, $"Row {row + 1:N0} as text",
+                GridTomlSerializer.SerializeRow(headers, current));
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            // A line that was removed clears its cell, except the ID, which other rows may be looking up.
+            var values = dialog.Values
+                .Select((value, c) => value ?? (RowIds.IsIdColumn(headers[c]) ? current[c] : string.Empty))
+                .ToArray();
+            _grid.SetRow(row, values);
+            UpdateStatus();
+            FocusActiveView();
+        }
+
+        /// <summary>Composes a new row as text and inserts it below the current one. Cancel adds nothing.</summary>
+        private void NewRowAsText()
+        {
+            if (!TryCommitAndGetActiveModel(out var model) || model.ColumnCount == 0) return;
+
+            int index = model.RowCount == 0 ? 0 : _grid.CurrentRow + 1;
+            var start = model.NewRowValues(model.RowCount == 0 ? -1 : _grid.CurrentRow);
+
+            // The ID is left out: it is generated when the table is saved.
+            var shown = Enumerable.Range(0, model.ColumnCount)
+                .Where(c => !RowIds.IsIdColumn(model.Columns[c].Header))
+                .ToList();
+            string text = GridTomlSerializer.SerializeRow(
+                shown.Select(c => model.Columns[c].Header).ToList(),
+                shown.Select(c => start[c]).ToList());
+
+            using var dialog = new RowTextDialog(model, $"New row {index + 1:N0} as text", text);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            _grid.InsertRow(index, dialog.Values.Select(value => value ?? string.Empty).ToArray());
+            FocusActiveView();
+        }
+
+        private void OnGridRowsChanged(object? sender, EventArgs e)
+        {
+            if (IsLibraryModel(CurrentModel))
+                RefreshLibrary();
+            MarkDirty();
+            UpdateStatus();
+        }
+
+        private void AddRowMenuItems(ToolStripItemCollection items, GridModel model, bool onRow)
+        {
+            if (onRow)
+            {
+                items.Add(new ToolStripMenuItem("Insert Row Above", null, (_, _) => InsertRowAbove())
+                    { ShortcutKeyDisplayString = "Ctrl+Shift+Enter" });
+                items.Add(new ToolStripMenuItem("Insert Row Below", null, (_, _) => InsertRowBelow())
+                    { ShortcutKeyDisplayString = "Ctrl+Enter" });
+                items.Add(new ToolStripMenuItem("Edit Row as Text...", null, (_, _) => EditRowAsText())
+                    { ShortcutKeyDisplayString = "Shift+F2" });
+                items.Add(new ToolStripMenuItem("Delete Row", null, (_, _) => DeleteRow())
+                    { ShortcutKeyDisplayString = "Ctrl+-" });
+            }
+            else
+            {
+                items.Add(new ToolStripMenuItem("Add Row at End", null, (_, _) => AddRowAtEnd())
+                    { Enabled = model.ColumnCount > 0 });
+            }
+            items.Add(new ToolStripMenuItem("New Row as Text...", null, (_, _) => NewRowAsText())
+                { Enabled = model.ColumnCount > 0 });
+        }
+    }
+}

@@ -1,6 +1,7 @@
 namespace Exceler;
 
-// Operations used when a batch of edits is applied to a copy of a workbook (see Data/AiEdits.cs).
+// Operations on several cells or whole rows: batches of edits applied to a copy of a workbook (see Data/AiEdits.cs),
+// and filling down a column.
 public sealed partial class GridModel
 {
     /// <summary>A separate table with the same columns, sizes, cell sources, functions, values and rules.</summary>
@@ -9,7 +10,10 @@ public sealed partial class GridModel
         var copy = new GridModel();
         copy.BeginUpdate();
         foreach (var column in _columns)
-            copy.AddColumn(column.Header, column.Width);
+        {
+            int index = copy.AddColumn(column.Header, column.Width);
+            copy.SetColumnFormat(index, column.Format);
+        }
         copy.SetSharedFunctionDefinitions(_sharedDefinitions);
         copy.SetFunctionDefinitions(_functionDefinitions);
         copy.SetValueDefinitions(_values);
@@ -21,6 +25,75 @@ public sealed partial class GridModel
         }
         copy.EndUpdate();
         return copy;
+    }
+
+    /// <summary>
+    /// What a row added next to <paramref name="referenceRow"/> starts with: the formulas of the calculated columns,
+    /// and blanks elsewhere. A formula counts as its column's calculation when another row has the same one (or there is
+    /// no other row), so the one-off formulas of a summary table are not repeated.
+    /// </summary>
+    internal string[] NewRowValues(int referenceRow)
+    {
+        var values = new string[_columns.Count];
+        Array.Fill(values, string.Empty);
+        if (referenceRow < 0 || referenceRow >= _rows.Count) return values;
+
+        for (int c = 0; c < values.Length; c++)
+        {
+            string source = _rows[referenceRow][c];
+            if (!FormulaSyntax.IsFormula(source)) continue;
+            if (_rows.Count == 1 || _rows.Where((row, r) => r != referenceRow && row[c] == source).Any())
+                values[c] = source;
+        }
+        return values;
+    }
+
+    /// <summary>False for the ID column: copying an ID would give two rows the same one.</summary>
+    internal bool CanFill(int column) => column != IdColumn;
+
+    /// <summary>
+    /// The rows that filling from <paramref name="fromRow"/> through <paramref name="toRow"/> (above or below it) would
+    /// change: those that differ from the source cell and, with <paramref name="blanksOnly"/>, are blank.
+    /// </summary>
+    internal List<int> FillTargets(int column, int fromRow, int toRow, bool blanksOnly)
+    {
+        var rows = new List<int>();
+        if (!CanFill(column)) return rows;
+
+        string source = _rows[fromRow][column];
+        for (int r = Math.Min(fromRow, toRow); r <= Math.Max(fromRow, toRow); r++)
+        {
+            string old = _rows[r][column];
+            if (old != source && (!blanksOnly || string.IsNullOrWhiteSpace(old))) rows.Add(r);
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// Sets many cells of one column. Rows are laid out again and listeners are told once, not cell by cell, so a long
+    /// fill stays quick on a large table.
+    /// </summary>
+    internal void SetColumnCells(int column, IReadOnlyList<(int Row, string Value)> cells)
+    {
+        int first = int.MaxValue;
+        foreach (var (row, value) in cells)
+        {
+            string old = _rows[row][column];
+            if (old == value) continue;
+
+            _rows[row][column] = value;
+            int formulaChange = (FormulaSyntax.IsFormula(value) ? 1 : 0) - (FormulaSyntax.IsFormula(old) ? 1 : 0);
+            _formulaCounts[row] += formulaChange;
+            _columnFormulaCounts[column] += formulaChange;
+            _results[row] = null;
+            if (_formulaCounts[row] == 0) _rowLines[row] = CountSourceLines(row);
+            first = Math.Min(first, row);
+        }
+        if (first == int.MaxValue) return;
+
+        Touch();
+        RaiseStructureChanged(false, first);
+        CellChanged?.Invoke(this, new CellChangedEventArgs(first, column)); // one notice that the content changed
     }
 
     internal void RemoveRow(int row)

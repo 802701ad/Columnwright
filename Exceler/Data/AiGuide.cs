@@ -19,7 +19,7 @@ internal static class AiGuide
         - LookupByID(id).Column reads the row with that ID in any table.
         - SQL("SELECT ... WHERE x = ?", value STEP n): SQLite SELECT giving one column and at most one row. Each ? takes the next value. STEP orders queries (default 1; higher reads lower ones' results). A column is numeric only if all its values are plain numbers, else CAST it. Inside the query string write " as "".
         - Errors: #PARSE! #NAME? #VALUE! #DIV/0! #NUM! #N/A #CYCLE! #SQL? (not run) #SQL! (failed).
-        - Dates are Excel serial numbers; date functions also take "yyyy-mm-dd[ hh:mm]" text.
+        - Dates are Excel serial numbers; date functions, arithmetic and comparisons also take "yyyy-mm-dd[ hh:mm]" text.
         - TEXT formats: 0 # , . % "literal", sections positive;negative;zero (one block of digits, no scientific); dates yyyy yy mmmm mmm mm m dddd ddd dd d hh h ss AM/PM.
         """;
 
@@ -28,7 +28,7 @@ internal static class AiGuide
         "x, y => expression" or "() => 42". The body sees its parameters and functions, not columns; no recursion. A body may use analytic functions; its arguments are then expressions evaluated per row. Rows of the table Library (columns Function, Definition) are shared by all tables; a table's own [functions] override them.
 
         DATA
-        Each table starts "#=== table: Name ===", then optional [functions], [values] (table-wide results) and [validations] (rules, met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
+        Each table starts "#=== table: Name ===", then optional [columns] (display formats only; date cells stay yyyy-mm-dd), [functions], [values] (table-wide results) and [validations] (rules, met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
 
         REPLY
         To change the workbook, reply with one toml code block of [[edit]] entries holding only the changes, ending "# end of edits". They apply in order, all or none. Rows are identified by ID; never set an ID.

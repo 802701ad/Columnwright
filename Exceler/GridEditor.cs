@@ -1,12 +1,12 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
 
 namespace Exceler;
 
 // ════════════════════════════════════════════════════════════════════════
 //  CONTROL  -  everything is drawn and handled by hand: painting, scrolling,
-//  hit-testing, caret, selection, keyboard, mouse, clipboard, undo, and
-//  row / column resizing.
+//  hit-testing, caret, selection, keyboard, mouse, clipboard, undo, filling,
+//  and row / column resizing.
 //
 //  Layout (client coordinates):
 //
@@ -32,6 +32,8 @@ public sealed class GridEditor : Control
     private const int FormulaMarkMinWidth = 70; // narrower columns keep all their room for the name
     private const int TopPad = 4;       // space above the first line of text
     private const int BorderGrab = 3;   // how close (px) the mouse must be to a header border to grab it
+    private const int FillHandleSize = 7;       // the square at the current cell's corner that is dragged to fill
+    private const int FillHandleGrab = 2;       // extra pixels around it that still count
     private const int WM_MOUSEHWHEEL = 0x020E;
 
     private static readonly Color GridLineColor = Theme.Border;
@@ -96,14 +98,28 @@ public sealed class GridEditor : Control
     private bool _caretVisible = true;
     private bool _dragSelecting;
 
+    // ── filling: the current cell is the source, dragged up or down its column ──
+    private bool _filling;
+    private int _fillRow;          // the far end of the range being dragged over
+    private Point _fillPoint;      // where the pointer is, for scrolling while it is outside the data area
+    private readonly System.Windows.Forms.Timer _fillScroll = new() { Interval = 50 };
+
     // ── header-border resizing ──────────────────────────────────────────
     private ResizeKind _resizeKind = ResizeKind.None;
     private int _resizeIndex, _resizeStartPos, _resizeStartSize;
 
-    // ── undo / redo (cell level) ────────────────────────────────────────
-    private readonly record struct CellEdit(int Row, int Col, string Old, string New);
-    private readonly Stack<CellEdit> _undo = new();
-    private readonly Stack<CellEdit> _redo = new();
+    // ── undo / redo (cells and inserted rows) ───────────────────────────
+    private readonly record struct CellEdit(int Col, string Old, string New);
+
+    private readonly record struct FilledCell(int Row, string Old);
+
+    // One undoable step. Either a fill (Filled != null: cells of column Col, in the rows listed, all became Value) or
+    // a step on one row: some of its cells changed, or (Inserted / Deleted != null) the whole row was
+    // inserted or deleted. Height is the deleted row's fixed height.
+    private sealed record Step(int Row, int Col, CellEdit[] Cells, string[]? Inserted, string[]? Deleted = null, int Height = 0,
+        FilledCell[]? Filled = null, string Value = "");
+    private readonly Stack<Step> _undo = new();
+    private readonly Stack<Step> _redo = new();
 
     public event EventHandler? CurrentCellChanged;
     public event EventHandler? EditingChanged;
@@ -111,6 +127,12 @@ public sealed class GridEditor : Control
     /// <summary>The text or caret of the cell being edited changed (raised on every keystroke and caret move while editing).</summary>
     public event EventHandler? EditTextChanged;
     public event EventHandler<ColumnContextMenuEventArgs>? ColumnContextMenuRequested;
+
+    /// <summary>A row was inserted or deleted, directly or by undo / redo. (Cell changes are reported by the model.)</summary>
+    public event EventHandler? RowsChanged;
+
+    /// <summary>Shift+F2: the user wants to edit the current row as text.</summary>
+    public event EventHandler? EditRowRequested;
 
     public GridEditor()
     {
@@ -131,6 +153,7 @@ public sealed class GridEditor : Control
         _blink.Interval = SystemInformation.CaretBlinkTime > 0 ? SystemInformation.CaretBlinkTime : 530;
         _blink.Tick += OnBlinkTick;
         _hoverTimer.Tick += OnHoverTick;
+        _fillScroll.Tick += OnFillScrollTick;
 
         _model.StructureChanged += Model_StructureChanged;
         _model.CellChanged += Model_CellChanged;
@@ -146,6 +169,7 @@ public sealed class GridEditor : Control
         {
             _blink.Dispose();
             _hoverTimer.Dispose();
+            _fillScroll.Dispose();
             _hoverTip.Dispose();
             _headerFont?.Dispose();
         }
@@ -167,6 +191,7 @@ public sealed class GridEditor : Control
             if (ReferenceEquals(value, _model)) return;
 
             CancelEdit();
+            CancelFill();
             _model.StructureChanged -= Model_StructureChanged;
             _model.CellChanged -= Model_CellChanged;
 
@@ -265,19 +290,143 @@ public sealed class GridEditor : Control
     public void Undo()
     {
         if (_editing || _undo.Count == 0) return;
-        var edit = _undo.Pop();
-        _redo.Push(edit);
-        _model.SetCell(edit.Row, edit.Col, edit.Old);
-        SelectCell(edit.Row, edit.Col);
+        var step = _undo.Pop();
+        _redo.Push(step);
+        if (step.Inserted != null)
+        {
+            _model.RemoveRow(step.Row);
+            RowsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        if (step.Deleted != null)
+        {
+            _model.InsertRow(step.Row, step.Deleted);
+            _model.SetRowHeight(step.Row, step.Height);
+            RowsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        if (step.Filled != null)
+            _model.SetColumnCells(step.Col, step.Filled.Select(f => (f.Row, f.Old)).ToArray());
+        foreach (var cell in step.Cells)
+            _model.SetCell(step.Row, cell.Col, cell.Old);
+        SelectCell(step.Row, step.Col);
+        if (step.Deleted != null) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Redo()
     {
         if (_editing || _redo.Count == 0) return;
-        var edit = _redo.Pop();
-        _undo.Push(edit);
-        _model.SetCell(edit.Row, edit.Col, edit.New);
-        SelectCell(edit.Row, edit.Col);
+        var step = _redo.Pop();
+        _undo.Push(step);
+        if (step.Inserted != null)
+        {
+            _model.InsertRow(step.Row, step.Inserted);
+            RowsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        if (step.Deleted != null)
+        {
+            _model.RemoveRow(step.Row);
+            RowsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        if (step.Filled != null)
+            _model.SetColumnCells(step.Col, step.Filled.Select(f => (f.Row, step.Value)).ToArray());
+        foreach (var cell in step.Cells)
+            _model.SetCell(step.Row, cell.Col, cell.New);
+        SelectCell(step.Row, step.Col);
+        if (step.Deleted != null) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Deletes the current row, as one undoable step. The only row of a table is cleared instead, because the Text view
+    /// and .xlrz files record columns through rows.
+    /// </summary>
+    public void DeleteRow()
+    {
+        CommitEdit();
+        if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
+
+        int row = _curRow;
+        if (_model.RowCount == 1)
+        {
+            SetRow(row, Enumerable.Repeat(string.Empty, _model.ColumnCount).ToArray());
+            return;
+        }
+
+        var sources = Enumerable.Range(0, _model.ColumnCount).Select(c => _model.GetSource(row, c)).ToArray();
+        _undo.Push(new Step(row, _curCol, Array.Empty<CellEdit>(), null, sources, _model.GetRowHeight(row)));
+        _redo.Clear();
+        _model.RemoveRow(row);
+
+        RowsChanged?.Invoke(this, EventArgs.Empty);
+        SelectCell(row, _curCol);
+        CurrentCellChanged?.Invoke(this, EventArgs.Empty); // the same position now holds another row
+    }
+
+    /// <summary>
+    /// Inserts a row before <paramref name="index"/> and selects it, as one undoable step. Without
+    /// <paramref name="values"/> it gets the formulas of the calculated columns, taken from the current row.
+    /// </summary>
+    public void InsertRow(int index, string[]? values = null, int? column = null)
+    {
+        CommitEdit();
+        if (_model.ColumnCount == 0) return;
+
+        index = Math.Clamp(index, 0, _model.RowCount);
+        int col = column ?? _curCol;
+        values ??= _model.NewRowValues(_model.RowCount > 0 ? _curRow : -1);
+        _model.InsertRow(index, values);
+        _undo.Push(new Step(index, col, Array.Empty<CellEdit>(), (string[])values.Clone()));
+        _redo.Clear();
+
+        RowsChanged?.Invoke(this, EventArgs.Empty);
+        SelectCell(index, col);
+        CurrentCellChanged?.Invoke(this, EventArgs.Empty); // the same position now holds another row
+    }
+
+    /// <summary>Replaces the sources of a whole row, as one undoable step.</summary>
+    public void SetRow(int row, IReadOnlyList<string> values)
+    {
+        CommitEdit();
+        if (row < 0 || row >= _model.RowCount) return;
+
+        var changes = new List<CellEdit>();
+        for (int c = 0; c < _model.ColumnCount && c < values.Count; c++)
+        {
+            string old = _model.GetSource(row, c);
+            string text = Sanitize(values[c]);
+            if (old != text) changes.Add(new CellEdit(c, old, text));
+        }
+        if (changes.Count == 0) return;
+
+        _undo.Push(new Step(row, _curCol, changes.ToArray(), null));
+        _redo.Clear();
+        foreach (var cell in changes)
+            _model.SetCell(row, cell.Col, cell.New);
+    }
+
+    /// <summary>
+    /// Copies the current cell's formula or text into the cells of its column up or down to <paramref name="toRow"/>,
+    /// as one undoable step.
+    /// </summary>
+    public void FillTo(int toRow) => Fill(toRow, blanksOnly: false);
+
+    /// <summary>Fills the blank cells below the current one, down to the last row that holds anything.</summary>
+    public void FillBlanksDown() => Fill(_model.UsedRowCount - 1, blanksOnly: true);
+
+    private void Fill(int toRow, bool blanksOnly)
+    {
+        CommitEdit();
+        if (_curRow >= _model.RowCount || _curCol >= _model.ColumnCount) return;
+
+        toRow = Math.Clamp(toRow, 0, _model.RowCount - 1);
+        if (blanksOnly && toRow <= _curRow) return; // nothing below to fill
+
+        var rows = _model.FillTargets(_curCol, _curRow, toRow, blanksOnly);
+        if (rows.Count == 0) return;
+
+        string value = _model.GetSource(_curRow, _curCol);
+        var filled = rows.Select(r => new FilledCell(r, _model.GetSource(r, _curCol))).ToArray();
+        _undo.Push(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null, Filled: filled, Value: value));
+        _redo.Clear();
+        _model.SetColumnCells(_curCol, rows.Select(r => (r, value)).ToArray());
     }
 
     /// <summary>Sizes a column to its widest line of text (header included), up to 255 characters.</summary>
@@ -287,7 +436,7 @@ public sealed class GridEditor : Control
 
         int chars = TextLines.LongestLine(_model.Columns[column].Header);
         for (int r = 0; r < _model.RowCount; r++)
-            chars = Math.Max(chars, TextLines.LongestLine(_model.GetCell(r, column)));
+            chars = Math.Max(chars, TextLines.LongestLine(_model.GetDisplay(r, column)));
         chars = Math.Min(chars, 255);
 
         _model.SetColumnWidth(column, chars * _charW + 2 * CellPad + 1);
@@ -309,6 +458,7 @@ public sealed class GridEditor : Control
         if (e.ColumnSchemaChanged)
         {
             CancelEdit();
+            CancelFill();
             _undo.Clear();
             _redo.Clear();
         }
@@ -546,6 +696,14 @@ public sealed class GridEditor : Control
         return ColumnAt(p.X - _rowHeaderW + ScrollX);
     }
 
+    /// <summary>The row whose number is at the point, or -1.</summary>
+    private int HitTestRowHeader(Point p)
+    {
+        if (p.X < 0 || p.X >= _rowHeaderW || p.Y < _headerH || p.Y >= _headerH + _viewH)
+            return -1;
+        return RowAt(p.Y - _headerH + ScrollY);
+    }
+
     private bool HitTestCell(Point p, out int row, out int col)
     {
         row = col = -1;
@@ -664,7 +822,7 @@ public sealed class GridEditor : Control
                 for (int c = c0; c <= c1; c++)
                 {
                     if (_editing && r == _curRow && c == _curCol) continue; // drawn by DrawEditor
-                    string text = _model.GetCell(r, c);
+                    string text = _model.GetDisplay(r, c);
                     if (text.Length == 0) continue;
                     int x = _rowHeaderW + _colLeft[c] - sx;
                     DrawCellLines(g, text, x, y, _colLeft[c + 1] - _colLeft[c], h - 1, data.Right, CellTextColor(r, c));
@@ -678,6 +836,8 @@ public sealed class GridEditor : Control
                 using var border = new Pen(Focused ? AccentColor : Color.Gray, 2f);
                 g.DrawRectangle(border, cell.X + 1, cell.Y + 1, cell.Width - 3, cell.Height - 3);
             }
+
+            DrawFill(g);
         }
 
         // ── frozen headers ─────────────────────────────────────────────
@@ -786,6 +946,26 @@ public sealed class GridEditor : Control
     {
         if (!_model.IsFormula(row, col)) return ForeColor;
         return _model.GetCellError(row, col) != null ? Theme.ErrorText : Theme.FormulaText;
+    }
+
+    /// <summary>The fill handle on the current cell and, while it is dragged, an outline of the cells to be filled.</summary>
+    private void DrawFill(Graphics g)
+    {
+        if (!ShowsFillHandle) return;
+
+        if (_filling && _fillRow != _curRow && _fillRow < _rowCount)
+        {
+            var from = CellRect(Math.Min(_curRow, _fillRow), _curCol);
+            var to = CellRect(Math.Max(_curRow, _fillRow), _curCol);
+            using var dashed = new Pen(AccentColor, 2f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
+            g.DrawRectangle(dashed, from.X + 1, from.Y + 1, from.Width - 3, to.Bottom - from.Y - 3);
+        }
+
+        var handle = FillHandleRect();
+        using var fill = new SolidBrush(Focused ? AccentColor : Color.Gray);
+        using var rim = new Pen(BackColor);
+        g.FillRectangle(fill, handle);
+        g.DrawRectangle(rim, handle.X - 1, handle.Y - 1, handle.Width + 1, handle.Height + 1);
     }
 
     private static void DrawFormulaMark(Graphics g, Font font, int left, int height, int limitRight)
@@ -903,6 +1083,14 @@ public sealed class GridEditor : Control
         base.OnKeyDown(e);
         if (e.Handled) return;
 
+        if (_filling) // Esc abandons the drag; other keys wait until it is over
+        {
+            if (e.KeyCode == Keys.Escape) CancelFill();
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            return;
+        }
+
         bool handled = _editing ? HandleEditKey(e) : HandleNavigationKey(e);
         if (handled)
         {
@@ -915,7 +1103,7 @@ public sealed class GridEditor : Control
     protected override void OnKeyPress(KeyPressEventArgs e)
     {
         base.OnKeyPress(e);
-        if (e.Handled || char.IsControl(e.KeyChar)) return;
+        if (e.Handled || _filling || char.IsControl(e.KeyChar)) return;
         if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
 
         if (!_editing) BeginEdit(replace: true); // typing over a selected cell replaces its content
@@ -923,8 +1111,17 @@ public sealed class GridEditor : Control
         e.Handled = true;
     }
 
+    /// <summary>Ctrl+Enter inserts a row below the current one, Ctrl+Shift+Enter above it.</summary>
+    private bool HandleInsertRowKey(KeyEventArgs e)
+    {
+        if (e.KeyCode != Keys.Enter || !e.Control || e.Alt || _model.ColumnCount == 0) return false;
+        InsertRow(_model.RowCount == 0 || e.Shift ? _curRow : _curRow + 1);
+        return true;
+    }
+
     private bool HandleNavigationKey(KeyEventArgs e)
     {
+        if (HandleInsertRowKey(e)) return true; // works on a table with no rows too
         if (_model.RowCount == 0 || _model.ColumnCount == 0) return false;
 
         bool ctrl = e.Control, shift = e.Shift;
@@ -943,7 +1140,13 @@ public sealed class GridEditor : Control
             case Keys.End: SelectCell(ctrl ? rows - 1 : _curRow, cols - 1); return true;
             case Keys.Enter: SelectCell(_curRow + (shift ? -1 : 1), _curCol); return true;
             case Keys.Tab: StepHorizontally(shift ? -1 : 1); return true;
+            case Keys.F2 when shift: EditRowRequested?.Invoke(this, EventArgs.Empty); return true;
             case Keys.F2: BeginEdit(replace: false); return true;
+
+            case Keys.OemMinus when ctrl:
+            case Keys.Subtract when ctrl:
+                DeleteRow();
+                return true;
 
             case Keys.Delete:
             case Keys.Back:
@@ -973,9 +1176,16 @@ public sealed class GridEditor : Control
     {
         bool ctrl = e.Control, shift = e.Shift;
         int page = Math.Max(1, _viewH / _rowH - 1);
+        if (HandleInsertRowKey(e)) return true;
 
         switch (e.KeyCode)
         {
+            // Shift+F2 finishes the edit and opens the whole row as text.
+            case Keys.F2 when shift:
+                CommitEdit();
+                EditRowRequested?.Invoke(this, EventArgs.Empty);
+                return true;
+
             // Shift+Enter starts a new line; plain Enter finishes the edit and moves down.
             case Keys.Enter:
                 if (shift) ReplaceRange(SelStart, SelEnd, "\n");
@@ -1053,8 +1263,9 @@ public sealed class GridEditor : Control
         int row = _curRow, col = _curCol + direction;
         if (col >= _model.ColumnCount) { col = 0; row++; }
         else if (col < 0) { col = _model.ColumnCount - 1; row--; }
-        if (row < 0 || row >= _model.RowCount) return;
-        SelectCell(row, col);
+        if (row < 0) return;
+        if (row >= _model.RowCount) InsertRow(row, column: col); // Tab past the last cell starts a new row
+        else SelectCell(row, col);
     }
 
     /// <summary>Moves the caret up or down a line inside the edited text. False if there is no such line.</summary>
@@ -1080,6 +1291,7 @@ public sealed class GridEditor : Control
     {
         base.OnMouseDown(e);
         ResetHover();
+        CancelFill(); // a second button pressed during a drag abandons it
         Focus();
 
         if (e.Button == MouseButtons.Right)
@@ -1088,6 +1300,12 @@ public sealed class GridEditor : Control
             if (headerCol >= 0)
             {
                 SelectColumn(headerCol);
+                return;
+            }
+            int headerRow = HitTestRowHeader(e.Location);
+            if (headerRow >= 0)
+            {
+                SelectCell(headerRow, _curCol);
                 return;
             }
             if (HitTestCell(e.Location, out int rightRow, out int rightCol))
@@ -1126,6 +1344,21 @@ public sealed class GridEditor : Control
             return;
         }
 
+        // Fill handle: drag to fill up or down, double-click to fill the blanks below.
+        if (HitTestFillHandle(e.Location))
+        {
+            if (e.Clicks >= 2)
+                FillBlanksDown();
+            else
+            {
+                _filling = true;
+                _fillRow = _curRow;
+                _fillPoint = e.Location;
+                Cursor = Cursors.Cross;
+            }
+            return;
+        }
+
         if (!HitTestCell(e.Location, out int row, out int col))
         {
             int headerCol = HitTestColumnHeader(e.Location);
@@ -1156,6 +1389,14 @@ public sealed class GridEditor : Control
     {
         base.OnMouseMove(e);
 
+        if (_filling)
+        {
+            _fillPoint = e.Location;
+            UpdateFillRow();
+            _fillScroll.Enabled = e.Y < _headerH || e.Y >= _headerH + _viewH;
+            return;
+        }
+
         if (_resizeKind == ResizeKind.Column)
         {
             _model.SetColumnWidth(_resizeIndex, _resizeStartSize + e.X - _resizeStartPos);
@@ -1177,7 +1418,7 @@ public sealed class GridEditor : Control
 
         Cursor = HitTestBorder(e.Location, out bool overColumn, out _)
             ? (overColumn ? Cursors.SizeWE : Cursors.SizeNS)
-            : Cursors.Default;
+            : HitTestFillHandle(e.Location) ? Cursors.Cross : Cursors.Default;
 
         UpdateHover(e.Location);
     }
@@ -1188,6 +1429,14 @@ public sealed class GridEditor : Control
         _resizeKind = ResizeKind.None;
         _dragSelecting = false;
 
+        if (_filling && e.Button == MouseButtons.Left)
+        {
+            int toRow = _fillRow;
+            CancelFill();
+            FillTo(toRow);
+            return;
+        }
+
         if (e.Button == MouseButtons.Right)
         {
             int headerCol = HitTestColumnHeader(e.Location);
@@ -1197,9 +1446,16 @@ public sealed class GridEditor : Control
                 return;
             }
 
-            if (HitTestCell(e.Location, out _, out int cellCol))
+            if (HitTestCell(e.Location, out int cellRow, out int cellCol))
             {
-                ColumnContextMenuRequested?.Invoke(this, new ColumnContextMenuEventArgs(cellCol, isHeader: false, e.Location));
+                ColumnContextMenuRequested?.Invoke(this, new ColumnContextMenuEventArgs(cellCol, isHeader: false, e.Location, cellRow));
+                return;
+            }
+
+            int headerRow = HitTestRowHeader(e.Location);
+            if (headerRow >= 0)
+            {
+                ColumnContextMenuRequested?.Invoke(this, new ColumnContextMenuEventArgs(-1, isHeader: false, e.Location, headerRow));
                 return;
             }
 
@@ -1225,6 +1481,7 @@ public sealed class GridEditor : Control
 
         if ((ModifierKeys & Keys.Shift) == Keys.Shift) ScrollBy(distance, 0);
         else ScrollBy(0, distance);
+        if (_filling) UpdateFillRow();
     }
 
     // Tilt-wheel / touchpad horizontal scrolling has no managed event, so handle the message.
@@ -1238,6 +1495,52 @@ public sealed class GridEditor : Control
             return;
         }
         base.WndProc(ref m);
+    }
+
+    private bool ShowsFillHandle =>
+        !_editing && _curRow < _rowCount && _curCol < _colLeft.Length - 1 && _model.CanFill(_curCol);
+
+    /// <summary>The fill handle, just inside the current cell's bottom-right corner.</summary>
+    private Rectangle FillHandleRect()
+    {
+        var cell = CellRect(_curRow, _curCol);
+        return new Rectangle(cell.Right - FillHandleSize - 1, cell.Bottom - FillHandleSize - 1, FillHandleSize, FillHandleSize);
+    }
+
+    private bool HitTestFillHandle(Point p)
+    {
+        if (!ShowsFillHandle) return false;
+        if (p.X < _rowHeaderW || p.X >= _rowHeaderW + _viewW || p.Y < _headerH || p.Y >= _headerH + _viewH) return false;
+
+        var grab = FillHandleRect();
+        grab.Inflate(FillHandleGrab, FillHandleGrab);
+        return grab.Contains(p);
+    }
+
+    /// <summary>Extends the range being filled to the row level with the pointer (the nearest one, past either end).</summary>
+    private void UpdateFillRow()
+    {
+        int y = Math.Clamp(_fillPoint.Y, _headerH, _headerH + Math.Max(0, _viewH - 1)) - _headerH + ScrollY;
+        int row = y >= _contentH ? _rowCount - 1 : RowAt(y);
+        if (row < 0 || row == _fillRow) return;
+
+        _fillRow = row;
+        Invalidate();
+    }
+
+    private void OnFillScrollTick(object? sender, EventArgs e)
+    {
+        ScrollBy(0, _fillPoint.Y < _headerH ? -_rowH : _rowH);
+        UpdateFillRow();
+    }
+
+    private void CancelFill()
+    {
+        if (!_filling) return;
+        _filling = false;
+        _fillScroll.Stop();
+        Cursor = Cursors.Default;
+        Invalidate();
     }
 
     /// <summary>Index in the edited text nearest to a client point (line from y, column from x).</summary>
@@ -1274,6 +1577,7 @@ public sealed class GridEditor : Control
     protected override void OnLostFocus(EventArgs e)
     {
         base.OnLostFocus(e);
+        CancelFill();
         CommitEdit(); // so a Save button elsewhere sees the typed value
         Invalidate();
     }
@@ -1351,7 +1655,7 @@ public sealed class GridEditor : Control
         if (_hoverRow >= _model.RowCount || !_model.IsFormula(_hoverRow, _hoverCol)) return null;
 
         string formula = Shorten(_model.GetSource(_hoverRow, _hoverCol));
-        string result = Shorten(_model.GetCell(_hoverRow, _hoverCol));
+        string result = Shorten(_model.GetDisplay(_hoverRow, _hoverCol));
         string? error = _model.GetCellError(_hoverRow, _hoverCol);
         return error == null
             ? $"Formula:  {formula}\nResult:    {result}"
@@ -1424,7 +1728,14 @@ public sealed class GridEditor : Control
     {
         string old = _model.GetSource(row, col);
         if (old == text) return;
-        _undo.Push(new CellEdit(row, col, old, text));
+
+        // Typed or pasted into a date column, a local date is stored as ISO.
+        if (_model.Columns[col].Format is { } format)
+        {
+            text = format.ToStored(text, System.Globalization.CultureInfo.CurrentCulture);
+            if (old == text) return;
+        }
+        _undo.Push(new Step(row, col, new[] { new CellEdit(col, old, text) }, null));
         _redo.Clear();
         _model.SetCell(row, col, text);
     }

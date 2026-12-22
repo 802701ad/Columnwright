@@ -182,7 +182,18 @@ Each table has its own columns, its own formulas and, if it wants, its own [func
 Ctrl+C, Ctrl+X and Ctrl+V work on the selected cell (or on selected text while editing).
 
 - Pasting into another program gives the cell's **displayed** value (for a formula, its result).
-- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too. This is how you fill a formula down a column: copy it, then paste it into each cell (one cell at a time).
+- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too. To put one cell's formula or text into many cells of its column, use the fill handle.
+
+### Filling a column
+
+The selected cell has a small square in its bottom-right corner, the **fill handle**.
+
+| To do this | Do this |
+|---|---|
+| Copy the cell into the cells below or above it | **Drag** the handle down or up. It replaces whatever those cells hold. **Esc** during the drag cancels. |
+| Fill the gaps below, down to the last row with data | **Double-click** the handle. Only **blank** cells are filled, so values you typed over a formula are kept. |
+
+A formula refers to columns by name, so each copy works on its own row. Filling copies exactly; it does not continue a series such as 1, 2, 3. One **Ctrl+Z** undoes the whole fill. Rows that hold nothing but an `ID` don't count as data, and the `ID` column has no handle, because copying an ID would give two rows the same one.
 
 ### Undo and redo
 
@@ -195,7 +206,22 @@ Ctrl+C, Ctrl+X and Ctrl+V work on the selected cell (or on selected text while e
 
 ### Rows
 
-The grid has no Add Row or Delete Row command. To add rows, use the [Text view](#7-the-text-view) and add `[[rows]]` blocks, or import them some other way. New and empty tables start with 100 blank rows.
+| To do this | Do this |
+|---|---|
+| Insert a row below the current one | **Ctrl+Enter** |
+| Insert a row above the current one | **Ctrl+Shift+Enter** |
+| Add a row after the last one | **Tab** from the last cell of the last row, or **Table → Add Row at End** |
+| Edit the current row as text | **Shift+F2**, or **Table → Edit Row as Text...** |
+| Write a new row as text | **Table → New Row as Text...** (inserted below the current row) |
+| Delete the current row | **Ctrl+-**, or **Table → Delete Row** |
+
+The same commands are on the right-click menu of a cell or a row number. **Ctrl+Z** takes an added row out again, or brings a deleted one back.
+
+A new row starts blank, except in calculated columns: if the current row has a formula that other rows of that column share, the new row gets it too.
+
+**Editing a row as text** is handy for long formulas, cells of several lines and wide tables. The dialog shows one `column = value` entry per cell, written as in the [Text view](#7-the-text-view). Press **Ctrl+Enter** to apply, or **Esc** to cancel. Removing a line clears that cell (the `ID` is kept). One Ctrl+Z undoes the whole change.
+
+**Deleting a row** does not ask for confirmation. Ctrl+Z restores it until you switch tables or change columns. If other rows look it up by its `ID`, they show `#N/A` while it is gone. Deleting the only row of a table clears it instead. New tables start with 100 blank rows.
 
 ---
 
@@ -209,6 +235,7 @@ Right-click a column header (or any cell) for the column menu, or use the **Tabl
 | Insert a column next to another | Right-click → **Insert Column Before...** / **Insert Column After...** |
 | Rename a column | Right-click → **Rename Column...** |
 | Drop (delete) a column | **Table → Drop Column**, or right-click → **Drop Column "name"** |
+| Choose how a column is shown | Right-click → **Column Format...** |
 
 Column names must not be empty and must be unique within the table (capital letters don't count: `Qty` and `qty` are the same name). A table must keep at least one column.
 
@@ -216,6 +243,16 @@ Column names must not be empty and must be unique within the table (capital lett
 
 - **Renaming a column rewrites every formula that mentions it**, so nothing breaks. The rest of each formula is left exactly as you typed it.
 - **Dropping a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back).
+
+### Column formats: dates
+
+**Column Format...** sets a column to **Date** and chooses how its dates are shown: **Short date** or **Long date** (both follow your Windows region settings), **ISO** (`2026-03-04`), or a **Custom** format such as `dd mmm yyyy`, using the codes of [TEXT](#formatting-with-text) (month and day names are English).
+
+- **Dates are stored as `yyyy-mm-dd`.** Editing a cell, the Text view, saved files, formulas and SQL all see that form.
+- **You can type or paste a local date** into the grid (such as `3/4/2026`, read by your region settings) and it is stored as ISO. Include the year. Anything not recognised is kept as typed.
+- **A format never checks or changes existing cells.** Text that isn't an ISO date is shown as it is, so a local date that arrived through the Text view, a file or an AI edit can look like a formatted one. Edit the cell to see what it really holds.
+- A formula in a date column that gives a number shows it as a date.
+- The format doesn't change how formulas calculate. [Date arithmetic](#dates) such as `=Due + 30` works on any ISO date, formatted or not.
 
 ---
 
@@ -242,6 +279,7 @@ Net = "=Qty * [Unit price]"
 
 - Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
+- The optional `[columns]` section holds [column formats](#column-formats-dates), one line each: `'Due date' = { type = "date", format = "short" }`.
 - The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validation rules](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
 
@@ -336,7 +374,8 @@ Dates are numbers, as in Excel: the count of days since 30 December 1899, so 3 J
 - Dates in your data are normally **text** such as `2025-01-03`. Every function that takes a date accepts that text (also `2025/01/03`, or with a time: `2025-01-03 14:30`) as well as a number.
 - `DATE(2025, 1, 3)` builds a date. A month or day that runs over rolls into the next: `DATE(2025, 14, 1)` is 1 February 2026, and day 0 is the last day of the previous month (`DATE(2025, 3, 0)` is 28 February 2025).
 - Dates calculate: `=DATE(2025, 1, 31) + 30`, or the library's `Days(end, start)`.
-- The result of date arithmetic is a number. **To show it as a date, use `TEXT`** (`=TEXT(x, "yyyy-mm-dd")`) or the library's `IsoDate(x)`.
+- **Arithmetic and comparisons read ISO date text as a date:** `=Due + 30`, `=End - Start` (days between) and `=Due < TODAY()` work. Functions that total a column, such as `COLUMN_MAX`, don't.
+- The result of date arithmetic is a number. To show it as a date, give the column a [date format](#column-formats-dates), or use `TEXT` (`=TEXT(x, "yyyy-mm-dd")`) or the library's `IsoDate(x)`.
 - Supported dates run from 1 March 1900 to 31 December 9999. As in Excel, a year from 0 to 1899 is counted from 1900, so `DATE(25, 1, 3)` is in 1925.
 - `TODAY()` is worked out when the row is calculated, so it refreshes the next time the row changes or the file is opened, not while the window sits open overnight.
 
@@ -840,6 +879,8 @@ Undo does not cover changes made in the panel.
 | Double-click a cell | Edit it |
 | Click a column header | Select the column |
 | Right-click a header or cell | Column menu |
+| Drag the fill handle | Copy the cell up or down its column |
+| Double-click the fill handle | Fill the blank cells below |
 | Drag a header edge | Resize the column / row |
 | Double-click a header edge | Fit to contents |
 | Wheel / Shift+wheel | Scroll vertically / sideways |
@@ -850,7 +891,7 @@ Undo does not cover changes made in the panel.
 
 ## 16. Limits and things to know
 
-- **No Add Row / Delete Row in the grid.** Use the [Text view](#7-the-text-view) to add rows.
+- **Rows are deleted one at a time.** To remove many, delete their `[[rows]]` blocks in the [Text view](#7-the-text-view).
 - **All columns are text.** Numbers are stored as text and treated as numbers when a formula or comparison needs them.
 - **Deleted or renamed tables can linger** after a Save over an existing file; use **Save As** for a clean file ([see Files](#3-files)).
 - **Column widths and row heights aren't saved.**

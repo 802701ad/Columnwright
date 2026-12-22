@@ -202,6 +202,8 @@ namespace Exceler
             _grid.EditingChanged += (_, _) => UpdateStatus();
             _grid.EditTextChanged += (_, _) => UpdateStatus();
             _grid.ColumnContextMenuRequested += Grid_ColumnContextMenuRequested;
+            _grid.RowsChanged += OnGridRowsChanged;
+            _grid.EditRowRequested += (_, _) => EditRowAsText();
 
             Disposed += (_, _) =>
             {
@@ -655,6 +657,30 @@ namespace Exceler
             AfterSchemaEdit();
         }
 
+        private void PromptColumnFormat(int columnIndex)
+        {
+            if (!TryCommitAndGetActiveModel(out var model)) return;
+            if (columnIndex < 0 || columnIndex >= model.ColumnCount) return;
+
+            var column = model.Columns[columnIndex];
+            if (!ColumnFormatDialog.TryPrompt(this, column.Header, column.Format, SampleDate(model, columnIndex), out var format)
+                || format == column.Format)
+                return;
+
+            model.SetColumnFormat(columnIndex, format);
+            AfterSchemaEdit();
+            FocusActiveView();
+        }
+
+        /// <summary>The column's first ISO date, for the format preview; today if it has none.</summary>
+        private static string SampleDate(GridModel model, int column)
+        {
+            for (int r = 0; r < model.RowCount; r++)
+                if (DateOnly.TryParseExact(model.GetCell(r, column), "yyyy-MM-dd", out _))
+                    return model.GetCell(r, column);
+            return DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         private void DropColumn(int columnIndex)
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
@@ -726,6 +752,17 @@ namespace Exceler
 
             _gridContextMenu.Items.Clear();
 
+            if (e.RowIndex >= 0)
+            {
+                AddRowMenuItems(_gridContextMenu.Items, model, onRow: true);
+                if (e.ColumnIndex < 0) // the row number: only row commands
+                {
+                    _gridContextMenu.Show(_grid, e.Location);
+                    return;
+                }
+                _gridContextMenu.Items.Add(new ToolStripSeparator());
+            }
+
             if (e.ColumnIndex >= 0 && e.ColumnIndex < model.ColumnCount)
             {
                 int col = e.ColumnIndex;
@@ -739,6 +776,8 @@ namespace Exceler
                     (_, _) => PromptAndInsertColumn(model.ColumnCount, "Add Column")));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Rename Column...", null,
                     (_, _) => PromptAndRenameColumn(col)));
+                _gridContextMenu.Items.Add(new ToolStripMenuItem("Column Format...", null,
+                    (_, _) => PromptColumnFormat(col)));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Total This Column", null,
                     (_, _) => TotalColumn(col)));
                 _gridContextMenu.Items.Add(new ToolStripSeparator());
@@ -752,6 +791,8 @@ namespace Exceler
             }
             else
             {
+                if (!e.IsHeader)
+                    AddRowMenuItems(_gridContextMenu.Items, model, onRow: false);
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Add Column...", null,
                     (_, _) => PromptAndInsertColumn(model.ColumnCount, "Add Column")));
             }

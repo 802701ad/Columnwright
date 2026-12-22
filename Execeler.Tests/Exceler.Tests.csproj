@@ -33,6 +33,8 @@
     <Compile Include="SqlTests.cs" />
     <Compile Include="PersistenceTests.cs" />
     <Compile Include="ValueTests.cs" />
+    <Compile Include="RowTests.cs" />
+    <Compile Include="ColumnTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

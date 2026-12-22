@@ -10,6 +10,7 @@ namespace Exceler
             bool HasTable() => _hasOpenDocument && CurrentModel != null;
             bool HasColumn() => HasTable() && CurrentModel!.ColumnCount > 0;
             bool InGrid() => HasColumn() && !IsTextViewActive;
+            bool OnRow() => InGrid() && CurrentModel!.RowCount > 0;
 
             var file = DropDown("&File",
                 Item("&New", NewDocument, "Ctrl+N"),
@@ -36,7 +37,14 @@ namespace Exceler
                 Item("&Rename Table...", () => _tableTabs.BeginRename(_tableTabs.SelectedIndex), enabled: HasTable),
                 Item("&Delete Table", () => DeleteTable(_tableTabs.SelectedIndex), enabled: HasTable),
                 new ToolStripSeparator(),
-                Item("&Add Column...", () => PromptAndInsertColumn(int.MaxValue, "Add Column"), enabled: HasTable),
+                Item("Insert Row Abo&ve", InsertRowAbove, "Ctrl+Shift+Enter", OnRow),
+                Item("Insert Row Belo&w", InsertRowBelow, "Ctrl+Enter", OnRow),
+                Item("Add Row at &End", AddRowAtEnd, enabled: InGrid),
+                Item("Edit Row as Te&xt...", EditRowAsText, "Shift+F2", OnRow),
+                Item("New Row a&s Text...", NewRowAsText, enabled: InGrid),
+                Item("De&lete Row", DeleteRow, "Ctrl+-", OnRow),
+                new ToolStripSeparator(),
+                Item("&Add Column...",() => PromptAndInsertColumn(int.MaxValue, "Add Column"), enabled: HasTable),
                 Item("Insert Column &Before...", () => PromptAndInsertColumn(_grid.CurrentColumn, "Insert Column Before"), enabled: InGrid),
                 Item("Insert Column A&fter...", () => PromptAndInsertColumn(_grid.CurrentColumn + 1, "Insert Column After"), enabled: InGrid),
                 Item("Rena&me Column...", () => PromptAndRenameColumn(_grid.CurrentColumn), enabled: InGrid),

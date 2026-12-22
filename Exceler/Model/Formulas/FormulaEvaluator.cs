@@ -110,7 +110,7 @@ internal sealed class FormulaEvaluator
     {
         var v = Eval(u.Operand);
         if (v.IsError) return v;
-        if (!v.TryGetNumber(out double x)) return NotANumber(v);
+        if (!TryOperand(v, out double x)) return NotANumber(v);
         return FormulaValue.FromNumber(u.Op == UnaryOp.Negate ? -x : x);
     }
 
@@ -135,8 +135,8 @@ internal sealed class FormulaEvaluator
                 return Compare(b.Op, left, right);
         }
 
-        if (!left.TryGetNumber(out double x)) return NotANumber(left);
-        if (!right.TryGetNumber(out double y)) return NotANumber(right);
+        if (!TryOperand(left, out double x)) return NotANumber(left);
+        if (!TryOperand(right, out double y)) return NotANumber(right);
 
         switch (b.Op)
         {
@@ -152,9 +152,19 @@ internal sealed class FormulaEvaluator
         }
     }
 
+    /// <summary>A number for an arithmetic operator: as <see cref="FormulaValue.TryGetNumber"/>, or an ISO date's serial number.</summary>
+    private static bool TryOperand(FormulaValue value, out double number) =>
+        value.TryGetNumber(out number) || TryDate(value, out number);
+
+    private static bool TryDate(FormulaValue value, out double serial)
+    {
+        serial = 0;
+        return value.Kind == FormulaValue.Kinds.Text && FormulaDates.TryParseIso(value.ToDisplay(), out serial);
+    }
+
     /// <summary>
-    /// Numbers (and blanks) compare numerically; if either side is text, both compare as text, ignoring case.
-    /// Comparisons produce 1 or 0.
+    /// Numbers (and blanks) compare numerically, and so does an ISO date against a number or another date. Otherwise, if
+    /// either side is text, both compare as text, ignoring case. Comparisons produce 1 or 0.
     /// </summary>
     private static FormulaValue Compare(BinaryOp op, FormulaValue a, FormulaValue b)
     {
@@ -180,6 +190,20 @@ internal sealed class FormulaEvaluator
             b.TryGetNumber(out double y);
             return x.CompareTo(y);
         }
+
+        // A date written as text, against a number (such as TODAY()) or another such date.
+        bool aDate = TryDate(a, out double first), bDate = TryDate(b, out double second);
+        if (aDate && (bDate || b.Kind == FormulaValue.Kinds.Number))
+        {
+            if (!bDate) b.TryGetNumber(out second);
+            return first.CompareTo(second);
+        }
+        if (bDate && a.Kind == FormulaValue.Kinds.Number)
+        {
+            a.TryGetNumber(out first);
+            return first.CompareTo(second);
+        }
+
         return string.Compare(a.ToDisplay(), b.ToDisplay(), StringComparison.OrdinalIgnoreCase);
     }
 

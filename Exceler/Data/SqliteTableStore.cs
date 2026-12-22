@@ -12,7 +12,7 @@ namespace Exceler;
 /// </para>
 /// <para>
 /// Per-table settings that aren't cell data live in one generic key/value table, <c>table_meta</c>, created only when
-/// there is something to put in it. Its sections are <c>functions</c> (a table's custom functions) and
+/// there is something to put in it. Its sections are <c>columns</c> (column formats), <c>functions</c> (a table's custom functions) and
 /// <c>values</c> (its named values) and <c>validations</c> (its validation rules), one row per entry: key = name, value = formula text. A table that has this
 /// name but a different structure is left alone and is loaded as an ordinary sheet.
 /// </para>
@@ -23,6 +23,7 @@ internal static class SqliteTableStore
     private const string FunctionsSection = "functions";
     private const string ValidationsSection = "validations";
     private const string ValuesSection = "values";
+    private const string ColumnsSection = "columns";
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
@@ -54,12 +55,14 @@ internal static class SqliteTableStore
         var functions = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var validations = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var values = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var columns = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         if (GetMetaTableState(connection, null) == MetaTableState.Ours)
         {
             tableNames.RemoveAll(name => string.Equals(name, MetaTableName, StringComparison.OrdinalIgnoreCase));
             ReadSection(connection, FunctionsSection, functions);
             ReadSection(connection, ValidationsSection, validations);
             ReadSection(connection, ValuesSection, values);
+            ReadSection(connection, ColumnsSection, columns);
         }
 
         foreach (string tableName in tableNames)
@@ -70,10 +73,20 @@ internal static class SqliteTableStore
                 model.SetValueDefinitions(named);
             if (validations.TryGetValue(tableName, out var rules))
                 model.SetValidationDefinitions(rules);
+            if (columns.TryGetValue(tableName, out var formats))
+                ApplyColumnFormats(model, formats);
             tables.Add(new TableEntry(tableName, model));
         }
 
         return tables;
+    }
+
+    private static void ApplyColumnFormats(GridModel model, IEnumerable<KeyValuePair<string, string>> formats)
+    {
+        foreach (var (name, text) in formats)
+            for (int column = 0; column < model.ColumnCount; column++)
+                if (string.Equals(model.Columns[column].Header, name, StringComparison.Ordinal))
+                    model.SetColumnFormat(column, GridTomlSerializer.ParseColumnFormat(text));
     }
 
     /// <summary>
@@ -282,7 +295,7 @@ internal static class SqliteTableStore
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
         bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
-            t.Model.ValueDefinitions.Count > 0);
+            t.Model.ValueDefinitions.Count > 0 || t.Model.Columns.Any(c => c.Format != null));
         string meta = QuoteIdentifier(MetaTableName);
 
         switch (GetMetaTableState(connection, transaction))
@@ -290,7 +303,7 @@ internal static class SqliteTableStore
             case MetaTableState.Foreign:
                 if (anyEntries)
                     throw new InvalidOperationException(
-                        $"The custom functions, values and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
+                        $"The column formats, custom functions, values and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
                         "with a different structure. Rename that table and save again.");
                 return;
 
@@ -312,6 +325,10 @@ internal static class SqliteTableStore
             WriteSection(connection, transaction, tableName, FunctionsSection, model.FunctionDefinitions);
             WriteSection(connection, transaction, tableName, ValidationsSection, model.ValidationDefinitions);
             WriteSection(connection, transaction, tableName, ValuesSection, model.ValueDefinitions);
+            WriteSection(connection, transaction, tableName, ColumnsSection, model.Columns
+                .Where(c => c.Format != null)
+                .Select(c => new KeyValuePair<string, string>(c.Header, GridTomlSerializer.SerializeColumnFormat(c.Format!)))
+                .ToList());
         }
 
         using var cleanup = connection.CreateCommand();

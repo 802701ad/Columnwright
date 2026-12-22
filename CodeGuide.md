@@ -55,6 +55,8 @@ Exceler/                          the application project
 ├── SheetTabBar.cs                 the table tabs along the bottom                               (~770)
 ├── SqlQueryDialog.cs              "Run SQL" window                                              (~420)
 ├── InputDialog.cs                 small prompt dialog with validation
+├── MainForm.Rows.cs               inserting rows, and editing a row as text
+├── RowTextDialog.cs               the one-row text editor
 ├── ColumnContextMenuEventArgs.cs  event data for the grid's right-click menu
 ├── GridTomlSerializer.cs          Text view <-> GridModel, using CsToml                         (~295)
 │
@@ -62,7 +64,8 @@ Exceler/                          the application project
 │   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
 │   ├── GridModel.Validation.cs    validation rules and checking them
 │   ├── GridModel.Values.cs        named values: evaluation, loops, editing
-│   ├── GridColumn.cs              record: header + width
+│   ├── GridColumn.cs              record: header + width + format
+│   │   ├── ColumnFormat.cs            how a column is shown, and how typed dates are read
 │   ├── TextLines.cs               line counting / newline normalising helpers
 │   ├── CellChangedEventArgs.cs
 │   ├── StructureChangedEventArgs.cs
@@ -234,7 +237,7 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 | | |
 |---|---|
-| Structure | `AddColumn`, `InsertColumn`, `RemoveColumn`, `RenameColumn`, `AddRow`, `SetColumnWidth`, `SetRowHeight`, `BeginUpdate` / `EndUpdate` |
+| Structure | `AddColumn`, `InsertColumn`, `RemoveColumn`, `RenameColumn`, `AddRow`, `InsertRow`, `SetColumnWidth`, `SetRowHeight`, `BeginUpdate` / `EndUpdate` |
 | Cells | `GetCell` (display), `GetSource`, `SetCell`, `IsFormula`, `GetCellError`, `GetFormulaCount`, `CountFormulasReferencing` |
 | Layout | `GetRowLines`, `GetRowHeight` |
 | Functions | `FunctionDefinitions` (the table's own, saved with it), `SetFunctionDefinitions(...)` → list of problems; `SetSharedFunctionDefinitions(...)` (the library's, not saved with the table); `EffectiveFunctionDefinitions` (both, for help) |
@@ -339,7 +342,7 @@ Owns the parse cache (keyed by exact source text, capped at 50,000 entries, so t
 
 `BuiltIns` is a `partial` class: the registry and the first 28 functions are in `BuiltIns.cs`, and the 33 added ones are grouped by theme in `BuiltIns.Logic.cs` (IFS, SWITCH, CHOOSE, ISTEXT), `.Numbers.cs` (ROUNDUP/DOWN, EXP, LN, SIN, COS, ATAN2, COUNT, COUNTA, PRODUCT, MEDIAN, STDEV, VAR), `.Text.cs` (FIND, SUBSTITUTE, REPT, PROPER, EXACT, CHAR, CODE, TEXT, TEXTJOIN) and `.Dates.cs` (DATE, DATEVALUE, YEAR, MONTH, DAY, WEEKDAY, TODAY). Rounding in a direction goes through `decimal`, so `ROUNDUP(2.3, 1)` is 2.3 and not 2.4.
 
-* **Dates** are Excel serial numbers (days since 1899-12-30, from 1900-03-01 on). `FormulaDates.TryRead` accepts a number or ISO text; `DATE` normalises months and days that overflow (day 0 is the end of the previous month) and counts years 0-1899 from 1900, as Excel does.
+* **Dates** are Excel serial numbers (days since 1899-12-30, from 1900-03-01 on). `FormulaDates.TryRead` accepts a number or ISO text (the arithmetic and comparison operators read ISO text the same way; functions that total a column don't); `DATE` normalises months and days that overflow (day 0 is the end of the previous month) and counts years 0-1899 from 1900, as Excel does.
 * **`TEXT`** is `FormulaFormat.Text`: sections split on `;`, a number format with one block of digit places (`0 # , .`, `%`, quoted and escaped literals), or a date format (`yyyy mm dd hh ss AM/PM`, where `m` is minutes next to hours or seconds). Numbers use decimal rounding; values beyond decimal range keep 15 significant digits.
 * `FormulaErrors.NotAvailable` (`#N/A`) is used by `IFS` and `SWITCH`.
 
@@ -447,14 +450,15 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
                            PRIMARY KEY (table_name, section, key)) WITHOUT ROWID
   ```
 
-  The sections are `functions`, `values` and `validations` (key = name, value = formula text). It is created **only when some table has any of them**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
+  The sections are `columns` (key = column name, value = the inline table used in the Text view), `functions`, `values` and `validations` (key = name, value = formula text). It is created **only when some table has any of them**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
 * **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save, when rendering the Text view and after applying edited text; loading and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
 ### TOML: `GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
 
-* **Writing** is hand-rolled: optional `[functions]`, `[values]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
+* **Column formats are display and entry only.** `GridModel.GetDisplay` is for the grid; `GetCell` (formulas, SQL, saving, export) stays unformatted. `ColumnFormat.ToStored` runs only where the user types or pastes into the grid. Nothing is validated.
+* **Writing** is hand-rolled: optional `[columns]`, `[functions]`, `[values]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
 * **`HeredocToml`** writes the plainest value form that needs **no escape sequences** (`"..."`, then `'...'`, then a `<<EOT ... EOT` block). That block is *not* real TOML, so `ExpandHeredocs` rewrites them to ordinary strings before the text reaches the parser.
 * **Reading** registers a private `GridModelTomlFormatter` with CsToml. It discovers columns from the keys used in the rows, reads `[functions]` (as a table node, or an inline table), applies functions *before* adding rows, then adds the rows. Formula text is just a string value. A bad `[functions]` entry throws `FormatException`; a bad *formula* does not (the cell shows an error).
 * `FormatErrorMessage` turns CsToml's exceptions into a user message with line numbers.
@@ -493,7 +497,7 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Layout and scrolling.** Column left-edges and row tops are precomputed arrays (`_colLeft`, `_rowTop`); `RecalcColumns` / `RecalcRows(first)` refresh them from the model. Row heights come from `GetRowLines` unless set by the user.
 * **Painting.** Only visible rows and columns are drawn. Formula cells use `Theme.FormulaText`, error cells `Theme.ErrorText`; a column with formulas gets an `ƒ` in its header (`GetFormulaCount`).
 * **Selection and editing.** One current cell. The *in-cell editor* is also hand-drawn: `_text`, `_caret`, `_anchor`, scrolling inside the cell, multi-line support. `AfterCaretMoved()` is the single place all text and caret changes funnel through; it raises `EditTextChanged`.
-* **Undo/redo.** Two stacks of `CellEdit(row, col, old, new)` holding **source** text, cleared when the model is swapped and on column-schema changes.
+* **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), or an inserted or deleted row. Cleared when the model is swapped and on column-schema changes.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `GetCellClipboard` returns the remembered source only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
 * **Events** the owner uses: `CurrentCellChanged`, `EditingChanged`, `EditTextChanged`, `ColumnContextMenuRequested`.
@@ -575,7 +579,7 @@ Add an icon in `ToolbarIcons`, create it with `CreateToolbarButton` in the `Main
 * **Recipes menu** ("Add running total..."): write a formula string into every row with `SetCell`.
 * **Autocomplete / syntax colouring** in the cell editor: `FormulaHelp.FindCall` already finds the call context; the editor is owner-drawn, so it needs a popup and a colourising `DrawText`.
 * **A custom-functions editor** replacing hand-edited `[functions]`: call `SetFunctionDefinitions` and show the returned problems.
-* **Row add/delete/sort**: the model has `AddRow` only. Analytic functions follow row order, so sorting would need `Touch()` and a reorder of the parallel lists.
+* **Row sort**: the model has no sort. Analytic functions follow row order, so sorting would need `Touch()` and a reorder of the parallel lists.
 
 ---
 
@@ -626,7 +630,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 
 Behaviours and limits to be aware of (several are deliberate trade-offs):
 
-* **No row add / delete / sort in the UI.** Rows come from the Text view or the file.
+* **No row sort in the UI.** Rows are inserted and deleted one at a time (`GridEditor.InsertRow` / `DeleteRow`, `MainForm.Rows.cs`).
 * **Saving over an existing file doesn't drop tables** that were deleted or renamed in the session; only *Save As* to a new file is clean. `SaveDocument` could drop tables absent from the open set.
 * **Analytic recurrences are unsupported** (a call depending on its own column gives `#CYCLE!`).
 * **Row heights of other rows can lag** one relayout behind a change to a multi-line analytic result.

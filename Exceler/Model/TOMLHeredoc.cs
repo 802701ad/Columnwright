@@ -81,7 +81,22 @@ internal static class HeredocToml
         return tag;
     }
 
-    private static void AppendKey(StringBuilder sb, string key)
+    /// <summary>A one-line TOML string, for places such as inline tables where a heredoc cannot go.</summary>
+    internal static void AppendQuoted(StringBuilder sb, string value)
+    {
+        if (!ContainsControl(value) && value.IndexOf('"') < 0 && value.IndexOf('\\') < 0)
+            sb.Append('"').Append(value).Append('"');
+        else if (!ContainsControl(value) && value.IndexOf('\'') < 0)
+            sb.Append('\'').Append(value).Append('\'');
+        else
+        {
+            sb.Append('"');
+            AppendEscaped(sb, value);
+            sb.Append('"');
+        }
+    }
+
+    internal static void AppendKey(StringBuilder sb, string key)
     {
         if (key.Length > 0 && key.All(IsBareKeyChar))
         {
