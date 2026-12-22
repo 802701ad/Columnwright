@@ -621,64 +621,48 @@ namespace Exceler
             if (!TryCommitAndGetActiveModel(out var model)) return;
 
             insertIndex = Math.Clamp(insertIndex, 0, model.ColumnCount);
-            string suggested = SuggestNewColumnName(model);
-            string? name = InputDialog.ShowPrompt(
-                this,
-                title,
-                "Column name:",
-                suggested,
+            var choice = ColumnDialog.Prompt(this, model, -1, title, SuggestNewColumnName(model),
                 candidate => ValidateColumnName(model, candidate, existingIndex: -1));
+            if (choice == null) return;
 
-            if (name == null) return;
-
-            model.InsertColumn(insertIndex, name, GridColumn.DefaultWidthFor(name));
+            model.InsertColumn(insertIndex, choice.Name, GridColumn.DefaultWidthFor(choice.Name));
+            ApplyColumnChoice(model, insertIndex, choice);
             _grid.SelectColumn(insertIndex);
 
             AfterSchemaEdit();
             FocusActiveView();
         }
 
-        private void PromptAndRenameColumn(int columnIndex)
+        private void PromptColumnSettings(int columnIndex)
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
             if (columnIndex < 0 || columnIndex >= model.ColumnCount) return;
 
-            string currentName = model.Columns[columnIndex].Header;
-            string? newName = InputDialog.ShowPrompt(
-                this,
-                "Rename Column",
-                "Column name:",
-                currentName,
+            var before = model.Columns[columnIndex];
+            var choice = ColumnDialog.Prompt(this, model, columnIndex, $"Column Settings - {before.Header}", before.Header,
                 candidate => ValidateColumnName(model, candidate, existingIndex: columnIndex));
+            if (choice == null) return;
 
-            if (newName == null || string.Equals(newName, currentName, StringComparison.Ordinal)) return;
+            bool renamed = !string.Equals(choice.Name, before.Header, StringComparison.Ordinal);
+            bool changed = renamed || choice.Format != before.Format || choice.Formula != before.Formula ||
+                           choice.Default != before.Default || !choice.KeepExceptions;
+            if (!changed) return;
 
-            model.RenameColumn(columnIndex, newName);
-            AfterSchemaEdit();
-        }
+            // A formula or default left as it was is taken after the rename, which may have rewritten it.
+            if (renamed) model.RenameColumn(columnIndex, choice.Name);
+            var after = model.Columns[columnIndex];
+            if (choice.Formula == before.Formula) choice = choice with { Formula = after.Formula };
+            if (choice.Default == before.Default) choice = choice with { Default = after.Default };
 
-        private void PromptColumnFormat(int columnIndex)
-        {
-            if (!TryCommitAndGetActiveModel(out var model)) return;
-            if (columnIndex < 0 || columnIndex >= model.ColumnCount) return;
-
-            var column = model.Columns[columnIndex];
-            if (!ColumnFormatDialog.TryPrompt(this, column.Header, column.Format, SampleDate(model, columnIndex), out var format)
-                || format == column.Format)
-                return;
-
-            model.SetColumnFormat(columnIndex, format);
+            ApplyColumnChoice(model, columnIndex, choice);
             AfterSchemaEdit();
             FocusActiveView();
         }
 
-        /// <summary>The column's first ISO date, for the format preview; today if it has none.</summary>
-        private static string SampleDate(GridModel model, int column)
+        private static void ApplyColumnChoice(GridModel model, int column, ColumnChoice choice)
         {
-            for (int r = 0; r < model.RowCount; r++)
-                if (DateOnly.TryParseExact(model.GetCell(r, column), "yyyy-MM-dd", out _))
-                    return model.GetCell(r, column);
-            return DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            model.SetColumnFormat(column, choice.Format);
+            model.SetColumnRules(column, choice.Formula, choice.Default, choice.KeepExceptions, choice.WriteIntoFollowers);
         }
 
         private void DropColumn(int columnIndex)
@@ -774,10 +758,11 @@ namespace Exceler
                     (_, _) => PromptAndInsertColumn(col + 1, "Insert Column After")));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Add Column...", null,
                     (_, _) => PromptAndInsertColumn(model.ColumnCount, "Add Column")));
-                _gridContextMenu.Items.Add(new ToolStripMenuItem("Rename Column...", null,
-                    (_, _) => PromptAndRenameColumn(col)));
-                _gridContextMenu.Items.Add(new ToolStripMenuItem("Column Format...", null,
-                    (_, _) => PromptColumnFormat(col)));
+                _gridContextMenu.Items.Add(new ToolStripMenuItem("Column Settings...", null,
+                    (_, _) => PromptColumnSettings(col)));
+                if (e.RowIndex >= 0 && e.RowIndex < model.RowCount && model.IsException(e.RowIndex, col))
+                    _gridContextMenu.Items.Add(new ToolStripMenuItem("Use Column Formula", null,
+                        (_, _) => { _grid.SelectCell(e.RowIndex, col); _grid.UseColumnFormula(); }));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Total This Column", null,
                     (_, _) => TotalColumn(col)));
                 _gridContextMenu.Items.Add(new ToolStripSeparator());
@@ -1245,7 +1230,7 @@ namespace Exceler
             int row = _grid.CurrentRow, column = _grid.CurrentColumn;
             if (_grid.IsEditing || !model.IsFormula(row, column)) return null;
 
-            string source = model.GetSource(row, column).Replace('\n', ' ');
+            string source = model.GetEffectiveSource(row, column).Replace('\n', ' ');
             string? error = model.GetCellError(row, column);
             return error == null
                 ? $"Formula: {source}"

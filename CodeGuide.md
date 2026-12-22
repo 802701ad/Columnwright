@@ -147,6 +147,7 @@ Exceler.Tests/                    beside the app project, not inside it
 | **Source** | The text a cell holds, exactly as typed. `GridModel.GetSource` / `SetCell`. This is what is saved. |
 | **Display** | What the cell shows: the source of a literal (minus the escaping `=` of `==`), or a formula's result. `GridModel.GetCell`. |
 | **Formula** | A source starting with a single `=`. `==text` is the literal `=text`. See `FormulaSyntax`. |
+| **Column formula** | `GridColumn.Formula`. A cell stored as blank follows it (`GetEffectiveSource`) if the row has any content; it is never copied into cells. `GridColumn.Default`, by contrast, is evaluated once into a row that gets its first content (`ApplyDefaults`, called by the editor and AI edits). See `Model/GridModel.ColumnRules.cs`. |
 | **Row-local reference** | Inside a formula, a column name means *this row's* value in that column. |
 | **Analytic function** | A function that looks down a column (`RUNNING_SUM`, `LAG`, `RANK`...). Computed once per call site for the whole table. |
 | **Custom function** | A user-defined function belonging to one table: `price, cost => (price - cost) / price`. |

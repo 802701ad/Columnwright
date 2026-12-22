@@ -172,6 +172,16 @@ public sealed partial class GridModel
                 cellsRewritten = true;
             }
 
+        for (int c = 0; c < _columns.Count; c++)
+        {
+            var rules = _columns[c];
+            string? formula = rules.Formula == null ? null : Rewrite(rules.Formula);
+            string? start = rules.Default is { } d && FormulaSyntax.IsFormula(d) ? Rewrite(d) : rules.Default;
+            if (formula == rules.Formula && start == rules.Default) continue;
+            _columns[c] = rules with { Formula = formula, Default = start };
+            cellsRewritten = true;
+        }
+
         StoreValues(_values.Select(v => new KeyValuePair<string, string>(v.Key, Rewrite(v.Value))).ToList());
         _validations = _validations.Select(v => new KeyValuePair<string, string>(v.Key, Rewrite(v.Value))).ToList();
         return cellsRewritten;
@@ -184,6 +194,7 @@ public sealed partial class GridModel
         bool Uses(string text) => _engine.GetFormula(AsFormula(text)).References.Contains(name, StringComparer.OrdinalIgnoreCase);
 
         return _rows.Sum(cells => cells.Count(s => FormulaSyntax.IsFormula(s) && Uses(s)))
+            + _columns.Count(c => c.Formula != null && Uses(c.Formula))
             + _values.Count(v => Uses(v.Value))
             + _validations.Count(v => Uses(v.Value));
     }

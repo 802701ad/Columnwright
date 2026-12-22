@@ -251,6 +251,12 @@ internal static class AiEdits
                     break;
                 }
                 case "add_column": AddColumn(name, model); break;
+                case "set_column":
+                {
+                    int column = FindColumn(name, model, Required("column"));
+                    SetColumn(name, model, column);
+                    break;
+                }
                 case "fill_column":
                 {
                     int column = FindColumn(name, model, Required("column"));
@@ -360,6 +366,7 @@ internal static class AiEdits
                 row = model.AddRow();
             foreach (var (column, value) in cells)
                 model.SetCell(row, column, value);
+            if (!model.IsBlankRow(row)) model.ApplyDefaults(row);
 
             int idColumn = model.IdColumn;
             if (idColumn >= 0 && (id != null || string.IsNullOrWhiteSpace(model.GetSource(row, idColumn))))
@@ -383,6 +390,23 @@ internal static class AiEdits
             Changes.Add($"{name}: add column {column}");
             if (_edit.ContainsKey("fill"))
                 Fill(name, model, at, Text("fill"));
+        }
+
+        private void SetColumn(string name, GridModel model, int column)
+        {
+            if (column == model.IdColumn) throw new EditException("The ID column can't be changed.");
+            string? formula = _edit.ContainsKey("formula") ? Text("formula") : null;
+            string? start = _edit.ContainsKey("default") ? Text("default") : null;
+            if (!string.IsNullOrEmpty(formula) && !string.IsNullOrEmpty(start))
+                throw new EditException("A column can have a formula or a default value, not both.");
+            if (!string.IsNullOrEmpty(formula) && model.CheckColumnFormula(formula) is { } problem)
+                throw new EditException(problem);
+
+            model.SetColumnRules(column, formula, start);
+            string what = !string.IsNullOrEmpty(formula) ? $"follows the formula {Show(formula)}"
+                : !string.IsNullOrEmpty(start) ? $"starts with {Show(start)}"
+                : "has no formula or default";
+            Changes.Add($"{name}: column {model.Columns[column].Header} {what}");
         }
 
         private void Fill(string name, GridModel model, int column, string value)

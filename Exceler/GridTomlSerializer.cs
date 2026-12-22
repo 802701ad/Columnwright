@@ -60,14 +60,14 @@ public static class GridTomlSerializer
         var sb = new StringBuilder();
 
         // Columns are discovered from the rows, so with no rows there is nothing for a format to belong to.
-        if (rowCount > 0 && model.Columns.Any(c => c.Format != null))
+        if (rowCount > 0 && model.Columns.Any(HasSettings))
         {
             sb.Append("[columns]").Append(NewLine);
             foreach (var column in model.Columns)
             {
-                if (column.Format is not { } format) continue;
+                if (!HasSettings(column)) continue;
                 HeredocToml.AppendKey(sb, column.Header);
-                sb.Append(" = ").Append(SerializeColumnFormat(format)).Append(NewLine);
+                sb.Append(" = ").Append(SerializeColumnSettings(column)).Append(NewLine);
             }
             sb.Append(NewLine);
         }
@@ -108,23 +108,40 @@ public static class GridTomlSerializer
         return sb.ToString();
     }
 
-    /// <summary>A column's format as the inline table used in [columns] and in the database.</summary>
-    internal static string SerializeColumnFormat(ColumnFormat format)
+    /// <summary>True if the column has anything for [columns]: a format, a formula or a default value.</summary>
+    internal static bool HasSettings(GridColumn column) =>
+        column.Format != null || column.Formula != null || column.Default != null;
+
+    /// <summary>A column's settings as the inline table used in [columns] and in the database.</summary>
+    internal static string SerializeColumnSettings(GridColumn column)
     {
-        var sb = new StringBuilder("{ type = ");
-        HeredocToml.AppendQuoted(sb, format.Type);
-        sb.Append(", format = ");
-        HeredocToml.AppendQuoted(sb, format.Format);
+        var sb = new StringBuilder("{ ");
+        void Add(string key, string value)
+        {
+            if (sb.Length > 2) sb.Append(", ");
+            sb.Append(key).Append(" = ");
+            HeredocToml.AppendQuoted(sb, value);
+        }
+
+        if (column.Format is { } format)
+        {
+            Add("type", format.Type);
+            Add("format", format.Format);
+        }
+        // The leading '=' of a column formula goes without saying, as in [values].
+        if (column.Formula is { } formula) Add("formula", formula[1..]);
+        if (column.Default is { } value) Add("default", value);
         return sb.Append(" }").ToString();
     }
 
-    /// <summary>Reads the text of <see cref="SerializeColumnFormat"/>; null if it isn't a column format.</summary>
-    internal static ColumnFormat? ParseColumnFormat(string text)
+    /// <summary>Reads the text of <see cref="SerializeColumnSettings"/>; null if it can't be read.</summary>
+    internal static GridColumn? ParseColumnSettings(string text)
     {
         try
         {
-            var model = Deserialize("[columns]\nc = " + text + "\n[[rows]]\nc = \"\"");
-            return model.ColumnCount == 1 ? model.Columns[0].Format : null;
+            // Lenient: a formula that no longer parses must not be lost just because a file is being opened.
+            var model = Deserialize("[columns]\nc = " + text + "\n[[rows]]\nc = \"\"", null, null, strictDefinitions: false);
+            return model.ColumnCount == 1 ? model.Columns[0] : null;
         }
         catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
         {
@@ -163,7 +180,7 @@ public static class GridTomlSerializer
 
         if (parsed.RowCount != 1 || parsed.FunctionDefinitions.Count > 0 ||
             parsed.ValueDefinitions.Count > 0 || parsed.ValidationDefinitions.Count > 0 ||
-            parsed.Columns.Any(c => c.Format != null))
+            parsed.Columns.Any(HasSettings))
             throw new FormatException("Enter the cells of one row only, as lines of the form: column = \"value\"");
 
         var values = new string?[model.ColumnCount];
@@ -285,11 +302,19 @@ public static class GridTomlSerializer
             foreach (var col in colList)
                 model.AddColumn(col, GridColumn.DefaultWidthFor(col));
 
-            foreach (var (name, format) in ReadColumnFormats(rootNode))
+            foreach (var (name, format, formula, start) in ReadColumnSettings(rootNode))
             {
                 int column = colList.IndexOf(name);
                 if (column >= 0)
+                {
                     model.SetColumnFormat(column, format);
+                    bool isId = RowIds.IsIdColumn(name) && (formula != null || start != null);
+                    if (isId && !_lenientDefinitions)
+                        throw new FormatException("The ID column can't have a formula or a default value.");
+                    if (!isId) model.SetColumnRules(column, formula, start);
+                    if (formula != null && !_lenientDefinitions && model.CheckColumnFormula(formula) is { } problem)
+                        throw new FormatException($"The formula of column '{name}': {problem}");
+                }
                 else if (!_lenientDefinitions)
                     throw new FormatException($"[columns] names '{name}', but no row has a column called that.");
             }
@@ -384,21 +409,25 @@ public static class GridTomlSerializer
             return entries;
         }
 
-        /// <summary>Reads the optional [columns] section: each key is a column, each value { type = ..., format = ... }.</summary>
-        private static List<(string Name, ColumnFormat Format)> ReadColumnFormats(TomlDocumentNode rootNode)
+        /// <summary>Reads the optional [columns] section: each key is a column, each value
+        /// { type = ..., format = ..., formula = ..., default = ... }.</summary>
+        private static List<(string Name, ColumnFormat? Format, string? Formula, string? Default)> ReadColumnSettings(
+            TomlDocumentNode rootNode)
         {
-            var formats = new List<(string, ColumnFormat)>();
+            var columns = new List<(string, ColumnFormat?, string?, string?)>();
             var sectionNode = rootNode["columns"u8];
-            if (!sectionNode.HasValue) return formats;
+            if (!sectionNode.HasValue) return columns;
             if (!sectionNode.TryGetObject(out var obj) && !sectionNode.HasNodeOnly)
                 throw new FormatException("'columns' must be a TOML table ([columns]).");
 
-            void Add(string name, string? type, string? format)
+            void Add(string name, string? type, string? format, string? formula, string? start)
             {
-                if (type == null)
+                if (type == null && formula == null && start == null)
                     throw new FormatException(
-                        $"The column '{name}' in [columns] needs a type, such as: {name} = {{ type = \"date\", format = \"short\" }}");
-                formats.Add((name, new ColumnFormat(type, format ?? string.Empty)));
+                        $"The column '{name}' in [columns] needs a type, formula or default, such as: {name} = {{ formula = \"Qty * 2\" }}");
+                if (formula != null && start != null)
+                    throw new FormatException($"The column '{name}' can have a formula or a default value, not both.");
+                columns.Add((name, type == null ? null : new ColumnFormat(type, format ?? string.Empty), formula, start));
             }
 
             if (sectionNode.HasNodeOnly)
@@ -409,7 +438,9 @@ public static class GridTomlSerializer
                     var settings = entry.Value;
                     Add(name,
                         settings["type"u8].TryGetString(out string type) ? type : null,
-                        settings["format"u8].TryGetString(out string format) ? format : null);
+                        settings["format"u8].TryGetString(out string format) ? format : null,
+                        settings["formula"u8].TryGetString(out string formula) ? formula : null,
+                        settings["default"u8].TryGetString(out string start) ? start : null);
                 }
             }
             else if (obj is IDictionary<object, object> dict)
@@ -420,10 +451,11 @@ public static class GridTomlSerializer
                     var settings = kv.Value as IDictionary<object, object>;
                     string? Setting(string key) =>
                         settings != null && settings.TryGetValue(key, out var value) ? value as string : null;
-                    Add(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty, Setting("type"), Setting("format"));
+                    Add(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty,
+                        Setting("type"), Setting("format"), Setting("formula"), Setting("default"));
                 }
             }
-            return formats;
+            return columns;
         }
 
         private static void ReadRows(

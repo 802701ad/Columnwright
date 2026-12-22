@@ -217,7 +217,7 @@ A formula refers to columns by name, so each copy works on its own row. Filling 
 
 The same commands are on the right-click menu of a cell or a row number. **Ctrl+Z** takes an added row out again, or brings a deleted one back.
 
-A new row starts blank, except in calculated columns: if the current row has a formula that other rows of that column share, the new row gets it too.
+A new row starts blank. Columns with a [column formula](#column-formulas-and-default-values) calculate it as soon as you type something in it, and default values are filled in at the same moment. (In a column without either, a formula that other rows share with the current row is copied to the new one.)
 
 **Editing a row as text** is handy for long formulas, cells of several lines and wide tables. The dialog shows one `column = value` entry per cell, written as in the [Text view](#7-the-text-view). Press **Ctrl+Enter** to apply, or **Esc** to cancel. Removing a line clears that cell (the `ID` is kept). One Ctrl+Z undoes the whole change.
 
@@ -233,9 +233,9 @@ Right-click a column header (or any cell) for the column menu, or use the **Tabl
 |---|---|
 | Add a column at the end | **Table → Add Column...**, or right-click → **Add Column...** |
 | Insert a column next to another | Right-click → **Insert Column Before...** / **Insert Column After...** |
-| Rename a column | Right-click → **Rename Column...** |
+| Rename a column, or change how it works | Right-click → **Column Settings...** |
 | Drop (delete) a column | **Table → Drop Column**, or right-click → **Drop Column "name"** |
-| Choose how a column is shown | Right-click → **Column Format...** |
+| Return a cell to its column's formula | Right-click → **Use Column Formula**, or press Delete |
 
 Column names must not be empty and must be unique within the table (capital letters don't count: `Qty` and `qty` are the same name). A table must keep at least one column.
 
@@ -244,9 +244,34 @@ Column names must not be empty and must be unique within the table (capital lett
 - **Renaming a column rewrites every formula that mentions it**, so nothing breaks. The rest of each formula is left exactly as you typed it.
 - **Dropping a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back).
 
+### Currency and custom function formats
+
+**Shown as** also offers two more. Like dates, they change only the screen: formulas, SQL and saved files use the value itself.
+
+- **Currency** shows a number with a symbol and a set number of decimals, using your Windows rules for separators and negatives. The symbol starts as your local one and is saved with the column, so amounts don't change currency on another computer. Typing or pasting `$1,234.50` stores `1234.50`.
+- **Custom function** shows what a function makes of each value. It can be any function from the Library or the table's own `[functions]` that takes one value and doesn't look at other rows, such as `x => TEXT(x, "0.0") || " C"`. If the function is later removed, the plain value is shown.
+
+In the Text view: `Price = { type = "currency", format = "$:2" }`, `Temp = { type = "function", format = "Celsius" }`.
+
+### Column formulas and default values
+
+**Column Settings...** also says what blank cells and new rows get:
+
+| Choice | Example | What happens |
+|---|---|---|
+| **Stay blank** | | Nothing. |
+| **Follow a formula** | `Qty * [Unit price]` | Every blank cell shows the formula's result. Change the formula and they all change. |
+| **Start with a value** | `open`, `=TODAY()` | Copied into a row when you first type in it, and then an ordinary cell. Existing rows are not changed. |
+
+- **A row with nothing in it** (apart from its ID) stays empty, even in a formula column.
+- **Exceptions.** Typing into a formula column overrides the formula for that cell only. The cell is tinted and has a marked corner, and the header tip says how many there are. **Delete** or **Use Column Formula** makes it follow again. To force an empty cell, enter `=""`.
+- **Adding a formula to a filled column** blanks the cells that already hold exactly that formula, so they follow it. Others are kept as exceptions unless you untick **Keep them as exceptions**.
+- **Removing a formula** writes it into the cells that were following it, unless you untick that option.
+- **In files,** a following cell is saved empty, so other programs reading the database see no value there. Run SQL and `SQL()` see the results.
+
 ### Column formats: dates
 
-**Column Format...** sets a column to **Date** and chooses how its dates are shown: **Short date** or **Long date** (both follow your Windows region settings), **ISO** (`2026-03-04`), or a **Custom** format such as `dd mmm yyyy`, using the codes of [TEXT](#formatting-with-text) (month and day names are English).
+Under **Shown as** in **Column Settings...** you can make a column a date and choose how its dates are shown: **Short date** or **Long date** (both follow your Windows region settings), **ISO** (`2026-03-04`), or a **Custom** format such as `dd mmm yyyy`, using the codes of [TEXT](#formatting-with-text) (month and day names are English).
 
 - **Dates are stored as `yyyy-mm-dd`.** Editing a cell, the Text view, saved files, formulas and SQL all see that form.
 - **You can type or paste a local date** into the grid (such as `3/4/2026`, read by your region settings) and it is stored as ISO. Include the year. Anything not recognised is kept as typed.
@@ -279,7 +304,7 @@ Net = "=Qty * [Unit price]"
 
 - Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
-- The optional `[columns]` section holds [column formats](#column-formats-dates), one line each: `'Due date' = { type = "date", format = "short" }`.
+- The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. A following cell is written as `""`.
 - The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validation rules](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
 

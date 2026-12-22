@@ -19,6 +19,10 @@ internal static class ColumnTests
         DateMath();
         TomlRoundTrip();
         SqliteRoundTrip();
+        ColumnFormulas();
+        Defaults();
+        ColumnRuleFiles();
+        MoneyAndFunctions();
     }
 
     private static void Display()
@@ -155,6 +159,165 @@ internal static class ColumnTests
         {
             File.Delete(path);
         }
+    }
+
+    private static GridModel Orders()
+    {
+        var model = new GridModel();
+        foreach (string column in new[] { "Item", "Qty", "Price", "Net", "Status", "ID" }) model.AddColumn(column);
+        model.AddRow("Widget", "2", "5", "=Qty * Price", "", "a1");
+        model.AddRow("Gadget", "3", "4", "99", "", "a2");
+        model.AddRow("", "", "", "", "", "a3");
+        model.SetColumnRules(3, "Qty * Price", null);
+        model.SetColumnRules(4, null, "open");
+        return model;
+    }
+
+    private static void ColumnFormulas()
+    {
+        var model = Orders();
+        Check("formula: a matching cell is blanked", model.GetSource(0, 3), "");
+        Check("formula: and follows", model.GetCell(0, 3), "10");
+        Check("formula: another value is kept", model.GetCell(1, 3), "99");
+        Check("formula: as an exception", model.IsException(1, 3), true);
+        Check("formula: unused row stays empty", model.GetCell(2, 3), "");
+        Check("formula: count", model.GetFormulaCount(3), 1);
+        Check("formula: existing rows get no default", model.GetCell(0, 4), "");
+
+        model.SetCell(0, 3, "=Qty * Price");
+        Check("formula: typing the formula itself is not an exception", model.GetSource(0, 3), "");
+
+        model.SetCell(1, 3, "");
+        Check("formula: clearing an exception follows again", model.GetCell(1, 3), "12");
+
+        model.SetCell(2, 1, "7");
+        model.SetCell(2, 2, "2");
+        Check("formula: a row starts following when it gets data", model.GetCell(2, 3), "14");
+        model.SetCell(2, 1, "");
+        model.SetCell(2, 2, "");
+        Check("formula: and stops when emptied", model.GetCell(2, 3), "");
+        Check("formula: count after emptying", model.GetFormulaCount(3), 2);
+
+        model.SetColumnRules(3, "Qty + Price", null);
+        Check("formula: changing it changes followers", model.GetCell(0, 3), "7");
+
+        model.RenameColumn(1, "Count");
+        Check("formula: follows a rename", model.Columns[3].Formula, "=Count + Price");
+        Check("formula: still calculates", model.GetCell(0, 3), "7");
+        Check("formula: counted as a reference", model.CountFormulasReferencing(1), 2);
+
+        var copy = model.Clone();
+        Check("formula: clone", copy.GetCell(0, 3), "7");
+
+        model.RemoveRow(0);
+        Check("formula: count after removing a row", model.GetFormulaCount(3), 1);
+
+        model.SetColumnRules(3, null, null);
+        Check("formula: removing writes it into followers", model.GetSource(0, 3), "=Count + Price");
+
+        var kept = Orders();
+        kept.SetColumnRules(3, "Qty * Price", null, keepExceptions: false);
+        Check("formula: exceptions can be dropped", kept.GetCell(1, 3), "12");
+        kept.SetColumnRules(3, null, null, writeIntoFollowers: false);
+        Check("formula: or followers left blank", kept.GetSource(0, 3), "");
+        Check("formula: no formulas left", kept.GetFormulaCount(3), 0);
+
+        var total = Orders();
+        total.AddColumn("Running");
+        total.SetColumnRules(6, "RUNNING_SUM(Net)", null);
+        Check("formula: analytic over a formula column", total.GetCell(1, 6), "109");
+
+        var lookup = Orders();
+        lookup.AddColumn("Same");
+        lookup.SetColumnRules(6, "LookupByID(ID).Qty", null);
+        lookup.RenameColumn(1, "Count");
+        Check("formula: lookup column is renamed", lookup.Columns[6].Formula, "=LookupByID(ID).Count");
+    }
+
+    private static void Defaults()
+    {
+        var model = Orders();
+        model.SetCell(2, 0, "Gizmo");
+        var applied = model.ApplyDefaults(2);
+        Check("default: applied", model.GetSource(2, 4), "open");
+        Check("default: reported for undo", applied.Count, 1);
+
+        model.SetColumnRules(4, null, "=Item || \"!\"");
+        Check("default: changing it leaves rows alone", model.GetSource(2, 4), "open");
+        model.SetCell(2, 4, "");
+        model.ApplyDefaults(2);
+        Check("default: formula worked out once", model.GetSource(2, 4), "Gizmo!");
+
+        model.SetColumnFormat(4, ColumnFormat.Date());
+        Check("default: date formula stored as ISO", model.EvaluateDefault(2, 4, "=DATE(2026, 3, 4)"), "2026-03-04");
+    }
+
+    private static void ColumnRuleFiles()
+    {
+        var model = Orders();
+        string text = GridTomlSerializer.Serialize(model);
+        var loaded = GridTomlSerializer.Deserialize(text);
+        Check("rules toml: formula", loaded.Columns[3].Formula, "=Qty * Price");
+        Check("rules toml: default", loaded.Columns[4].Default, "open");
+        Check("rules toml: follower stays blank", loaded.GetSource(0, 3), "");
+        Check("rules toml: exception", loaded.GetSource(1, 3), "99");
+        Check("rules toml: bad formula is reported",
+            Throws(() => GridTomlSerializer.Deserialize("[columns]\nA = { formula = \"1 +\" }\n[[rows]]\nA = \"\"")), true);
+
+        model.SetColumnRules(3, "IF(Item = \"Widget\", 'x', 1)", null);
+        var quoted = GridTomlSerializer.ParseColumnSettings(GridTomlSerializer.SerializeColumnSettings(model.Columns[3]));
+        Check("rules toml: both kinds of quote", quoted?.Formula, model.Columns[3].Formula);
+
+        string path = Path.Combine(Path.GetTempPath(), $"exceler-rules-{Guid.NewGuid():N}.xlrs");
+        try
+        {
+            SqliteTableStore.Save(path, new[] { new TableEntry("T", Orders()) }, overwriteTarget: true);
+            var saved = SqliteTableStore.Load(path)[0].Model;
+            Check("rules sqlite: formula", saved.GetCell(0, 3), "10");
+            Check("rules sqlite: default", saved.Columns[4].Default, "open");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void MoneyAndFunctions()
+    {
+        var money = ColumnFormat.Currency("$");
+        Check("money: shown", money.Show("1234.5", Us), "$1,234.50");
+        Check("money: no decimals", ColumnFormat.Currency("$", 0).Show("1234.4", Us), "$1,234");
+        Check("money: text is unchanged", money.Show("n/a", Us), "n/a");
+        Check("money: typed with symbol", money.ToStored("$1,234.50", Us), "1234.50");
+        Check("money: negative", money.ToStored("-$5", Us), "-5");
+        Check("money: parentheses", money.ToStored("($5.25)", Us), "-5.25");
+        Check("money: bad grouping is kept", money.ToStored("1,5", Us), "1,5");
+        Check("money: plain number is kept", money.ToStored("12.50", Us), "12.50");
+        var german = new CultureInfo("de-DE", useUserOverride: false);
+        Check("money: German entry", ColumnFormat.Currency("\u20ac").ToStored("1.234,50 \u20ac", german), "1234.50");
+        Check("money: a stored number is kept in German", ColumnFormat.Currency("\u20ac").ToStored("1.50", german), "1.50");
+
+        var model = new GridModel();
+        model.AddColumn("A");
+        model.AddColumn("B");
+        model.AddRow("21.55", "=A * 2");
+        model.SetColumnFormat(1, money);
+        Check("money: formula result", model.GetDisplay(0, 1, Us), "$43.10");
+        Check("money: value unchanged", model.GetCell(0, 1), "43.1");
+
+        model.SetFunctionDefinitions(new[] { new KeyValuePair<string, string>("Deg", "x => x || \" deg\"") });
+        model.SetColumnFormat(0, ColumnFormat.Function("Deg"));
+        Check("function format: shown", model.GetDisplay(0, 0, Us), "21.55 deg");
+        Check("function format: value unchanged", model.GetCell(0, 0), "21.55");
+
+        var loaded = GridTomlSerializer.Deserialize(GridTomlSerializer.Serialize(model));
+        Check("function format: round trip", loaded.GetDisplay(0, 0, Us), "21.55 deg");
+        Check("money: round trip", loaded.Columns[1].Format, money);
+
+        model.SetFunctionDefinitions(new[] { new KeyValuePair<string, string>("Deg", "x => x || \" C\"") });
+        Check("function format: follows the function", model.GetDisplay(0, 0, Us), "21.55 C");
+        model.SetFunctionDefinitions(Array.Empty<KeyValuePair<string, string>>());
+        Check("function format: removed function shows the value", model.GetDisplay(0, 0, Us), "21.55");
     }
 
     private static bool Throws(Action action)

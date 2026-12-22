@@ -86,7 +86,12 @@ internal static class SqliteTableStore
         foreach (var (name, text) in formats)
             for (int column = 0; column < model.ColumnCount; column++)
                 if (string.Equals(model.Columns[column].Header, name, StringComparison.Ordinal))
-                    model.SetColumnFormat(column, GridTomlSerializer.ParseColumnFormat(text));
+                {
+                    if (GridTomlSerializer.ParseColumnSettings(text) is not { } settings) continue;
+                    model.SetColumnFormat(column, settings.Format);
+                    if (column != model.IdColumn)
+                        model.SetColumnRules(column, settings.Formula, settings.Default);
+                }
     }
 
     /// <summary>
@@ -295,7 +300,7 @@ internal static class SqliteTableStore
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
         bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
-            t.Model.ValueDefinitions.Count > 0 || t.Model.Columns.Any(c => c.Format != null));
+            t.Model.ValueDefinitions.Count > 0 || t.Model.Columns.Any(GridTomlSerializer.HasSettings));
         string meta = QuoteIdentifier(MetaTableName);
 
         switch (GetMetaTableState(connection, transaction))
@@ -326,8 +331,8 @@ internal static class SqliteTableStore
             WriteSection(connection, transaction, tableName, ValidationsSection, model.ValidationDefinitions);
             WriteSection(connection, transaction, tableName, ValuesSection, model.ValueDefinitions);
             WriteSection(connection, transaction, tableName, ColumnsSection, model.Columns
-                .Where(c => c.Format != null)
-                .Select(c => new KeyValuePair<string, string>(c.Header, GridTomlSerializer.SerializeColumnFormat(c.Format!)))
+                .Where(GridTomlSerializer.HasSettings)
+                .Select(c => new KeyValuePair<string, string>(c.Header, GridTomlSerializer.SerializeColumnSettings(c)))
                 .ToList());
         }
 

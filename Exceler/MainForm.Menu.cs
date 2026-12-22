@@ -47,7 +47,7 @@ namespace Exceler
                 Item("&Add Column...",() => PromptAndInsertColumn(int.MaxValue, "Add Column"), enabled: HasTable),
                 Item("Insert Column &Before...", () => PromptAndInsertColumn(_grid.CurrentColumn, "Insert Column Before"), enabled: InGrid),
                 Item("Insert Column A&fter...", () => PromptAndInsertColumn(_grid.CurrentColumn + 1, "Insert Column After"), enabled: InGrid),
-                Item("Rena&me Column...", () => PromptAndRenameColumn(_grid.CurrentColumn), enabled: InGrid),
+                Item("Column Settin&gs...", () => PromptColumnSettings(_grid.CurrentColumn), enabled: InGrid),
                 Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
                 Item("Add &Value...", AddValue, enabled: HasTable),
                 new ToolStripSeparator(),

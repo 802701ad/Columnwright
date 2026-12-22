@@ -64,7 +64,7 @@ internal static class WorkbookExport
         string header = model.Columns[column].Header;
         if (model.GetCellError(row, column) is { } error)
             return OneLine($"error in {header}: {model.GetCell(row, column)} {error}");
-        if (model.GetSource(row, column).Contains("SQL(", StringComparison.OrdinalIgnoreCase))
+        if (model.GetEffectiveSource(row, column).Contains("SQL(", StringComparison.OrdinalIgnoreCase))
             return OneLine($"result of {header}: {model.GetCell(row, column)}");
         return null;
     }

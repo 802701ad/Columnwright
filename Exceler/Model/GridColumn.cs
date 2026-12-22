@@ -1,6 +1,7 @@
 namespace Exceler;
 
-public sealed record GridColumn(string Header, int Width, ColumnFormat? Format = null)
+public sealed record GridColumn(string Header, int Width, ColumnFormat? Format = null,
+    string? Formula = null, string? Default = null)
 {
     private const int MinDefaultWidth = 80;
     private const int MaxDefaultWidth = 240;

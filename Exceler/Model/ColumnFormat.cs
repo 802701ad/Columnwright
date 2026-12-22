@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Exceler;
 
@@ -11,6 +12,14 @@ namespace Exceler;
 /// A date column stores <c>yyyy-mm-dd</c> (with <c>hh:mm[:ss]</c> when there is a time) and shows it the way
 /// <see cref="Format"/> says: <c>short</c> or <c>long</c> in the machine's own locale, <c>iso</c>, or a date format as
 /// used by TEXT(). Text that is not an ISO date is shown as it is.
+/// </para>
+/// <para>
+/// A currency column stores a plain number and shows it with a symbol; <see cref="Format"/> is the symbol and the number
+/// of decimals, such as <c>$:2</c>. The symbol is stored so that amounts do not change currency on another machine.
+/// </para>
+/// <para>
+/// A function column shows what the custom function named by <see cref="Format"/> makes of the value. It needs the table's
+/// functions, so <see cref="GridModel.GetDisplay"/> does that; <see cref="Show"/> leaves the text alone.
 /// </para>
 /// <para>A type this version doesn't know is kept, so that saving doesn't lose it, and changes nothing on screen.</para>
 /// </remarks>
@@ -29,17 +38,91 @@ public sealed record ColumnFormat(string Type, string Format)
 
     public static ColumnFormat Date(string format = ShortDate) => new(DateType, format);
 
+    public const string CurrencyType = "currency";
+    public const string FunctionType = "function";
+
+    public static ColumnFormat Currency(string symbol, int decimals = 2) =>
+        new(CurrencyType, symbol + ":" + decimals.ToString(CultureInfo.InvariantCulture));
+
+    public static ColumnFormat Function(string name) => new(FunctionType, name);
+
     public bool IsDate => string.Equals(Type, DateType, StringComparison.OrdinalIgnoreCase);
 
+    public bool IsCurrency => string.Equals(Type, CurrencyType, StringComparison.OrdinalIgnoreCase);
+
+    public bool IsFunction => string.Equals(Type, FunctionType, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The symbol and decimals of a currency format.</summary>
+    public (string Symbol, int Decimals) CurrencyParts
+    {
+        get
+        {
+            int colon = Format.LastIndexOf(':');
+            return colon >= 0 && int.TryParse(Format.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int n)
+                ? (Format[..colon], Math.Min(n, 10))
+                : (Format, 2);
+        }
+    }
+
     /// <summary>What a cell holding <paramref name="text"/> shows.</summary>
-    public string Show(string text, CultureInfo culture) =>
-        IsDate && TryReadIso(text, out DateTime date) ? ShowDate(date, culture) : text;
+    public string Show(string text, CultureInfo culture)
+    {
+        if (IsDate && TryReadIso(text, out DateTime date)) return ShowDate(date, culture);
+        if (IsCurrency && decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal amount))
+            return ShowMoney(amount, culture);
+        return text;
+    }
 
     /// <summary>As <see cref="Show"/>, for a formula that gave a number: in a date column it is a date serial number.</summary>
-    internal string ShowNumber(double serial, string text, CultureInfo culture) =>
-        IsDate && FormulaDates.InRange(serial)
-            ? ShowDate(FormulaDates.ToDateTime(Math.Round(serial * 86400) / 86400), culture)
-            : text;
+    internal string ShowNumber(double number, string text, CultureInfo culture)
+    {
+        if (IsDate && FormulaDates.InRange(number))
+            return ShowDate(FormulaDates.ToDateTime(Math.Round(number * 86400) / 86400), culture);
+        // Numbers too large for decimal are left as they are.
+        return IsCurrency && Math.Abs(number) < 1e27 ? ShowMoney((decimal)number, culture) : text;
+    }
+
+    /// <summary>The culture's way of writing money, with this column's symbol and decimals.</summary>
+    private string ShowMoney(decimal amount, CultureInfo culture)
+    {
+        var (symbol, decimals) = CurrencyParts;
+        var numbers = (NumberFormatInfo)culture.NumberFormat.Clone();
+        numbers.CurrencySymbol = symbol;
+        numbers.CurrencyDecimalDigits = decimals;
+        return amount.ToString("C", numbers);
+    }
+
+    /// <summary>
+    /// An amount written the local way, such as $1,234.50, as a plain number. A plain number is left alone, and so is
+    /// anything whose digit grouping is not exactly right, so that "1,5" is never read as fifteen.
+    /// </summary>
+    private string? ReadMoney(string typed, CultureInfo culture)
+    {
+        string text = typed.Trim();
+        if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _) && !text.Contains('e')) return null;
+
+        var numbers = culture.NumberFormat;
+        bool negative = text.StartsWith('(') && text.EndsWith(')');
+        if (negative) text = text[1..^1];
+        string symbol = CurrencyParts.Symbol;
+        if (symbol.Length > 0) text = text.Replace(symbol, string.Empty, StringComparison.OrdinalIgnoreCase);
+        text = PlainSpaces(text).Trim();
+        if (text.StartsWith('-'))
+        {
+            if (negative) return null;
+            negative = true;
+            text = text[1..].Trim();
+        }
+
+        string group = Regex.Escape(PlainSpaces(numbers.CurrencyGroupSeparator));
+        string point = Regex.Escape(numbers.CurrencyDecimalSeparator);
+        if (!Regex.IsMatch(text, $@"^(\d{{1,3}}({group}\d{{3}})+|\d+)({point}\d*)?$|^{point}\d+$")) return null;
+
+        text = text.Replace(PlainSpaces(numbers.CurrencyGroupSeparator), string.Empty)
+            .Replace(numbers.CurrencyDecimalSeparator, ".").TrimEnd('.');
+        if (text.StartsWith('.')) text = "0" + text;
+        return negative ? "-" + text : text;
+    }
 
     /// <summary>
     /// What to store when <paramref name="typed"/> is entered into a cell: a date written the local way (or loosely,
@@ -47,7 +130,9 @@ public sealed record ColumnFormat(string Type, string Format)
     /// </summary>
     public string ToStored(string typed, CultureInfo culture)
     {
-        if (!IsDate || typed.StartsWith('=')) return typed;
+        if (typed.StartsWith('=')) return typed;
+        if (IsCurrency) return ReadMoney(typed, culture) ?? typed;
+        if (!IsDate) return typed;
         if (!TryReadIso(typed, out DateTime date) && !TryReadLocal(typed, culture, out date)) return typed;
         return Iso(date);
     }

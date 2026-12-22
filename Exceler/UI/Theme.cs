@@ -26,6 +26,11 @@ internal static class Theme
     /// <summary>A formula cell that shows an error (#NAME?, #DIV/0!, #CYCLE!, ...).</summary>
     public static readonly Color ErrorText = Color.FromArgb(192, 0, 0);
 
+    /// <summary>A cell that does not follow its column's formula.</summary>
+    public static readonly Color ExceptionBack = Color.FromArgb(255, 241, 204);
+
+    public static readonly Color ExceptionMark = Color.FromArgb(214, 124, 0);
+
     /// <summary>The validation banner, and the row numbers of rows that break a rule.</summary>
     public static readonly Color ValidationBack = Color.FromArgb(196, 0, 0);
 

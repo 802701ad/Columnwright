@@ -15,6 +15,27 @@ internal static class AiTests
         Problems();
         ReplyShapes();
         Samples();
+        ColumnRules();
+    }
+
+    private static void ColumnRules()
+    {
+        var result = Apply(Workbook(), """
+            [[edit]]
+            op = "set_column"
+            table = "Orders"
+            column = "Total"
+            formula = "LookupByID(Product).Price * Qty"
+
+            [[edit]]
+            op = "add"
+            table = "Orders"
+            cells = { Product = "p2", Qty = "2" }
+            """);
+        Check("set_column: accepted", string.Join(" ", result.Errors), "");
+        var orders = Table(result, "Orders");
+        Check("set_column: matching cell follows", orders.GetSource(0, 2), "");
+        Check("set_column: new row follows", orders.GetCell(1, 2), "40");
     }
 
     private static List<TableEntry> Workbook()

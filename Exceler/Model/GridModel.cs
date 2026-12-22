@@ -112,6 +112,7 @@ public sealed partial class GridModel
         _columnFormulaCounts.Insert(index, 0);
         foreach (var row in _rows) row.Insert(index, string.Empty);
         _exactNames = _foldedNames = null;
+        RecountAll();
 
         // A new name can make a formula's reference resolve where it used to be #NAME?.
         int firstChangedRow = RefreshFormulaRows();
@@ -130,22 +131,15 @@ public sealed partial class GridModel
         int firstChangedRow = int.MaxValue;
         for (int r = 0; r < _rows.Count; r++)
         {
-            var row = _rows[r];
-            if (FormulaSyntax.IsFormula(row[column])) _formulaCounts[r]--;
-            row.RemoveAt(column);
+            _rows[r].RemoveAt(column);
+            int lines = _rowLines[r];
+            _formulaCounts[r] = 0;
             _results[r] = null;
-
-            if (_formulaCounts[r] == 0)
-            {
-                int lines = CountSourceLines(r);
-                if (_rowLines[r] != lines)
-                {
-                    _rowLines[r] = lines;
-                    if (firstChangedRow == int.MaxValue)
-                        firstChangedRow = r;
-                }
-            }
+            _rowLines[r] = CountSourceLines(r);
+            if (_rowLines[r] != lines && firstChangedRow == int.MaxValue)
+                firstChangedRow = r;
         }
+        RecountAll(); // a row may have become unused, or stopped being so
         Touch();
         if (_formulaCounts.Any(n => n > 0)) firstChangedRow = 0; // results, and so row heights, may have changed anywhere
 
@@ -168,6 +162,17 @@ public sealed partial class GridModel
         RenameInValidations(column, header);
         RenameInValues(column, header);
         bool rewritten = Links.RewriteLookups(this, column, header);
+        for (int c = 0; c < _columns.Count; c++)
+        {
+            var rules = _columns[c];
+            string? formula = rules.Formula == null ? null : FormulaRewriter.RenameColumn(rules.Formula, ResolveColumn, column, header);
+            string? start = rules.Default is { } d && FormulaSyntax.IsFormula(d)
+                ? FormulaRewriter.RenameColumn(d, ResolveColumn, column, header)
+                : rules.Default;
+            if (formula == rules.Formula && start == rules.Default) continue;
+            _columns[c] = rules with { Formula = formula, Default = start };
+            rewritten = true;
+        }
         var rewrites = new Dictionary<string, string>(StringComparer.Ordinal); // identical formulas are rewritten once
         for (int r = 0; r < _rows.Count; r++)
         {
@@ -193,6 +198,7 @@ public sealed partial class GridModel
 
         _columns[column] = _columns[column] with { Header = header };
         _exactNames = _foldedNames = null;
+        RecountAll();
 
         int firstChangedRow = RefreshFormulaRows();
         // Rewritten formulas make older undo entries (which hold the old names) unreliable, so treat it as a schema change.
@@ -224,14 +230,12 @@ public sealed partial class GridModel
         bool inMiddle = index < _rows.Count;
         _rows.Insert(index, row);
         _rowHeights.Insert(index, 0);
-        int formulas = CountFormulas(row);
-        _formulaCounts.Insert(index, formulas);
-        if (formulas > 0)
-            for (int c = 0; c < row.Count; c++)
-                if (FormulaSyntax.IsFormula(row[c])) _columnFormulaCounts[c]++;
+        _formulaCounts.Insert(index, 0);
         _results.Insert(index, null);
         _rowLines.Insert(index, 1);
-        if (formulas == 0) _rowLines[index] = CountSourceLines(index);
+        for (int c = 0; c < row.Count; c++)
+            row[c] = NormalizeCell(index, c, row[c]);
+        Count(index);
         Touch(); // a new row changes every total, rank and neighbour
         // In the middle of a table with formulas, the rows that moved may now show other results.
         RaiseStructureChanged(false, inMiddle && _formulaCounts.Any(n => n > 0) ? 0 : index);
@@ -273,7 +277,7 @@ public sealed partial class GridModel
     /// <summary>What the cell shows: a literal's text (minus the escaping '=' of "=="), or a formula's result.</summary>
     public string GetCell(int row, int column)
     {
-        string source = _rows[row][column];
+        string source = GetEffectiveSource(row, column);
         if (!FormulaSyntax.IsFormula(source))
             return FormulaSyntax.LiteralDisplay(source);
         return ResultsFor(row).Cells[column].Display ?? string.Empty;
@@ -289,9 +293,44 @@ public sealed partial class GridModel
         if (_columns[column].Format is not { } format) return text;
 
         culture ??= CultureInfo.CurrentCulture;
+        if (format.IsFunction)
+            return text.Length == 0 || GetCellError(row, column) != null ? text : ApplyDisplayFunction(format.Format, text).Display;
         return IsFormula(row, column) && ResultsFor(row).Cells[column].Number is { } number
             ? format.ShowNumber(number, text, culture)
             : format.Show(text, culture);
+    }
+
+    // What display functions made of values. A function sees only its argument, so this holds until functions change.
+    private readonly Dictionary<(string Function, string Value), (string Display, string? Error)> _displayed = new();
+
+    /// <summary>True if a column can be shown through this function: a working custom one that takes one value.</summary>
+    internal bool CanFormatWith(string name) =>
+        _engine.Functions.TryGet(name, out var function) && function.Error == null &&
+        function.Parameters.Count == 1 && !function.UsesAnalytics;
+
+    /// <summary>What a display function makes of a value, with the explanation when it fails.</summary>
+    internal (string Display, string? Error) ApplyDisplayFunction(string name, string value)
+    {
+        if (_displayed.TryGetValue((name, value), out var known)) return known;
+
+        (string Display, string? Error) result;
+        if (!CanFormatWith(name))
+            result = (value, $"{name} is not a custom function that takes one value"); // shown unformatted
+        else
+        {
+            var literal = FormulaValue.ParseLiteral(value);
+            FormulaNode argument = literal.Kind == FormulaValue.Kinds.Number && literal.TryGetNumber(out double n)
+                ? new NumberNode(n)
+                : new TextNode(value);
+            var scope = new RowScope(this);
+            scope.Reset(0);
+            var output = scope.Evaluate(new CallNode(name, new[] { argument }));
+            result = (output.ToDisplay(), output.IsError ? output.Detail : null);
+        }
+
+        if (_displayed.Count >= 10_000) _displayed.Clear();
+        _displayed[(name, value)] = result;
+        return result;
     }
 
     /// <summary>What was typed into the cell. This is what gets saved, edited, undone and copied between cells.</summary>
@@ -301,11 +340,11 @@ public sealed partial class GridModel
     public int GetFormulaCount(int column) => _columnFormulaCounts[column];
 
     /// <summary>True when the cell holds a formula (even one that fails to evaluate).</summary>
-    public bool IsFormula(int row, int column) => FormulaSyntax.IsFormula(_rows[row][column]);
+    public bool IsFormula(int row, int column) => FormulaSyntax.IsFormula(GetEffectiveSource(row, column));
 
     /// <summary>For a formula cell that shows an error (#NAME?, #DIV/0!, ...), an explanation; otherwise null.</summary>
     public string? GetCellError(int row, int column) =>
-        FormulaSyntax.IsFormula(_rows[row][column]) ? ResultsFor(row).Cells[column].Error : null;
+        IsFormula(row, column) ? ResultsFor(row).Cells[column].Error : null;
 
     /// <summary>
     /// Calculates every formula and rule afresh, without telling anyone, so that each SQL() query without an answer is
@@ -328,15 +367,12 @@ public sealed partial class GridModel
     {
         value = TextLines.NormalizeNewlines(value ?? string.Empty);
         var cells = _rows[row];
-        string old = cells[column];
-        if (old == value) return;
+        value = NormalizeCell(row, column, value);
+        if (cells[column] == value) return;
 
+        Uncount(row);
         cells[column] = value;
-        int formulaChange = (FormulaSyntax.IsFormula(value) ? 1 : 0) - (FormulaSyntax.IsFormula(old) ? 1 : 0);
-        _formulaCounts[row] += formulaChange;
-        _columnFormulaCounts[column] += formulaChange;
-        _results[row] = null;
-        if (_formulaCounts[row] == 0) _rowLines[row] = CountSourceLines(row);
+        Count(row);
         Touch();
 
         CellChanged?.Invoke(this, new CellChangedEventArgs(row, column));
@@ -354,9 +390,9 @@ public sealed partial class GridModel
             var cells = _rows[r];
             if (!string.IsNullOrWhiteSpace(cells[column])) continue;
 
+            Uncount(r);
             cells[column] = value();
-            _results[r] = null;
-            if (_formulaCounts[r] == 0) _rowLines[r] = CountSourceLines(r);
+            Count(r);
             first = Math.Min(first, r);
         }
         if (first == int.MaxValue) return false;
@@ -374,8 +410,9 @@ public sealed partial class GridModel
         for (int r = 0; r < _rows.Count; r++)
         {
             if (_formulaCounts[r] == 0) continue;
-            foreach (string source in _rows[r])
+            for (int c = 0; c < _columns.Count; c++)
             {
+                string source = GetEffectiveSource(r, c);
                 if (!FormulaSyntax.IsFormula(source)) continue;
                 if (!memo.TryGetValue(source, out bool refers))
                 {
@@ -446,7 +483,7 @@ public sealed partial class GridModel
         if (column < 0)
             return FormulaValue.Error(FormulaErrors.Name, $"{table.DescribeUnknownColumn(columnName)} in the table that row is in");
 
-        string source = table._rows[target.Row][column];
+        string source = table.GetEffectiveSource(target.Row, column);
         if (!FormulaSyntax.IsFormula(source))
             return FormulaValue.ParseLiteral(FormulaSyntax.LiteralDisplay(source));
 
@@ -468,6 +505,30 @@ public sealed partial class GridModel
         List<(GridModel Table, int Row, int Column, string Source)> edits)
     {
         var scope = new RowScope(this);
+
+        // The formula with its lookups of the renamed column rewritten, judging by the IDs found on row r (-1: none).
+        string Rewrite(string source, int r)
+        {
+                string updated = source;
+                // Right to left, so the positions still to be used stay correct.
+                foreach (var lookup in _engine.GetFormula(source).Lookups.OrderByDescending(l => l.ColumnStart))
+                {
+                    if (renamed.ResolveColumn(lookup.Column) != column) continue;
+
+                    TableLinks.Target? target = null;
+                    if (r >= 0)
+                    {
+                        scope.Reset(r);
+                        var id = scope.Evaluate(lookup.Id);
+                        if (!id.IsError && !id.IsBlank) target = Links.Find(id.ToDisplay());
+                    }
+                    bool reads = target?.Table is { } table ? table == renamed : !nameIsElsewhere;
+                    if (reads)
+                        updated = updated[..lookup.ColumnStart] + FormulaSyntax.QuoteColumnName(newName) + updated[lookup.ColumnEnd..];
+                }
+                return updated;
+        }
+
         for (int r = 0; r < _rows.Count; r++)
         {
             if (_formulaCounts[r] == 0) continue;
@@ -475,35 +536,38 @@ public sealed partial class GridModel
             {
                 string source = _rows[r][c];
                 if (!FormulaSyntax.IsFormula(source)) continue;
-
-                string updated = source;
-                // Right to left, so the positions still to be used stay correct.
-                foreach (var lookup in _engine.GetFormula(source).Lookups.OrderByDescending(l => l.ColumnStart))
-                {
-                    if (renamed.ResolveColumn(lookup.Column) != column) continue;
-
-                    scope.Reset(r);
-                    var id = scope.Evaluate(lookup.Id);
-                    var target = id.IsError || id.IsBlank ? null : Links.Find(id.ToDisplay());
-                    bool reads = target?.Table is { } table ? table == renamed : !nameIsElsewhere;
-                    if (reads)
-                        updated = updated[..lookup.ColumnStart] + FormulaSyntax.QuoteColumnName(newName) + updated[lookup.ColumnEnd..];
-                }
+                string updated = Rewrite(source, r);
                 if (updated != source)
                     edits.Add((this, r, c, updated));
             }
+        }
+
+        // A column formula is listed as row -1.
+        for (int c = 0; c < _columns.Count; c++)
+        {
+            if (_columns[c].Formula is not { } formula) continue;
+            int follower = Enumerable.Range(0, _rows.Count).Where(r => FollowsColumnFormula(r, c)).DefaultIfEmpty(-1).First();
+            string updated = Rewrite(formula, follower);
+            if (updated != formula)
+                edits.Add((this, -1, c, updated));
         }
     }
 
     /// <summary>Swaps one formula's text for another; call <see cref="FormulasRewritten"/> afterwards.</summary>
     internal void ReplaceFormula(int row, int column, string source)
     {
+        if (row < 0)
+        {
+            _columns[column] = _columns[column] with { Formula = source };
+            return;
+        }
         _rows[row][column] = source;
         _results[row] = null;
     }
 
     internal void FormulasRewritten()
     {
+        RecountAll();
         int first = RefreshFormulaRows();
         RaiseStructureChanged(false, first, columnSchema: true); // older undo entries hold the old names
     }
@@ -591,6 +655,7 @@ public sealed partial class GridModel
         _engine.Functions = FunctionTable.Build(effective, problems);
         EffectiveFunctionDefinitions = effective;
         _evalScope = null; // its evaluator holds the old function table
+        _displayed.Clear();
 
         // Problems with a shared function are for whoever maintains the library to see (the call says so); report only the table's own.
         return problems
@@ -688,7 +753,7 @@ public sealed partial class GridModel
         for (int c = 0; c < results.Length; c++)
         {
             string text;
-            if (FormulaSyntax.IsFormula(cells[c]))
+            if (FormulaSyntax.IsFormula(GetEffectiveSource(row, c)))
             {
                 var value = scope.Cell(c);
                 text = value.ToDisplay();
@@ -760,14 +825,6 @@ public sealed partial class GridModel
             _results[r] = null;
         Touch();
         return _formulaCounts.Any(n => n > 0) ? 0 : int.MaxValue;
-    }
-
-    private static int CountFormulas(List<string> cells)
-    {
-        int n = 0;
-        foreach (string cell in cells)
-            if (FormulaSyntax.IsFormula(cell)) n++;
-        return n;
     }
 
     /// <summary>For a row without formulas: the number of text lines in its tallest cell (at least 1).</summary>
@@ -851,7 +908,7 @@ public sealed partial class GridModel
         /// <summary>The value of a cell of this row: a literal is read as it is, a formula is evaluated.</summary>
         public FormulaValue Cell(int column)
         {
-            string source = _model._rows[_row][column];
+            string source = _model.GetEffectiveSource(_row, column);
             if (!FormulaSyntax.IsFormula(source))
                 return FormulaValue.ParseLiteral(FormulaSyntax.LiteralDisplay(source));
 

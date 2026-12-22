@@ -13,6 +13,7 @@ public sealed partial class GridModel
         {
             int index = copy.AddColumn(column.Header, column.Width);
             copy.SetColumnFormat(index, column.Format);
+            copy.SetColumnRules(index, column.Formula, column.Default);
         }
         copy.SetSharedFunctionDefinitions(_sharedDefinitions);
         copy.SetFunctionDefinitions(_functionDefinitions);
@@ -40,6 +41,7 @@ public sealed partial class GridModel
 
         for (int c = 0; c < values.Length; c++)
         {
+            if (_columns[c].Formula != null || _columns[c].Default != null) continue; // the column sees to these
             string source = _rows[referenceRow][c];
             if (!FormulaSyntax.IsFormula(source)) continue;
             if (_rows.Count == 1 || _rows.Where((row, r) => r != referenceRow && row[c] == source).Any())
@@ -59,6 +61,8 @@ public sealed partial class GridModel
     {
         var rows = new List<int>();
         if (!CanFill(column)) return rows;
+        // Filling the gaps means nothing where blank cells already follow the column's formula.
+        if (blanksOnly && _columns[column].Formula != null) return rows;
 
         string source = _rows[fromRow][column];
         for (int r = Math.Min(fromRow, toRow); r <= Math.Max(fromRow, toRow); r++)
@@ -78,15 +82,12 @@ public sealed partial class GridModel
         int first = int.MaxValue;
         foreach (var (row, value) in cells)
         {
-            string old = _rows[row][column];
-            if (old == value) continue;
+            string text = NormalizeCell(row, column, value);
+            if (_rows[row][column] == text) continue;
 
-            _rows[row][column] = value;
-            int formulaChange = (FormulaSyntax.IsFormula(value) ? 1 : 0) - (FormulaSyntax.IsFormula(old) ? 1 : 0);
-            _formulaCounts[row] += formulaChange;
-            _columnFormulaCounts[column] += formulaChange;
-            _results[row] = null;
-            if (_formulaCounts[row] == 0) _rowLines[row] = CountSourceLines(row);
+            Uncount(row);
+            _rows[row][column] = text;
+            Count(row);
             first = Math.Min(first, row);
         }
         if (first == int.MaxValue) return;
@@ -98,10 +99,7 @@ public sealed partial class GridModel
 
     internal void RemoveRow(int row)
     {
-        var cells = _rows[row];
-        for (int c = 0; c < cells.Count; c++)
-            if (FormulaSyntax.IsFormula(cells[c])) _columnFormulaCounts[c]--;
-
+        Uncount(row);
         _rows.RemoveAt(row);
         _rowHeights.RemoveAt(row);
         _rowLines.RemoveAt(row);

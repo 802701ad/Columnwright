@@ -373,7 +373,9 @@ public sealed class GridEditor : Control
         int col = column ?? _curCol;
         values ??= _model.NewRowValues(_model.RowCount > 0 ? _curRow : -1);
         _model.InsertRow(index, values);
-        _undo.Push(new Step(index, col, Array.Empty<CellEdit>(), (string[])values.Clone()));
+        if (!_model.IsBlankRow(index)) _model.ApplyDefaults(index);
+        var inserted = Enumerable.Range(0, _model.ColumnCount).Select(c => _model.GetSource(index, c)).ToArray();
+        _undo.Push(new Step(index, col, Array.Empty<CellEdit>(), inserted));
         _redo.Clear();
 
         RowsChanged?.Invoke(this, EventArgs.Empty);
@@ -396,10 +398,13 @@ public sealed class GridEditor : Control
         }
         if (changes.Count == 0) return;
 
-        _undo.Push(new Step(row, _curCol, changes.ToArray(), null));
+        bool unused = _model.IsBlankRow(row);
         _redo.Clear();
         foreach (var cell in changes)
             _model.SetCell(row, cell.Col, cell.New);
+        if (unused && !_model.IsBlankRow(row))
+            changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
+        _undo.Push(new Step(row, _curCol, changes.ToArray(), null));
     }
 
     /// <summary>
@@ -822,6 +827,9 @@ public sealed class GridEditor : Control
                 for (int c = c0; c <= c1; c++)
                 {
                     if (_editing && r == _curRow && c == _curCol) continue; // drawn by DrawEditor
+                    // A cell that does not follow its column's formula is tinted and cornered, so it can't go unnoticed.
+                    if (_model.IsException(r, c))
+                        DrawException(g, new Rectangle(_rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1));
                     string text = _model.GetDisplay(r, c);
                     if (text.Length == 0) continue;
                     int x = _rowHeaderW + _colLeft[c] - sx;
@@ -861,7 +869,7 @@ public sealed class GridEditor : Control
                     if (active.Width > 0 && active.Height > 0) g.FillRectangle(activeBack, active);
                 }
                 // A column that holds formulas is marked with an f, so calculated columns stand out at a glance.
-                bool marked = w >= FormulaMarkMinWidth && _model.GetFormulaCount(c) > 0;
+                bool marked = w >= FormulaMarkMinWidth && (_model.GetFormulaCount(c) > 0 || _model.Columns[c].Formula != null);
                 DrawHeaderText(g, _model.Columns[c].Header, headerFont, x, marked ? w - FormulaMarkWidth : w, _headerH - 1, data.Right);
                 if (marked) DrawFormulaMark(g, headerFont, x + w - FormulaMarkWidth - 1, _headerH - 1, data.Right);
                 if (x + w - 1 < data.Right) g.DrawLine(linePen, x + w - 1, 0, x + w - 1, _headerH - 1);
@@ -903,6 +911,18 @@ public sealed class GridEditor : Control
         }
 
         base.OnPaint(e);
+    }
+
+    private static void DrawException(Graphics g, Rectangle cell)
+    {
+        using var back = new SolidBrush(Theme.ExceptionBack);
+        g.FillRectangle(back, cell);
+        using var mark = new SolidBrush(Theme.ExceptionMark);
+        const int size = 8;
+        g.FillPolygon(mark, new[]
+        {
+            new Point(cell.Right - size, cell.Top), new Point(cell.Right, cell.Top), new Point(cell.Right, cell.Top + size)
+        });
     }
 
     /// <summary>
@@ -1154,10 +1174,10 @@ public sealed class GridEditor : Control
                 return true;
 
             case Keys.C when ctrl:
-                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetSource(_curRow, _curCol));
+                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetEffectiveSource(_curRow, _curCol));
                 return true;
             case Keys.X when ctrl:
-                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetSource(_curRow, _curCol));
+                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetEffectiveSource(_curRow, _curCol));
                 ApplyEdit(_curRow, _curCol, string.Empty);
                 return true;
             case Keys.V when ctrl:
@@ -1595,9 +1615,9 @@ public sealed class GridEditor : Control
             int headerCol = HitTestColumnHeader(p);
             if (headerCol >= 0)
             {
-                if (_model.GetFormulaCount(headerCol) > 0) col = headerCol;
+                if (_model.GetFormulaCount(headerCol) > 0 || _model.Columns[headerCol].Formula != null) col = headerCol;
             }
-            else if (HitTestCell(p, out int r, out int c) && _model.IsFormula(r, c))
+            else if (HitTestCell(p, out int r, out int c) && (_model.IsFormula(r, c) || _model.IsException(r, c)))
             {
                 row = r;
                 col = c;
@@ -1646,20 +1666,32 @@ public sealed class GridEditor : Control
         if (_hoverRow < 0) // a column header
         {
             int n = _model.GetFormulaCount(_hoverCol);
+            if (_model.Columns[_hoverCol].Formula is { } columnFormula)
+            {
+                int differ = _model.CountExceptions(_hoverCol, null);
+                return $"\u0192  Column formula:  {Shorten(columnFormula)}\n" + (differ == 0
+                    ? "No cell differs from it."
+                    : differ == 1 ? "1 cell differs from it." : $"{differ:N0} cells differ from it.");
+            }
             if (n == 0) return null;
             return n == _model.RowCount
                 ? $"\u0192  Every cell in this column is a formula ({n:N0})."
                 : $"\u0192  {n:N0} of {_model.RowCount:N0} cells in this column are formulas.";
         }
 
-        if (_hoverRow >= _model.RowCount || !_model.IsFormula(_hoverRow, _hoverCol)) return null;
+        if (_hoverRow >= _model.RowCount) return null;
+        string? differs = _model.IsException(_hoverRow, _hoverCol)
+            ? $"Differs from the column formula:  {Shorten(_model.Columns[_hoverCol].Formula!)}"
+            : null;
+        if (!_model.IsFormula(_hoverRow, _hoverCol)) return differs;
 
-        string formula = Shorten(_model.GetSource(_hoverRow, _hoverCol));
+        string formula = Shorten(_model.GetEffectiveSource(_hoverRow, _hoverCol));
         string result = Shorten(_model.GetDisplay(_hoverRow, _hoverCol));
         string? error = _model.GetCellError(_hoverRow, _hoverCol);
-        return error == null
+        string tip = error == null
             ? $"Formula:  {formula}\nResult:    {result}"
             : $"Formula:  {formula}\n{result}  {error}";
+        return differs == null ? tip : $"{tip}\n{differs}";
     }
 
     /// <summary>Keeps a tip to a sensible size: a few lines, a few hundred characters.</summary>
@@ -1698,7 +1730,7 @@ public sealed class GridEditor : Control
         if (_editing || _model.RowCount == 0 || _model.ColumnCount == 0) return;
 
         ResetHover();
-        _text = replace ? string.Empty : _model.GetSource(_curRow, _curCol); // a formula is edited as typed, not as its result
+        _text = replace ? string.Empty : _model.GetEffectiveSource(_curRow, _curCol); // a formula is edited as typed, not as its result
         _caret = _anchor = _text.Length;
         _editScroll = 0;
         _editTopLine = 0;
@@ -1735,9 +1767,25 @@ public sealed class GridEditor : Control
             text = format.ToStored(text, System.Globalization.CultureInfo.CurrentCulture);
             if (old == text) return;
         }
-        _undo.Push(new Step(row, col, new[] { new CellEdit(col, old, text) }, null));
+        text = _model.NormalizeCell(row, col, text); // the column's own formula is stored as blank
+        if (old == text) return;
+
+        bool unused = _model.IsBlankRow(row);
         _redo.Clear();
         _model.SetCell(row, col, text);
+
+        var changes = new List<CellEdit> { new(col, old, text) };
+        if (unused && !_model.IsBlankRow(row))
+            changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
+        _undo.Push(new Step(row, col, changes.ToArray(), null));
+    }
+
+    /// <summary>Gives up what the current cell holds of its own, so that it follows its column's formula again.</summary>
+    public void UseColumnFormula()
+    {
+        CommitEdit();
+        if (_curRow < _model.RowCount && _curCol < _model.ColumnCount && _model.IsException(_curRow, _curCol))
+            ApplyEdit(_curRow, _curCol, string.Empty);
     }
 
     private void SetCaret(int index, bool extendSelection)
