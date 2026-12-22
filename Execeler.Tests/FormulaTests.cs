@@ -52,6 +52,7 @@ public static class FormulaTests
         SqlTests.Run(Check);
         PersistenceTests.Run(Check);
         ValueTests.Run(Check);
+        AiTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }

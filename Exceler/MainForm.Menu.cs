@@ -47,7 +47,11 @@ namespace Exceler
 
             var data = DropDown("&Data",
                 Item("&Execute SQL", ExecuteSql, "F9", Open),
-                Item("&Query with SQL...", OpenSqlDialog, enabled: Open));
+                Item("&Query with SQL...", OpenSqlDialog, enabled: Open),
+                new ToolStripSeparator(),
+                Item("As&k AI...", AskAi, enabled: Open),
+                Item("Export Workbook for A&I...", ExportForAi, enabled: Open),
+                Item("&Apply AI Edits...", ApplyAiEdits, enabled: Open));
 
             var view = DropDown("&View",
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),

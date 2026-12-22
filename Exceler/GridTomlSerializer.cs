@@ -42,9 +42,16 @@ public static class GridTomlSerializer
             TomlValueFormatterResolver.Register(new GridModelTomlFormatter());
     }
 
-    public static string Serialize(GridModel model)
+    public static string Serialize(GridModel model) => Serialize(model, rowLimit: int.MaxValue, note: null);
+
+    /// <summary>
+    /// As <see cref="Serialize(GridModel)"/>, writing at most <paramref name="rowLimit"/> rows. Where
+    /// <paramref name="note"/> gives text for a cell, it is written as a comment line above that cell.
+    /// </summary>
+    internal static string Serialize(GridModel model, int rowLimit, Func<int, int, string?>? note)
     {
         ArgumentNullException.ThrowIfNull(model);
+        int rowCount = Math.Min(model.RowCount, rowLimit);
 
         // Written by hand rather than through CsTomlSerializer: its writer only emits valid TOML strings,
         // which means escape sequences. HeredocToml picks escape-free forms instead (see its remarks).
@@ -55,7 +62,7 @@ public static class GridTomlSerializer
         AppendSection("functions", model.FunctionDefinitions);
         AppendSection("values", model.ValueDefinitions);
         AppendSection("validations", model.ValidationDefinitions);
-        if (model.RowCount == 0 && sb.Length > 0) sb.Length -= NewLine.Length; // no rows: no blank line at the end
+        if (rowCount == 0 && sb.Length > 0) sb.Length -= NewLine.Length; // no rows: no blank line at the end
 
         void AppendSection(string section, IReadOnlyList<KeyValuePair<string, string>> entries)
         {
@@ -69,13 +76,15 @@ public static class GridTomlSerializer
             sb.Append(NewLine);
         }
 
-        for (int r = 0; r < model.RowCount; r++)
+        for (int r = 0; r < rowCount; r++)
         {
             if (r > 0) sb.Append(NewLine);
             sb.Append("[[rows]]").Append(NewLine);
 
             for (int c = 0; c < model.ColumnCount; c++)
             {
+                if (note?.Invoke(r, c) is { } comment)
+                    sb.Append("# ").Append(comment).Append(NewLine);
                 HeredocToml.AppendKeyValue(sb, model.Columns[c].Header, model.GetSource(r, c), NewLine);
                 sb.Append(NewLine);
             }

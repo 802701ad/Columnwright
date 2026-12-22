@@ -466,6 +466,13 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 | `[functions]` | rows of `table_meta` with `section = 'functions'` |
 | formula `=Qty * 2` | the string `=Qty * 2` |
 
+### AI export and edits: `Data/WorkbookExport.cs` + `Data/AiEdits.cs`
+
+* **Export** is one text: `Data/AiGuide.cs` (language and formats; the function list comes from `FunctionCatalog`), then each table as its Text view under a `#=== table: name ===` line, with errors, `SQL()` answers, values and failing rules as comments, then the request. Unused rows at the bottom of a sheet are left out.
+* **Import** reads `[[edit]]` entries (TOML, heredocs allowed) and applies them to clones (`GridModel.Clone`, in `Model/GridModel.Editing.cs`) that have their own `TableLinks`. Any bad edit rejects the batch. It then runs the queries on copies of before and after, and reports the errors that are new.
+* `MainForm.Ai.cs`, `AskAiDialog.cs` and `AiEditsDialog.cs` are the UI: the checked result's tables replace the open ones.
+* The operations are listed in `AiGuide`; keep it in step with `AiEdits`.
+
 ---
 
 ## 12. The UI layer

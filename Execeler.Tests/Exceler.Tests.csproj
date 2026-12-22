@@ -24,7 +24,11 @@
     <Compile Include="..\Exceler\Data\SqliteTableStore.cs" Link="Data\SqliteTableStore.cs" />
     <Compile Include="..\Exceler\Data\TomlArchiveStore.cs" Link="Data\TomlArchiveStore.cs" />
     <Compile Include="..\Exceler\Data\SqlExecution.cs" Link="Data\SqlExecution.cs" />
+    <Compile Include="..\Exceler\Data\WorkbookExport.cs" Link="Data\WorkbookExport.cs" />
+    <Compile Include="..\Exceler\Data\AiEdits.cs" Link="Data\AiEdits.cs" />
+    <Compile Include="..\Exceler\Data\AiGuide.cs" Link="Data\AiGuide.cs" />
     <Compile Include="..\Exceler\GridTomlSerializer.cs" Link="GridTomlSerializer.cs" />
+    <Compile Include="AiTests.cs" />
     <Compile Include="FormulaTests.cs" />
     <Compile Include="SqlTests.cs" />
     <Compile Include="PersistenceTests.cs" />

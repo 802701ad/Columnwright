@@ -109,6 +109,24 @@ An Exceler "file" is a SQLite database. Each **table** in the database is one sh
 - Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
 - Column widths and row heights are not saved; they reset when you reopen the file.
 
+### Working with an AI assistant
+
+You can hand the whole workbook to an AI assistant and apply the changes it suggests.
+
+1. Choose **Data → Ask AI...**, type your request, and choose **Copy** (Ctrl+Enter).
+2. Paste into a chat and send. (To upload a file instead, use **Export Workbook for AI...** and type your request in the chat.)
+3. Copy the reply's code block, then choose **Data → Apply AI Edits...**. Edits on the clipboard are filled in and checked for you; otherwise paste the reply (or **Load File...**) and choose **Check**.
+4. Read the list of changes and any new problems, then **Apply**, or **Cancel** to leave the workbook as it is. To have the assistant fix something, add a note, choose **Copy Report**, and paste it into the same chat.
+
+After applying, use **Ask AI...** again for your next request: new rows now have IDs the assistant hasn't seen.
+
+The export holds every table, with formulas as typed, formula errors, `SQL()` answers, values and failing validations, after a short reference to the formula language and the reply format. It includes all your data, so only send it to a service you trust with it. For a very large workbook you can choose to send the first 50 rows of each table (the Library is always whole).
+
+- The edits can change several tables at once: cells, rows, columns, tables, functions, values and validations. If any one edit is wrong, none are applied.
+- Nothing is saved until you save. Undo does not cover applied edits; to discard them, close without saving.
+- Edits find rows by their [ID](#the-id-column). Save after exporting, so a file that didn't have IDs yet keeps the same ones.
+- If the edits delete or rename a table, use **Save As** to a new file.
+
 ### The ID column
 
 Every table is given an `ID` column when you save it, or when you switch between the **Grid** and **Text** views. It is added as the last column, and each row gets its own random GUID (such as `3f2b9c1e-7a4d-4e8b-9c0f-5d6a1b2e3c4f`), which is not sequential or predictable.
