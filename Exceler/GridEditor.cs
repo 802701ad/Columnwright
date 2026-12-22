@@ -713,13 +713,17 @@ public sealed class GridEditor : Control
         g.FillRectangle(headerBack, 0, _headerH, _rowHeaderW, Math.Max(0, ClientSize.Height - _headerH));
         if (any)
         {
+            var failing = _model.GetValidationReport().FailingRows; // rows that break a validation rule
+            using var failBack = new SolidBrush(Theme.ValidationBack);
             for (int r = r0; r <= r1; r++)
             {
                 int y = _headerH + _rowTop[r] - sy;
                 int h = _rowTop[r + 1] - _rowTop[r];
-                if (r == _curRow) g.FillRectangle(activeBack, 0, y, _rowHeaderW - 1, h - 1);
+                bool failed = failing.Contains(r);
+                if (failed) g.FillRectangle(failBack, 0, y, _rowHeaderW - 1, h - 1);
+                else if (r == _curRow) g.FillRectangle(activeBack, 0, y, _rowHeaderW - 1, h - 1);
                 TextRenderer.DrawText(g, (r + 1).ToString(), headerFont,
-                    new Rectangle(0, y + TopPad, _rowHeaderW - 1, _lineH), HeaderTextColor, RowNumberText);
+                    new Rectangle(0, y + TopPad, _rowHeaderW - 1, _lineH), failed ? Color.White : HeaderTextColor, RowNumberText);
                 g.DrawLine(linePen, 0, y + h - 1, _rowHeaderW - 1, y + h - 1);
             }
         }

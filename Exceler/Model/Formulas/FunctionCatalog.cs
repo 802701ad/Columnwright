@@ -147,9 +147,9 @@ internal static class FunctionCatalog
         Add("Date", "TODAY", Array.Empty<ParameterInfo>(), "The serial number of today's date.", "=TODAY()");
 
         // ── database ──
-        Add("Database", "SQL", new[] { P("statement"), new ParameterInfo("value", Optional: true, Repeats: true) },
-            "A statement to run with Data > Execute SQL, with a ? for each value; lower STEP runs first (default 1).",
-            "=SQL(\"UPDATE Stock SET OnHand = OnHand - ? WHERE Sku = ?\", 2, \"A-1\" STEP 1)");
+        Add("Database", "SQL", new[] { P("query"), new ParameterInfo("value", Optional: true, Repeats: true) },
+            "The answer of a SELECT over your tables, with a ? for each value; run by Data > Execute SQL, lower STEP first.",
+            "=SQL(\"SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?\", \"W-1\" STEP 1)");
 
         // ── analytic: they look at other rows, and can restart per group with BY ──
         Add("Analytic", "LAG", new[] { P("expr"), Opt("n"), Opt("default") },
@@ -204,6 +204,7 @@ internal static class FunctionCatalog
         {
             var p = parameters[i];
             string text =
+                p.Repeats && p.Optional && i > 0 ? " [, " + p.Name + ", ...]" :
                 p.Repeats ? (i == 0 ? "" : ", ") + p.Name + ", ..." :
                 p.Optional ? (i == 0 ? "[" + p.Name + "]" : " [, " + p.Name + "]") :
                 (i == 0 ? "" : ", ") + p.Name;

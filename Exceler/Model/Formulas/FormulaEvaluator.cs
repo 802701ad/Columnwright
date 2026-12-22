@@ -12,6 +12,12 @@ internal interface ILookupHost
     FormulaValue Lookup(string id, string column);
 }
 
+/// <summary>Answers SQL(...), if the query has been run.</summary>
+internal interface ISqlHost
+{
+    FormulaValue Query(SqlStatement statement);
+}
+
 /// <summary>
 /// Evaluates a formula tree against a resolver for names, a table of custom functions and, when the formula belongs
 /// to a table cell, a host that answers analytic functions.
@@ -26,9 +32,12 @@ internal sealed class FormulaEvaluator
     private readonly int _callDepth;
     private readonly ILookupHost? _lookups;
 
+    private readonly ISqlHost? _sql;
+
     public FormulaEvaluator(FunctionTable functions, IReferenceResolver references, IAnalyticHost? analytics = null, int callDepth = 0,
-        ILookupHost? lookups = null)
+        ILookupHost? lookups = null, ISqlHost? sql = null)
     {
+        _sql = sql ?? references as ISqlHost;
         _lookups = lookups ?? references as ILookupHost;
         _functions = functions;
         _references = references;
@@ -76,7 +85,6 @@ internal sealed class FormulaEvaluator
     public bool TryNumber(FormulaNode node, out double number, out FormulaValue error)
     {
         var value = Eval(node);
-        if (value.Statement != null) { number = 0; error = MisusedStatement(); return false; }
         if (value.IsError) { number = 0; error = value; return false; }
         if (value.TryGetNumber(out number)) { error = default; return true; }
         error = NotANumber(value);
@@ -87,7 +95,6 @@ internal sealed class FormulaEvaluator
     public bool TryText(FormulaNode node, out string text, out FormulaValue error)
     {
         var value = Eval(node);
-        if (value.Statement != null) { text = string.Empty; error = MisusedStatement(); return false; }
         if (value.IsError) { text = string.Empty; error = value; return false; }
         text = value.ToDisplay();
         error = default;
@@ -97,16 +104,12 @@ internal sealed class FormulaEvaluator
     public static FormulaValue NotANumber(FormulaValue value) =>
         FormulaValue.Error(FormulaErrors.Value, $"'{value.ToDisplay()}' is not a number");
 
-    private static FormulaValue MisusedStatement() => FormulaValue.Error(FormulaErrors.Value,
-        "SQL() must be what the cell (or a branch of IF) gives; it cannot be calculated with");
-
     // ── operators ───────────────────────────────────────────────────────
 
     private FormulaValue EvalUnary(UnaryNode u)
     {
         var v = Eval(u.Operand);
         if (v.IsError) return v;
-        if (v.Statement != null) return MisusedStatement();
         if (!v.TryGetNumber(out double x)) return NotANumber(v);
         return FormulaValue.FromNumber(u.Op == UnaryOp.Negate ? -x : x);
     }
@@ -117,7 +120,6 @@ internal sealed class FormulaEvaluator
         var right = Eval(b.Right);
         if (left.IsError) return left;
         if (right.IsError) return right;
-        if (left.Statement != null || right.Statement != null) return MisusedStatement();
 
         switch (b.Op)
         {
@@ -236,7 +238,7 @@ internal sealed class FormulaEvaluator
         return result.Value;
     }
 
-    /// <summary>SQL(statement [, value...] [STEP n]): describes a statement to run later. Nothing is run here.</summary>
+    /// <summary>SQL(query [, value...] [STEP n]): the query's answer, once it has been run. Nothing is run here.</summary>
     private FormulaValue EvalSql(CallNode call)
     {
         if (call.Args.Count == 0)
@@ -254,7 +256,6 @@ internal sealed class FormulaEvaluator
         {
             var value = Eval(call.Args[i + 1]);
             if (value.IsError) return value;
-            if (value.Statement != null) return MisusedStatement();
             parameters[i] = value.ToSqlParameter();
         }
 
@@ -266,7 +267,9 @@ internal sealed class FormulaEvaluator
                 return FormulaValue.Error(FormulaErrors.Value, "STEP must be a whole number, 0 or more");
         }
 
-        return FormulaValue.FromStatement(new SqlStatement(sql, parameters, (int)step));
+        return _sql == null
+            ? FormulaValue.Error(FormulaErrors.Name, "SQL needs tables to ask")
+            : _sql.Query(new SqlStatement(sql, parameters, (int)step));
     }
 
     private FormulaValue CallCustom(CallNode call, CustomFunction function)
@@ -299,7 +302,7 @@ internal sealed class FormulaEvaluator
             values[i] = Eval(args[i]);
 
         var scope = new ParameterScope(function.Parameters, values);
-        return new FormulaEvaluator(_functions, scope, analytics: null, _callDepth + 1, _lookups).Eval(function.Body);
+        return new FormulaEvaluator(_functions, scope, analytics: null, _callDepth + 1, _lookups, _sql).Eval(function.Body);
     }
 
     private sealed class ParameterScope : IReferenceResolver

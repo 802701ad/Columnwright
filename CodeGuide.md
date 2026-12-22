@@ -59,7 +59,8 @@ Exceler/                          the application project
 ├── GridTomlSerializer.cs          Text view <-> GridModel, using CsToml                         (~295)
 │
 ├── Model/                         no UI, no storage: unit-testable
-│   ├── GridModel.cs               the table: cells, columns, caches, events                     (~610)
+│   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
+│   ├── GridModel.Validation.cs    validation rules and checking them
 │   ├── GridColumn.cs              record: header + width
 │   ├── TextLines.cs               line counting / newline normalising helpers
 │   ├── CellChangedEventArgs.cs
@@ -72,7 +73,7 @@ Exceler/                          the application project
 │       ├── FormulaParser.cs       tokens -> tree; also function definitions
 │       ├── FormulaValue.cs        the value type (blank / number / text / error) and error codes
 │       ├── FormulaEvaluator.cs    tree -> value
-│       ├── SqlStatement.cs        what SQL(...) gives: a statement waiting to run
+│       ├── SqlStatement.cs        a query made by SQL(...), and the answers to them
 │       ├── BuiltIns.cs               the registry, and the first 28 ordinary functions
 │       ├── BuiltIns.Logic / .Numbers / .Text / .Dates .cs    33 more core functions, by theme
 │       ├── FormulaDates.cs           Excel-style date serial numbers
@@ -86,7 +87,7 @@ Exceler/                          the application project
 │
 ├── Data/
 │   ├── SqliteTableStore.cs        load / save / snapshot a set of tables as a SQLite file       (~370)
-│   ├── SqlExecution.cs            runs the SQL() statements, step by step
+│   ├── SqlExecution.cs            answers the SQL() queries, step by step
 │   ├── TableEntry.cs              record: table name + GridModel
 │   ├── FunctionLibrary.cs         the shared "Library" table: rows -> functions for every table
 │   ├── SampleDatabase.cs          creates the demo file.sqlite on first start
@@ -94,6 +95,7 @@ Exceler/                          the application project
 │
 └── UI/
     ├── Theme.cs                   colours and the monospace font
+    ├── ValidationBanner.cs        the red banner over a table that fails its rules
     └── ToolbarIcons.cs            toolbar icons drawn in code
 
 Exceler.Tests/                    beside the app project, not inside it
@@ -144,6 +146,7 @@ Exceler.Tests/                    beside the app project, not inside it
 | **Analytic function** | A function that looks down a column (`RUNNING_SUM`, `LAG`, `RANK`...). Computed once per call site for the whole table. |
 | **Custom function** | A user-defined function belonging to one table: `price, cost => (price - cost) / price`. |
 | **Library** | A table named `Library` whose rows (`Function`, `Definition`) define functions shared by every table. An ordinary table, not a special store. |
+| **Validation** | A named formula in one table that must be true (see below). |
 | **Two views** | The *Grid* and the *Text* (TOML) view show the same table; `MainForm` keeps them in sync. |
 
 ---
@@ -196,15 +199,13 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 ### Execute SQL
 
-`SQL()` calculates to a `SqlStatement` carried on its `FormulaValue` (`FormulaEvaluator.EvalSql`); nothing runs during calculation. A statement belongs only to the cell that wrote it: references, lookups and analytics get its text (`WithoutStatement`), so it can't run twice. `STEP` is parsed like `BY`, only inside `SQL(` (`FormulaSyntax.IsStepKeyword`).
+`SQL()` is an ordinary function that never runs anything while calculating. `FormulaEvaluator.EvalSql` builds a `SqlStatement` and hands it to an `ISqlHost` (the row scope), which asks `TableLinks.Sql` (`SqlResults`): either the stored answer comes back as a normal value, or the query is noted as waiting and the result is `#SQL?`. Answers are keyed by step, text and typed parameter values, live only in memory, and are cleared when another document is loaded. `STEP` is parsed like `BY`, only inside `SQL(` (`FormulaSyntax.IsStepKeyword`).
 
-`SqlExecution.Run` works entirely on copies:
+`SqlExecution.Run` writes nothing to the models:
 
-1. Give the tables row IDs, clone the models, load their **calculated values** into a `:memory:` database (all-numeric columns get `NUMERIC` affinity).
-2. Take the lowest pending step, run its statements, and after each one copy the rows SQLite's update hook reports into the clones. The authorizer allows only row reading and writing; a change to a formula cell is an error.
-3. Write recalculated formula results back into the database, then repeat from 2 with the next higher step.
-
-`MainForm.ExecuteSql` shows the summary and, only on Yes, swaps the changed models into their tabs.
+1. Clear the answers and calculate everything, which collects the waiting queries.
+2. Load the **calculated values** into a `:memory:` database (all-numeric columns get `NUMERIC` affinity), with an authorizer that allows only reading.
+3. Run the waiting queries of the lowest step, store their answers, and repeat from 1 until none are waiting. Queries that depend on other answers appear in a later round.
 
 ---
 
@@ -258,6 +259,14 @@ Rows without formulas keep their line count eagerly (`_rowLines`). A row with fo
 ### Renaming a column
 
 `RenameColumn` rewrites formulas **before** changing the header (names must be resolved against the old headers), using `FormulaRewriter`, which works on token positions so the user's spacing is preserved. It raises `StructureChanged` with `ColumnSchemaChanged` only if some formula text actually changed (that is what clears the grid's undo history).
+
+---
+
+### Validations
+
+`GridModel.Validation.cs`. `SetValidationDefinitions` keeps every rule as written and returns only syntax problems (the Text view reports those; loading ignores them). `GetValidationReport()` evaluates each rule with a `RowScope` on every row holding something other than its ID, and caches the report against `_generation`, so the UI can ask on every status update and repaint. A rule that only reaches columns through whole-column totals (`IsWholeTable`) is evaluated once and marks no rows. An unknown name makes the rule *cannot be checked*. Because rules depend on functions without any cell holding a formula, function changes recalculate when `DependsOnFunctions`, not just when there are formula cells. `RenameColumn` rewrites them.
+
+The UI reads the report in three places: `ValidationBanner` (from `MainForm.UpdateStatus`), the red row headers in `GridEditor.OnPaint`, and `MainForm.ConfirmSaveDespiteFailures` before a save.
 
 ---
 
@@ -429,14 +438,14 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
                            PRIMARY KEY (table_name, section, key)) WITHOUT ROWID
   ```
 
-  Today the only section is `functions` (key = function name, value = definition). It is created **only when some table has custom functions**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
+  The sections are `functions` and `validations` (key = name, value = formula text). It is created **only when some table has either**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
 * **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save, when rendering the Text view and after applying edited text; loading and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
 ### TOML: `GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
 
-* **Writing** is hand-rolled: an optional `[functions]` table, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
+* **Writing** is hand-rolled: optional `[functions]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
 * **`HeredocToml`** writes the plainest value form that needs **no escape sequences** (`"..."`, then `'...'`, then a `<<EOT ... EOT` block). That block is *not* real TOML, so `ExpandHeredocs` rewrites them to ordinary strings before the text reaches the parser.
 * **Reading** registers a private `GridModelTomlFormatter` with CsToml. It discovers columns from the keys used in the rows, reads `[functions]` (as a table node, or an inline table), applies functions *before* adding rows, then adds the rows. Formula text is just a string value. A bad `[functions]` entry throws `FormatException`; a bad *formula* does not (the cell shows an error).
 * `FormatErrorMessage` turns CsToml's exceptions into a user message with line numbers.
@@ -562,7 +571,7 @@ Add an icon in `ToolbarIcons`, create it with `CreateToolbarButton` in the `Main
 dotnet run
 ```
 
-It prints failures with expected/actual values and a total (about 740 checks, and exit code 1 if any fail). It compiles `Data/TableEntry.cs`, `SampleTables.cs` and `FunctionLibrary.cs` as well as `Model/**`. It covers:
+It prints failures with expected/actual values and a total (about 620 checks, and exit code 1 if any fail). It compiles `Data/TableEntry.cs`, `SampleTables.cs` and `FunctionLibrary.cs` as well as `Model/**`. It covers:
 
 | Area | Examples |
 |---|---|

@@ -12,15 +12,16 @@ namespace Exceler;
 /// </para>
 /// <para>
 /// Per-table settings that aren't cell data live in one generic key/value table, <c>table_meta</c>, created only when
-/// there is something to put in it. Today the only section is <c>functions</c> (a table's custom functions, one row per
-/// function: key = name, value = definition). A table that has this name but a different structure is left alone and
-/// is loaded as an ordinary sheet.
+/// there is something to put in it. Its sections are <c>functions</c> (a table's custom functions) and
+/// <c>validations</c> (its validation rules), one row per entry: key = name, value = formula text. A table that has this
+/// name but a different structure is left alone and is loaded as an ordinary sheet.
 /// </para>
 /// </remarks>
 internal static class SqliteTableStore
 {
     private const string MetaTableName = "table_meta";
     private const string FunctionsSection = "functions";
+    private const string ValidationsSection = "validations";
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
@@ -50,16 +51,21 @@ internal static class SqliteTableStore
 
         // Our own metadata table is not a sheet. One that merely shares the name stays a sheet.
         var functions = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var validations = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         if (GetMetaTableState(connection, null) == MetaTableState.Ours)
         {
             tableNames.RemoveAll(name => string.Equals(name, MetaTableName, StringComparison.OrdinalIgnoreCase));
-            ReadFunctionDefinitions(connection, functions);
+            ReadSection(connection, FunctionsSection, functions);
+            ReadSection(connection, ValidationsSection, validations);
         }
 
         foreach (string tableName in tableNames)
         {
             functions.TryGetValue(tableName, out var definitions);
-            tables.Add(new TableEntry(tableName, LoadTable(connection, tableName, definitions)));
+            var model = LoadTable(connection, tableName, definitions);
+            if (validations.TryGetValue(tableName, out var rules))
+                model.SetValidationDefinitions(rules);
+            tables.Add(new TableEntry(tableName, model));
         }
 
         return tables;
@@ -245,13 +251,13 @@ internal static class SqliteTableStore
             : MetaTableState.Foreign;
     }
 
-    private static void ReadFunctionDefinitions(
-        SQLiteConnection connection, Dictionary<string, List<KeyValuePair<string, string>>> byTable)
+    private static void ReadSection(
+        SQLiteConnection connection, string section, Dictionary<string, List<KeyValuePair<string, string>>> byTable)
     {
         using var command = connection.CreateCommand();
         command.CommandText =
             $"SELECT table_name, key, value FROM {QuoteIdentifier(MetaTableName)} WHERE section = @section ORDER BY table_name, key";
-        command.Parameters.AddWithValue("@section", FunctionsSection);
+        command.Parameters.AddWithValue("@section", section);
 
         using var reader = command.ExecuteReader();
         while (reader.Read())
@@ -264,26 +270,26 @@ internal static class SqliteTableStore
     }
 
     /// <summary>
-    /// Stores each written table's custom functions. The metadata table is only created when some table has functions,
-    /// so a file without any stays free of it. Rows of tables that no longer exist are removed.
+    /// Stores each written table's custom functions and validations. The metadata table is only created when some table
+    /// has either, so a file without any stays free of it. Rows of tables that no longer exist are removed.
     /// </summary>
     private static void WriteMeta(SQLiteConnection connection, SQLiteTransaction transaction, IReadOnlyList<TableEntry> tables)
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
-        bool anyFunctions = written.Any(t => t.Model.FunctionDefinitions.Count > 0);
+        bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0);
         string meta = QuoteIdentifier(MetaTableName);
 
         switch (GetMetaTableState(connection, transaction))
         {
             case MetaTableState.Foreign:
-                if (anyFunctions)
+                if (anyEntries)
                     throw new InvalidOperationException(
-                        $"The custom functions cannot be saved because the database already has a table named \"{MetaTableName}\" " +
+                        $"The custom functions and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
                         "with a different structure. Rename that table and save again.");
                 return;
 
             case MetaTableState.Missing:
-                if (!anyFunctions) return;
+                if (!anyEntries) return;
                 using (var create = connection.CreateCommand())
                 {
                     create.Transaction = transaction;
@@ -297,32 +303,42 @@ internal static class SqliteTableStore
 
         foreach (var (tableName, model) in written)
         {
-            using (var delete = connection.CreateCommand())
-            {
-                delete.Transaction = transaction;
-                delete.CommandText = $"DELETE FROM {meta} WHERE table_name = @table AND section = @section";
-                delete.Parameters.AddWithValue("@table", tableName);
-                delete.Parameters.AddWithValue("@section", FunctionsSection);
-                delete.ExecuteNonQuery();
-            }
-
-            foreach (var (name, definition) in model.FunctionDefinitions)
-            {
-                using var insert = connection.CreateCommand();
-                insert.Transaction = transaction;
-                insert.CommandText = $"INSERT OR REPLACE INTO {meta} (table_name, section, key, value) VALUES (@table, @section, @key, @value)";
-                insert.Parameters.AddWithValue("@table", tableName);
-                insert.Parameters.AddWithValue("@section", FunctionsSection);
-                insert.Parameters.AddWithValue("@key", name);
-                insert.Parameters.AddWithValue("@value", definition);
-                insert.ExecuteNonQuery();
-            }
+            WriteSection(connection, transaction, tableName, FunctionsSection, model.FunctionDefinitions);
+            WriteSection(connection, transaction, tableName, ValidationsSection, model.ValidationDefinitions);
         }
 
         using var cleanup = connection.CreateCommand();
         cleanup.Transaction = transaction;
         cleanup.CommandText = $"DELETE FROM {meta} WHERE table_name NOT IN (SELECT name FROM sqlite_master WHERE type = 'table')";
         cleanup.ExecuteNonQuery();
+    }
+
+    /// <summary>Replaces one table's rows of one section of the metadata table.</summary>
+    private static void WriteSection(
+        SQLiteConnection connection, SQLiteTransaction transaction, string tableName, string section,
+        IReadOnlyList<KeyValuePair<string, string>> entries)
+    {
+        string meta = QuoteIdentifier(MetaTableName);
+        using (var delete = connection.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = $"DELETE FROM {meta} WHERE table_name = @table AND section = @section";
+            delete.Parameters.AddWithValue("@table", tableName);
+            delete.Parameters.AddWithValue("@section", section);
+            delete.ExecuteNonQuery();
+        }
+
+        foreach (var (name, value) in entries)
+        {
+            using var insert = connection.CreateCommand();
+            insert.Transaction = transaction;
+            insert.CommandText = $"INSERT OR REPLACE INTO {meta} (table_name, section, key, value) VALUES (@table, @section, @key, @value)";
+            insert.Parameters.AddWithValue("@table", tableName);
+            insert.Parameters.AddWithValue("@section", section);
+            insert.Parameters.AddWithValue("@key", name);
+            insert.Parameters.AddWithValue("@value", value);
+            insert.ExecuteNonQuery();
+        }
     }
 
     /// <summary>

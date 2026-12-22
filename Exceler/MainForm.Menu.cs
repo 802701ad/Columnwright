@@ -50,8 +50,11 @@ namespace Exceler
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),
                 Item("&Text", () => PerspectiveTabs.SelectedTab = tabPageText));
 
+            var help = DropDown("&Help",
+                Item("&User Guide", ShowUserGuide, "F1"));
+
             var menu = new MenuStrip { Dock = DockStyle.Top };
-            menu.Items.AddRange(new ToolStripItem[] { file, edit, table, data, view });
+            menu.Items.AddRange(new ToolStripItem[] { file, edit, table, data, view, help });
             return menu;
         }
 

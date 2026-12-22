@@ -22,7 +22,7 @@ namespace Exceler;
 /// that discards those vectors and, lazily, every cached row that used one; rows that used none keep their cache.
 /// </para>
 /// </remarks>
-public sealed class GridModel
+public sealed partial class GridModel
 {
     public const int MinColumnWidth = 20;
     public const int MinRowHeight = 10;
@@ -163,6 +163,7 @@ public sealed class GridModel
         if (_columns[column].Header == header) return;
 
         // Names are resolved against the old headers, so the rewrite happens before the header changes.
+        RenameInValidations(column, header);
         bool rewritten = Links.RewriteLookups(this, column, header);
         var rewrites = new Dictionary<string, string>(StringComparer.Ordinal); // identical formulas are rewritten once
         for (int r = 0; r < _rows.Count; r++)
@@ -269,53 +270,18 @@ public sealed class GridModel
     public string? GetCellError(int row, int column) =>
         FormulaSyntax.IsFormula(_rows[row][column]) ? ResultsFor(row).Cells[column].Error : null;
 
-    /// <summary>The statement an SQL(...) cell is waiting to run, or null.</summary>
-    internal SqlStatement? GetSqlStatement(int row, int column) =>
-        FormulaSyntax.IsFormula(_rows[row][column]) ? ResultsFor(row).Cells[column].Statement : null;
-
-    /// <summary>Every statement waiting to run, in row then column order.</summary>
-    internal IEnumerable<SqlStatement> PendingSql()
+    /// <summary>
+    /// Calculates every formula and rule afresh, without telling anyone, so that each SQL() query without an answer is
+    /// noted as waiting. Call <see cref="ForgetResults"/> afterwards to have the table shown again.
+    /// </summary>
+    internal void CalculateAll()
     {
+        RefreshFormulaRows();
         for (int r = 0; r < _rows.Count; r++)
-        {
-            if (_formulaCounts[r] == 0) continue;
-            for (int c = 0; c < _columns.Count; c++)
-                if (GetSqlStatement(r, c) is { } statement)
-                    yield return statement;
-        }
-    }
-
-    /// <summary>A separate copy of the columns, cells, sizes and own functions, with no listeners.</summary>
-    internal GridModel Clone()
-    {
-        var copy = new GridModel();
-        copy.BeginUpdate();
-        foreach (var column in _columns)
-            copy.AddColumn(column.Header, column.Width);
-        copy.SetFunctionDefinitions(_functionDefinitions);
-        for (int r = 0; r < _rows.Count; r++)
-        {
-            copy.AddRow(_rows[r].ToArray());
-            copy._rowHeights[r] = _rowHeights[r];
-        }
-        copy.EndUpdate();
-        return copy;
-    }
-
-    public void RemoveRow(int row)
-    {
-        if (row < 0 || row >= _rows.Count)
-            throw new ArgumentOutOfRangeException(nameof(row));
-
-        for (int c = 0; c < _columns.Count; c++)
-            if (FormulaSyntax.IsFormula(_rows[row][c])) _columnFormulaCounts[c]--;
-        _rows.RemoveAt(row);
-        _rowHeights.RemoveAt(row);
-        _rowLines.RemoveAt(row);
-        _formulaCounts.RemoveAt(row);
-        _results.RemoveAt(row);
-        Touch(); // totals, ranks and neighbours all change
-        RaiseStructureChanged(false, row, columnSchema: true); // undo entries refer to rows by position
+            if (_formulaCounts[r] > 0)
+                ResultsFor(r);
+        _report = null;
+        GetValidationReport();
     }
 
     /// <summary>Sets the cell's source text (a formula if it starts with a single '=').</summary>
@@ -450,7 +416,7 @@ public sealed class GridModel
         {
             var scope = new RowScope(table); // its own scope: the table may be in the middle of calculating another row
             scope.Reset(target.Row);
-            return scope.Cell(column).WithoutStatement();
+            return scope.Cell(column);
         }
         finally
         {
@@ -537,7 +503,7 @@ public sealed class GridModel
         _functionDefinitions = list;
         var problems = RebuildFunctions();
 
-        if (_formulaCounts.Any(n => n > 0))
+        if (DependsOnFunctions)
         {
             RefreshFormulaRows();
             RaiseStructureChanged(false, 0); // results (and perhaps row heights) changed; relayout and repaint
@@ -562,12 +528,14 @@ public sealed class GridModel
         _sharedDefinitions = list;
         RebuildFunctions();
 
-        if (_formulaCounts.Any(n => n > 0))
+        if (DependsOnFunctions)
         {
             RefreshFormulaRows();
             RaiseStructureChanged(false, 0);
         }
     }
+
+    private bool DependsOnFunctions => _validations.Count > 0 || _formulaCounts.Any(n => n > 0);
 
     /// <summary>Rebuilds the table of callable functions from the table's own and the shared ones. Returns the problems with the table's own.</summary>
     private List<string> RebuildFunctions()
@@ -593,7 +561,7 @@ public sealed class GridModel
     // ── evaluation ──────────────────────────────────────────────────────
 
     /// <summary>The outcome of one formula cell as shown: its text and, if it is an error, the explanation.</summary>
-    private readonly record struct CellResult(string? Display, string? Error, SqlStatement? Statement = null);
+    private readonly record struct CellResult(string? Display, string? Error);
 
     /// <summary>The computed cells of one row, and what it takes for them to stay valid.</summary>
     private sealed class RowResult
@@ -683,7 +651,7 @@ public sealed class GridModel
             {
                 var value = scope.Cell(c);
                 text = value.ToDisplay();
-                results[c] = new CellResult(text, value.IsError ? value.Detail ?? text : null, value.Statement);
+                results[c] = new CellResult(text, value.IsError ? value.Detail ?? text : null);
             }
             else
             {
@@ -775,7 +743,7 @@ public sealed class GridModel
     /// every cell in the loop reports as #CYCLE! with the path. It also answers the row's analytic calls, using the
     /// table's shared vectors.
     /// </summary>
-    private sealed class RowScope : IReferenceResolver, IAnalyticHost, ILookupHost
+    private sealed class RowScope : IReferenceResolver, IAnalyticHost, ILookupHost, ISqlHost
     {
         private readonly GridModel _model;
         private readonly FormulaEvaluator _evaluator;
@@ -823,10 +791,12 @@ public sealed class GridModel
             int column = _model.ResolveColumn(name);
             return column < 0
                 ? FormulaValue.Error(FormulaErrors.Name, _model.DescribeUnknownColumn(name))
-                : Cell(column).WithoutStatement();
+                : Cell(column);
         }
 
         public FormulaValue Lookup(string id, string column) => _model.LookupValue(id, column);
+
+        public FormulaValue Query(SqlStatement statement) => _model.Links.Sql.Ask(statement);
 
         public AnalyticResult Lookup(CallNode call, AnalyticFunction function)
         {

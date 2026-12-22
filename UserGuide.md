@@ -18,9 +18,10 @@ This guide is organised by task. If you just want to see what it can do, start w
 10. [Analytic functions: looking at other rows](#10-analytic-functions-looking-at-other-rows)
 11. [Custom functions and the library](#11-custom-functions-and-the-library)
 12. [Running SQL](#12-running-sql)
-13. [Keyboard and mouse cheat sheet](#13-keyboard-and-mouse-cheat-sheet)
-14. [Limits and things to know](#14-limits-and-things-to-know)
-15. [Troubleshooting](#15-troubleshooting)
+13. [Validations](#13-validations)
+14. [Keyboard and mouse cheat sheet](#14-keyboard-and-mouse-cheat-sheet)
+15. [Limits and things to know](#15-limits-and-things-to-know)
+16. [Troubleshooting](#16-troubleshooting)
 
 ---
 
@@ -37,7 +38,7 @@ The demonstration file has ten tables, shown as tabs along the bottom of the win
 | **Custom functions** | Three functions defined for that one table (`Margin`, `Tier`, `WithVat`) and used in its formulas. |
 | **Library** | 71 ready-made functions (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `ZScore`...) shared by *every* table. Each is written out in plain sight, with an example and a live result. Add your own in the blank rows. |
 | **Using the library** | The library at work on a small sales ledger: dates, shares of total, changes, z-scores, running shares, conditional totals. |
-| **Stock**, **Sales**, **Reorders** | `SQL()` statements that run when you ask, one step after another ([Running SQL](#12-running-sql)). |
+| **Stock**, **Sales**, **Reorders**, **Queries** | `SQL()` formulas, which show the answer to a query when you press F9 ([Running SQL](#12-running-sql)). The first three also have [validation rules](#13-validations): type `-1` into OnHand on **Stock** to see the red banner. |
 | **Function reference** | Every built-in function with its usage, a description and a working example. |
 | **SampleData** | A large table (5,000 rows, 18 columns) to scroll around in. It contains no formulas. |
 
@@ -49,7 +50,7 @@ The demonstration file has ten tables, shown as tabs along the bottom of the win
 4. Open **Analytics** and click through the columns to see what each analytic function does.
 5. Open **Library**, change a definition (say `Clamp`), then look at **Using the library**: every table that uses the function has changed.
 6. Open the **Text** view (the second tab at the top) on **Custom functions** to see its `[functions]` section.
-7. Open **Stock** and press **F9** (Data → Execute SQL). Read the preview, choose **Yes**, and see what changed in Stock, Sales and Reorders.
+7. Open **Stock** and press **F9** (Data → Execute SQL). The `#SQL?` cells fill in with what the other tables say.
 
 > **To get a fresh copy of the demonstration data,** close Exceler and delete `file.sqlite` from the program's folder. The next start creates it again. (**File → New from Samples** gives you the example tables, without `SampleData`, as a new unsaved file and leaves `file.sqlite` alone.) Any changes you made to that file are lost, so use *Save As* first if you want to keep it.
 
@@ -219,7 +220,7 @@ Net = "=Qty * [Unit price]"
 
 - Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
-- The optional `[functions]` section holds this table's custom functions.
+- The optional `[functions]` section holds this table's custom functions, and the optional `[validations]` section its [validation rules](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
 
   ```toml
@@ -467,7 +468,7 @@ Exceler has **83 built-in functions**: 61 ordinary ones and 22 analytic ones. Th
 
 | Function | What it does | Example |
 |---|---|---|
-| `SQL(statement [, value, ...] [STEP n])` | A statement that waits until you choose Execute SQL. See [Running SQL](#12-running-sql). | `=SQL("UPDATE Stock SET OnHand = OnHand - ? WHERE Sku = ?", Qty, Sku STEP 1)` |
+| `SQL(query [, value, ...] [STEP n])` | The answer of a `SELECT` over your tables, filled in by Execute SQL. See [Running SQL](#12-running-sql). | `=SQL("SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?", Sku)` |
 
 ### Analytic
 
@@ -632,33 +633,30 @@ What follows from that:
 ### Where they are saved
 
 - **The library** is an ordinary table: it is saved with the file like any other, and appears in the Text view as rows.
-- **A table's own functions** are stored in a small table named `table_meta`, created only when some table has its own functions. Exceler doesn't show it as a sheet. If your database already has an unrelated table with that name and a different layout, Exceler leaves it alone, and saving a table that has its own functions then stops with an explanation.
+- **A table's own functions** are stored in a small table named `table_meta`, created only when some table has its own functions or validations. Exceler doesn't show it as a sheet. If your database already has an unrelated table with that name and a different layout, Exceler leaves it alone, and saving a table that has its own functions then stops with an explanation.
 - Library functions are **not** part of any other table's Text view or `[functions]` section.
 
 ---
 
 ## 12. Running SQL
 
-There are two ways. `SQL()` formulas **change your tables** when you ask; **Run SQL** is for **looking** at them.
+There are two ways, and both only **look**: neither changes your tables. `SQL()` puts an answer in a cell; **Run SQL** shows results in a window.
 
-### Statements in cells: SQL()
+### Queries in cells: SQL()
 
 ```
-=SQL("UPDATE Stock SET OnHand = OnHand - ? WHERE Sku = ?", Qty, Sku STEP 1)
+=SQL("SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?", Sku)
 ```
 
-Calculating never runs anything: the cell just shows the statement and its values. **Data → Execute SQL** (toolbar, or **F9**) runs every statement in every table.
+`SQL()` is a formula like any other: the cell stores the formula and shows the answer. The one difference is that queries wait until you choose **Data → Execute SQL** (toolbar, or **F9**), which runs them all in every table. Until then the cell shows `#SQL?`, and so does any formula that uses it.
 
-- **Values.** Each `?` takes the next value after the statement. They are passed to SQL as values, so quotes in your data are harmless. A blank is passed as `NULL`.
-- **Order.** `STEP n` sets when a statement runs: lower first, 1 if omitted. Within a step, statements run in table, row, then column order.
-- **Formulas run first, and again between steps.** SQL reads formula *results*. A step sees what earlier steps changed, including which `SQL()` cells now have something to run. Everything within one step is decided before the step starts.
-- **Conditions.** `=IF(Status = "new", SQL(...), "")` runs only for new rows. Have a later step change the condition, and the statement won't run twice.
-- **Preview, then apply.** You are shown how many rows would be updated, added and deleted, and nothing happens unless you choose **Yes**. The file changes only when you **Save**. It cannot be undone with Ctrl+Z; to discard, close without saving.
-- **All or nothing.** If any statement fails, nothing changes.
-- **Formulas are protected.** A statement that would overwrite a formula cell is refused. A row added by SQL gets a column's formula when every filled cell of that column holds the same one.
-- **Rows only.** `SELECT`, `INSERT`, `UPDATE` and `DELETE` are allowed, one statement per cell. Creating, altering or dropping tables is not. SQL sees the open tables and their columns, not keys or indexes of the file.
+- **One value.** A query must give one column and at most one row; total the rows or end with `LIMIT 1`. If it finds nothing, the cell is blank. The answer can be calculated with: `=OnHand - SQL(...)`.
+- **Values.** Each `?` takes the next value after the query. They are passed to SQL as values, so quotes in your data are harmless. A blank is passed as `NULL`.
+- **Formulas run first.** A query reads what the tables show, formula results included. A query whose value comes from another query waits for that answer by itself.
+- **Order.** `STEP n` sets when a query runs: lower first, 1 if omitted. Give a query a higher step when it reads a column that other queries fill in.
+- **Answers are not saved** and are not updated by edits. If a value passed to a query changes, its cell shows `#SQL?` again; if only the table it reads changes, press **F9** again.
+- **SELECT only,** one statement per cell. A query that fails shows `#SQL!`; select the cell to see why.
 - **Numbers.** A column whose values are all plain numbers compares as numbers. Any other column, including codes such as `007`, compares as text.
-- `SQL()` must be what the cell gives (or a branch of `IF`); it cannot be joined or calculated with.
 - Quote names that are SQL words or contain spaces: `[Order]`, `"Unit price"`. Inside a formula's text, write a double quote twice.
 
 ### Looking: Run SQL
@@ -688,7 +686,32 @@ ORDER BY total DESC;
 
 ---
 
-## 13. Keyboard and mouse cheat sheet
+## 13. Validations
+
+A **validation** is a rule that a table has to meet. While any rule is not met, a big red banner is shown over that table.
+
+Write rules in the table's [Text view](#7-the-text-view), in a `[validations]` section above the rows. Each line is `"what the banner should say" = "formula"`:
+
+```toml
+[validations]
+"Stock cannot be negative" = "OnHand >= 0"
+"Each SKU appears once" = "COLUMN_COUNT(Sku BY Sku) = 1"
+"Debits equal credits" = "COLUMN_SUM(Debit) = COLUMN_SUM(Credit)"
+Status = 'Status = "open" OR Status = "closed"'
+```
+
+- A rule is an ordinary formula (the leading `=` is optional). It is met when it gives a number other than 0, as the condition of `IF` does. It can use the table's columns, built-in functions, analytic functions, the table's own functions, library functions and `LookupByID`.
+- **Row rules** are checked on every row that has something in it (a row holding only its `ID` counts as blank). The banner lists the rows that fail, and their row numbers turn red.
+- **Table rules** use columns only inside whole-column totals (`COLUMN_SUM`, `COLUMN_COUNT`, `ROW_COUNT`..., without `BY`). They are checked once, and the banner says the table as a whole does not meet them; no row is marked. In a table with no filled rows, nothing is checked.
+- A rule that gives an error fails. A rule that names an unknown column or function is shown as *cannot be checked*, with the reason.
+- The banner shows up to five rules; rest the mouse on it to see all of them and their formulas.
+- **Saving** while any table has a failing rule asks **Save anyway?** first.
+- Renaming a column rewrites the rules that use it (but not the `.Column` of a `LookupByID` inside a rule). Dropping a column that a rule uses asks you to confirm.
+- Rules are saved with the file, in the same `table_meta` table as a table's own functions. Validations never block editing.
+
+---
+
+## 14. Keyboard and mouse cheat sheet
 
 ### Anywhere
 
@@ -742,14 +765,14 @@ ORDER BY total DESC;
 
 ---
 
-## 14. Limits and things to know
+## 15. Limits and things to know
 
 - **No Add Row / Delete Row in the grid.** Use the [Text view](#7-the-text-view) to add rows.
 - **All columns are text.** Numbers are stored as text and treated as numbers when a formula or comparison needs them.
 - **Deleted or renamed tables can linger** after a Save over an existing file; use **Save As** for a clean file ([see Files](#3-files)).
 - **Column widths and row heights aren't saved.**
 - **A table with zero columns isn't saved.** Every table needs at least one column.
-- **Undo covers cell edits only**, not column, table or Execute SQL changes, and is cleared on table switches and column changes.
+- **Undo covers cell edits only**, not column or table changes, and is cleared on table switches and column changes.
 - **Whole tables are held in memory.** Very large files take memory in proportion to their size.
 - **Analytic functions can't refer to their own column** (see [section 10](#10-analytic-functions-looking-at-other-rows)), so recurrences like `previous balance + amount` need `RUNNING_SUM`.
 - **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.
@@ -760,7 +783,7 @@ ORDER BY total DESC;
 
 ---
 
-## 15. Troubleshooting
+## 16. Troubleshooting
 
 | Problem | What to try |
 |---|---|

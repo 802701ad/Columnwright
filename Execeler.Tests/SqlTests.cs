@@ -1,6 +1,6 @@
 namespace Exceler;
 
-/// <summary>SQL(...) statements: what a cell holds, and what running them does.</summary>
+/// <summary>SQL(...) formulas: what they show before and after Execute SQL.</summary>
 internal static class SqlTests
 {
     private static Action<string, object?, object?> Check = null!;
@@ -30,73 +30,71 @@ internal static class SqlTests
     private static void Cells()
     {
         var m = Sheet(new[] { "Sku", "Qty", "out" }, new[] { "007", "5", "" });
-        SqlStatement? Statement(string formula) { m.SetCell(0, 2, formula); return m.GetSqlStatement(0, 2); }
         string Why(string formula) { m.SetCell(0, 2, formula); return m.GetCellError(0, 2) ?? "(no error)"; }
+        string Shows(string formula)
+        {
+            m.SetCell(0, 2, formula);
+            SqlExecution.Run(new[] { new TableEntry("T", m) });
+            return m.GetCell(0, 2);
+        }
 
-        var s = Statement("=SQL(\"UPDATE t SET q = ? WHERE k = ?\", Qty, Sku STEP 2)")!;
-        Check("sql: step", s.Step, 2);
-        Check("sql: a number parameter", s.Parameters[0], 5L);
-        Check("sql: leading zeros stay text", s.Parameters[1], "007");
-        Check("sql: preview", m.GetCell(0, 2), "SQL step 2: UPDATE t SET q = ? WHERE k = ?  [5, '007']");
-        Check("sql: default step", Statement("=SQL(\"DELETE FROM t\")")!.Step, 1);
-        Check("sql: IF false gives none", Statement("=IF(Qty > 9, SQL(\"DELETE FROM t\"), \"\")"), null);
-        Check("sql: parameter count", Why("=SQL(\"DELETE FROM t WHERE a = ?\")").Contains("1 ? parameter"), true);
-        Check("sql: a ? in quotes is not one", Why("=SQL(\"DELETE FROM t WHERE a = '?'\")"), "(no error)");
-        Check("sql: one statement", Why("=SQL(\"DELETE FROM t; DELETE FROM u\")").Contains("one statement"), true);
-        Check("sql: cannot be calculated with", Why("=SQL(\"DELETE FROM t\") || \"x\"").Contains("cannot be calculated"), true);
-        Check("sql: bad step", Why("=SQL(\"DELETE FROM t\" STEP 1.5)").Contains("whole number"), true);
-        Check("sql: a column called Step", Why("=SQL(\"DELETE FROM t WHERE a = ?\", Qty) "), "(no error)");
+        Check("sql: nothing runs by itself", Why("=SQL(\"SELECT ?\", Qty)").StartsWith("Not run yet"), true);
+        Check("sql: shows the waiting mark", m.GetCell(0, 2), "#SQL?");
+        Check("sql: a number", Shows("=SQL(\"SELECT SUM(Qty) FROM T\")"), "5");
+        Check("sql: a parameter", Shows("=SQL(\"SELECT ? * 2\", Qty)"), "10");
+        Check("sql: leading zeros stay text", Shows("=SQL(\"SELECT Qty FROM T WHERE Sku = ?\", Sku)"), "5");
+        Check("sql: can be calculated with", Shows("=SQL(\"SELECT 2\") * 10 || \"!\""), "20!");
+        Check("sql: nothing found is blank", Shows("=SQL(\"SELECT Sku FROM T WHERE Qty > 9\")"), "");
+        Check("sql: a query inside a query's value", Shows("=SQL(\"SELECT ? + 1\", SQL(\"SELECT 1\"))"), "2");
+        Check("sql: parameter count", Why("=SQL(\"SELECT ?\")").Contains("1 ? parameter"), true);
+        Check("sql: a ? in quotes is not one", Shows("=SQL(\"SELECT '?'\")"), "?");
+        Check("sql: one statement", Why("=SQL(\"SELECT 1; SELECT 2\")").Contains("one statement"), true);
+        Check("sql: bad step", Why("=SQL(\"SELECT 1\" STEP 1.5)").Contains("whole number"), true);
 
-        var other = Sheet(new[] { "Step", "out", "copy" }, new[] { "3", "=SQL(\"DELETE FROM t WHERE a = ?\", Step STEP Step)", "=out" });
-        Check("sql: STEP and a column called Step", other.GetSqlStatement(0, 1)?.Step, 3);
-        Check("sql: a reference is only text", other.GetSqlStatement(0, 2), null);
+        var other = Sheet(new[] { "Step", "out" }, new[] { "3", "=SQL(\"SELECT ?\", Step STEP Step)" });
+        SqlExecution.Run(new[] { new TableEntry("T", other) });
+        Check("sql: STEP and a column called Step", other.GetCell(0, 1), "3");
         other.RenameColumn(0, "N");
-        Check("sql: rename leaves STEP", other.GetSource(0, 1), "=SQL(\"DELETE FROM t WHERE a = ?\", N STEP N)");
+        Check("sql: rename leaves STEP", other.GetSource(0, 1), "=SQL(\"SELECT ?\", N STEP N)");
+        other.SetCell(0, 0, "4");
+        Check("sql: a changed value waits again", other.GetCell(0, 1), "#SQL?");
     }
 
     private static void Sample()
     {
         var tables = SampleTables.Create();
-        GridModel In(IReadOnlyList<TableEntry> all, string name) => all.First(t => t.Name == name).Model;
-        Check("sample: nothing to reorder yet", Column(In(tables, "Stock"), "Reorder"), "0|0|0|0");
-
+        GridModel In(string name) => tables.First(t => t.Name == name).Model;
         var result = SqlExecution.Run(tables);
-        var stock = In(result.Tables, "Stock");
-        var reorders = In(result.Tables, "Reorders");
-        Check("sample: changed tables", string.Join(",", result.ChangedTables), "Stock,Sales,Reorders");
-        Check("sample: step 1 took stock", Column(stock, "OnHand"), "8|40|16|80");
-        Check("sample: step 2 saw the new stock", Column(reorders, "Sku"), "F-1|W-1|S-1");
-        Check("sample: order quantities", Column(reorders, "Qty"), "30|12|24");
-        Check("sample: new rows get the column formula", Column(reorders, "Size"), "large|small|large");
-        Check("sample: on order", Column(stock, "OnOrder"), "12|0|24|0");
-        Check("sample: step 3", Column(In(result.Tables, "Sales"), "Status"), "shipped|shipped|shipped|shipped");
-        Check("sample: formulas are still formulas", stock.IsFormula(0, stock.ResolveColumn("Reorder")), true);
-        Check("sample: originals untouched", Column(In(tables, "Stock"), "OnHand"), "12|40|22|90");
-        Check("sample: nothing left to run", SqlExecution.HasStatements(result.Tables), false);
+        Check("sample: nothing failed", result.Failed, 0);
+        Check("sample: sold", Column(In("Stock"), "Sold"), "4|5|6|10");
+        Check("sample: available", Column(In("Stock"), "Available"), "8|35|16|80");
+        Check("sample: on order", Column(In("Stock"), "OnOrder"), "10|0|0|0");
+        Check("sample: reorder", Column(In("Stock"), "Reorder"), "0|0|24|0");
+        Check("sample: names", Column(In("Sales"), "Item"), "Gadget|Widget|Sprocket|Flange");
+        Check("sample: answers", Column(In("Queries"), "Answer"), "25|F-1|2");
+        Check("sample: details", Column(In("Queries"), "Detail"), "|10|Widget, Sprocket");
+        Check("sample: cells still hold formulas", In("Stock").IsFormula(0, In("Stock").ResolveColumn("Sold")), true);
     }
 
     private static void Rules()
     {
-        TableEntry Data() => new("Data", Sheet(new[] { "n", "code", "double" },
-            new[] { "9", "007", "=n * 2" }, new[] { "10", "008", "=n * 2" }));
-        TableEntry Run(string statement) => new("Run", Sheet(new[] { "go" }, new[] { statement }));
-        string Fails(string statement)
+        var data = Sheet(new[] { "n", "code" }, new[] { "9", "007" }, new[] { "10", "008" });
+        var ask = Sheet(new[] { "q" }, new[] { "" });
+        var tables = new[] { new TableEntry("Data", data), new TableEntry("Ask", ask) };
+        string Shows(string query)
         {
-            try { SqlExecution.Run(new[] { Data(), Run(statement) }); return "(ran)"; }
-            catch (SqlExecutionException ex) { return ex.Message; }
+            ask.SetCell(0, 0, query);
+            SqlExecution.Run(tables);
+            return ask.GetCellError(0, 0) ?? ask.GetCell(0, 0);
         }
-        GridModel After(string statement) => SqlExecution.Run(new[] { Data(), Run(statement) }).Tables[0].Model;
 
-        Check("rules: numbers compare as numbers", Column(After("=SQL(\"DELETE FROM Data WHERE n > ?\", 9)"), "n"), "9");
-        Check("rules: codes stay text", Column(After("=SQL(\"UPDATE Data SET n = 1 WHERE code = ?\", \"007\")"), "n"), "1|10");
-        Check("rules: results recalculate", Column(After("=SQL(\"UPDATE Data SET n = n + 1\")"), "double"), "20|22");
-        Check("rules: formula results can be read", Column(After("=SQL(\"UPDATE Data SET n = double\")"), "n"), "18|20");
-        Check("rules: delete everything", After("=SQL(\"DELETE FROM Data\")").RowCount, 0);
-        Check("rules: text starting with = is not a formula", Column(After("=SQL(\"UPDATE Data SET code = '=x'\")"), "code"), "=x|=x");
-        Check("rules: formula not overwritten", Fails("=SQL(\"UPDATE Data SET double = 1\")").Contains("overwrite a formula"), true);
-        Check("rules: nor given to a new row", Fails("=SQL(\"INSERT INTO Data (n, double) VALUES (1, 1)\")").Contains("calculated column"), true);
-        Check("rules: no dropping", Fails("=SQL(\"DROP TABLE Data\")").Contains("Only statements"), true);
-        Check("rules: no attaching", Fails("=SQL(\"ATTACH 'x.db' AS x\")").Contains("Only statements"), true);
-        Check("rules: a bad statement says so", Fails("=SQL(\"DELETE FROM Nowhere\")").Contains("Nowhere"), true);
+        Check("rules: numbers compare as numbers", Shows("=SQL(\"SELECT COUNT(*) FROM Data WHERE n > ?\", 9)"), "1");
+        Check("rules: no deleting", Shows("=SQL(\"DELETE FROM Data\")").Contains("only ask"), true);
+        Check("rules: no updating", Shows("=SQL(\"UPDATE Data SET n = 1\")").Contains("only ask"), true);
+        Check("rules: no attaching", Shows("=SQL(\"ATTACH 'x.db' AS x\")").Contains("only ask"), true);
+        Check("rules: the data is untouched", Column(data, "n"), "9|10");
+        Check("rules: one row", Shows("=SQL(\"SELECT n FROM Data\")").Contains("more than one row"), true);
+        Check("rules: one column", Shows("=SQL(\"SELECT n, code FROM Data LIMIT 1\")").Contains("one column"), true);
+        Check("rules: a bad query says so", Shows("=SQL(\"SELECT * FROM Nowhere\")").Contains("Nowhere"), true);
     }
 }

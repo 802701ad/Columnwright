@@ -13,6 +13,7 @@ namespace Exceler
 
         private readonly GridEditor _grid = new() { Dock = DockStyle.Fill };
         private readonly SheetTabBar _tableTabs = new() { Dock = DockStyle.Bottom };
+        private readonly ValidationBanner _validationBanner = new() { Dock = DockStyle.Top };
         private TabControl PerspectiveTabs;
         private TabPage tabPageGrid;
         private TabPage tabPageText;
@@ -55,6 +56,7 @@ namespace Exceler
         private bool _suppressTextChanged;
         private bool _updatingTabs;
         private readonly TableLinks _links = new(); // lets formulas in one table look up rows in the others
+        private UserGuideDialog? _userGuideDialog;
 
         /// <summary>The model of the selected table tab, or null when there is none.</summary>
         private GridModel? CurrentModel => _tableTabs.SelectedTab?.Tag as GridModel;
@@ -75,7 +77,7 @@ namespace Exceler
             _executeButton = new ToolStripButton("Execute SQL", null, (_, _) => ExecuteSql())
             {
                 DisplayStyle = ToolStripItemDisplayStyle.Text,
-                ToolTipText = "Run the statements of every SQL() cell, in STEP order (F9)",
+                ToolTipText = "Run the queries of the SQL() formulas, in STEP order (F9)",
                 Margin = new Padding(1, 1, 2, 1)
             };
             _sqlButton = new ToolStripButton("Run SQL", null, (_, _) => OpenSqlDialog())
@@ -170,6 +172,7 @@ namespace Exceler
 
             // Fill control first, edge-docked controls afterward.
             Controls.Add(PerspectiveTabs);
+            Controls.Add(_validationBanner); // under the toolbar, above both views of the table
             Controls.Add(_toolbar);
             MainMenuStrip = CreateMenu();
             Controls.Add(MainMenuStrip); // added after the toolbar, so it sits above it
@@ -233,8 +236,27 @@ namespace Exceler
                 case Keys.F9:
                     ExecuteSql();
                     return true;
+                case Keys.F1:
+                    ShowUserGuide();
+                    return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void ShowUserGuide()
+        {
+            if (_userGuideDialog is { IsDisposed: false })
+            {
+                if (_userGuideDialog.WindowState == FormWindowState.Minimized)
+                    _userGuideDialog.WindowState = FormWindowState.Normal;
+                _userGuideDialog.BringToFront();
+                _userGuideDialog.Activate();
+                return;
+            }
+
+            _userGuideDialog = new UserGuideDialog();
+            _userGuideDialog.FormClosed += (_, _) => _userGuideDialog = null;
+            _userGuideDialog.Show(this);
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -462,6 +484,7 @@ namespace Exceler
                 if (RowIds.Ensure(updatedModel) && IsTextViewActive)
                     RefreshTextViewFromModel();
                 UpdateFileUiState();
+                UpdateStatus();
                 return true;
             }
             catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
@@ -620,13 +643,19 @@ namespace Exceler
 
             string columnName = model.Columns[columnIndex].Header;
             int referencing = model.CountFormulasReferencing(columnIndex);
-            if (ColumnHasData(model, columnIndex) || referencing > 0)
+            int rules = model.CountValidationsReferencing(columnIndex);
+            if (ColumnHasData(model, columnIndex) || referencing > 0 || rules > 0)
             {
                 string message = $"Drop column \"{columnName}\" and all its values?";
                 if (referencing > 0)
                     message += referencing == 1
                         ? "\n\n1 formula cell refers to this column and will show #NAME? until it is fixed."
                         : $"\n\n{referencing:N0} formula cells refer to this column and will show #NAME? until they are fixed.";
+
+                if (rules > 0)
+                    message += rules == 1
+                        ? "\n\n1 validation refers to this column and will fail until it is fixed."
+                        : $"\n\n{rules:N0} validations refer to this column and will fail until they are fixed.";
 
                 var confirm = MessageBox.Show(
                     this,
@@ -800,28 +829,20 @@ namespace Exceler
             }
         }
 
+        /// <summary>Runs the SQL() queries. Their answers are shown, not stored, so the document is not changed.</summary>
         private void ExecuteSql()
         {
             if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
-
-            var tables = CollectTables();
-            if (!SqlExecution.HasStatements(tables))
-            {
-                MessageBox.Show(this, "No SQL() statements are waiting to run.", "Execute SQL",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
 
             SqlExecutionResult result;
             try
             {
                 Cursor.Current = Cursors.WaitCursor;
-                EnsureRowIds(tables); // rows are matched by ID
-                result = SqlExecution.Run(tables);
+                result = SqlExecution.Run(CollectTables());
             }
-            catch (SqlExecutionException ex)
+            catch (SQLiteException ex)
             {
-                MessageBox.Show(this, $"{ex.Message}\n\nNothing was changed.", "Execute SQL",
+                MessageBox.Show(this, $"Could not run the queries:\n{ex.Message}", "Execute SQL",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -830,44 +851,15 @@ namespace Exceler
                 Cursor.Current = Cursors.Default;
             }
 
-            string summary = string.Join("\n", result.Summary);
-            if (result.ChangedTables.Count == 0)
-            {
-                MessageBox.Show(this, $"{summary}\n\nThe statements changed no data.", "Execute SQL",
+            if (IsTextViewActive)
+                RefreshTextViewFromModel();
+            UpdateStatus();
+
+            if (result.Queries == 0)
+                MessageBox.Show(this, "There are no SQL() formulas to run.", "Execute SQL",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            // Everything so far happened to copies, so this is a preview of exactly what will change.
-            var confirm = MessageBox.Show(this,
-                $"{summary}\n\nApply these changes? They are not saved until you save the file, and cannot be undone with Ctrl+Z.",
-                "Execute SQL", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-            if (confirm != DialogResult.Yes) return;
-
-            ApplyTables(result.Tables);
-        }
-
-        /// <summary>Puts new models in the tabs whose table changed, keeping the current cell.</summary>
-        private void ApplyTables(IReadOnlyList<TableEntry> tables)
-        {
-            int row = _grid.CurrentRow, column = _grid.CurrentColumn;
-            var tabs = _tableTabs.Tabs.Where(tab => tab.Tag is GridModel).ToList();
-            for (int i = 0; i < tabs.Count; i++)
-            {
-                var old = (GridModel)tabs[i].Tag!;
-                if (ReferenceEquals(old, tables[i].Model)) continue;
-                DetachModel(old);
-                AttachModel(tables[i].Model);
-                tabs[i].Tag = tables[i].Model;
-            }
-            RefreshLibrary();
-            if (CurrentModel is { } current && !ReferenceEquals(_grid.Model, current))
-            {
-                _grid.Model = current;
-                _grid.SelectCell(row, column);
-            }
-            MarkDirty();
-            AfterSchemaEdit();
+            else
+                _hint.Text = result.Describe();
         }
 
         private bool WriteCurrentDocument(string targetPath, bool overwriteTarget)
@@ -876,6 +868,7 @@ namespace Exceler
             {
                 var tables = CollectTables();
                 EnsureRowIds(tables);
+                if (!ConfirmSaveDespiteFailures(tables)) return false;
                 SqliteTableStore.Save(targetPath, tables, overwriteTarget);
                 _currentFilePath = targetPath;
                 _isDirty = false;
@@ -888,6 +881,21 @@ namespace Exceler
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
+        }
+
+        /// <summary>When any table fails a validation, asks whether to save it all the same.</summary>
+        private bool ConfirmSaveDespiteFailures(IReadOnlyList<TableEntry> tables)
+        {
+            const int maxLines = 12;
+            var lines = tables
+                .SelectMany(t => t.Model.GetValidationReport().Failures.Select(f => $"{t.Name} - {f.Describe()}"))
+                .ToList();
+            if (lines.Count == 0) return true;
+
+            string list = string.Join("\n", lines.Take(maxLines));
+            if (lines.Count > maxLines) list += $"\n...and {lines.Count - maxLines} more.";
+            return MessageBox.Show(this, $"Some validations are not met:\n\n{list}\n\nSave anyway?", "Validation",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
         /// <summary>Gives every table its ID column and values before it is written.</summary>
@@ -962,6 +970,7 @@ namespace Exceler
         private void ClearTables()
         {
             _grid.CancelEdit();
+            _links.Sql.Clear(); // answers belong to the document they were asked in
             foreach (var tab in _tableTabs.Tabs)
             {
                 if (tab.Tag is GridModel model)
@@ -1070,6 +1079,8 @@ namespace Exceler
         private void UpdateStatus()
         {
             UpdateStatusText();
+            // Checking is cached by the model, so this costs nothing until something changes.
+            _validationBanner.Show(CurrentModel?.GetValidationReport() ?? ValidationReport.Passed);
 
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;

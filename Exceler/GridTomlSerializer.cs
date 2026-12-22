@@ -19,10 +19,14 @@ namespace Exceler;
 /// same in reverse: values are taken verbatim and interpreted by <see cref="GridModel"/>.
 /// </para>
 /// <para>
-/// A table's custom functions live in an optional <c>[functions]</c> section ahead of the rows:
+/// A table's custom functions and validation rules live in optional <c>[functions]</c> and <c>[validations]</c>
+/// sections ahead of the rows:
 /// <code>
 /// [functions]
 /// Margin = "price, cost =&gt; (price - cost) / price"
+///
+/// [validations]
+/// "Stock cannot be negative" = "OnHand &gt;= 0"
 /// </code>
 /// </para>
 /// </remarks>
@@ -46,15 +50,20 @@ public static class GridTomlSerializer
         const string NewLine = "\r\n";
         var sb = new StringBuilder();
 
-        if (model.FunctionDefinitions.Count > 0)
+        AppendSection("functions", model.FunctionDefinitions);
+        AppendSection("validations", model.ValidationDefinitions);
+        if (model.RowCount == 0 && sb.Length > 0) sb.Length -= NewLine.Length; // no rows: no blank line at the end
+
+        void AppendSection(string section, IReadOnlyList<KeyValuePair<string, string>> entries)
         {
-            sb.Append("[functions]").Append(NewLine);
-            foreach (var (name, definition) in model.FunctionDefinitions)
+            if (entries.Count == 0) return;
+            sb.Append('[').Append(section).Append(']').Append(NewLine);
+            foreach (var (name, definition) in entries)
             {
                 HeredocToml.AppendKeyValue(sb, name, definition, NewLine);
                 sb.Append(NewLine);
             }
-            if (model.RowCount > 0) sb.Append(NewLine);
+            sb.Append(NewLine);
         }
 
         for (int r = 0; r < model.RowCount; r++)
@@ -131,7 +140,8 @@ public static class GridTomlSerializer
             var colList = new List<string>();
             var colSet = new HashSet<string>(StringComparer.Ordinal);
             var rowMaps = new List<Dictionary<string, string>>();
-            var functionDefinitions = ReadFunctions(rootNode);
+            var functionDefinitions = ReadSection(rootNode, "functions", "function", "x => x * 2");
+            var validations = ReadSection(rootNode, "validations", "validation", "Qty >= 0");
 
             // First pass over records: collect all implicit columns and cell values.
             var rowsNode = rootNode["rows"u8];
@@ -171,6 +181,7 @@ public static class GridTomlSerializer
             if (_borrowedFunctions != null)
                 model.SetSharedFunctionDefinitions(_borrowedFunctions);
             var problems = model.SetFunctionDefinitions(functionDefinitions);
+            problems = problems.Concat(model.SetValidationDefinitions(validations)).ToList();
             if (problems.Count > 0)
                 throw new FormatException(string.Join("\n", problems));
 
@@ -213,26 +224,30 @@ public static class GridTomlSerializer
             writer.EndScope();
         }
 
-        /// <summary>Reads the optional [functions] table: each key is a function name, each value its definition text.</summary>
-        private static List<KeyValuePair<string, string>> ReadFunctions(TomlDocumentNode rootNode)
+        /// <summary>Reads an optional table such as [functions]: each key is a name, each value its formula text.</summary>
+        private static List<KeyValuePair<string, string>> ReadSection(
+            TomlDocumentNode rootNode, string section, string what, string example)
         {
-            var functions = new List<KeyValuePair<string, string>>();
+            var entries = new List<KeyValuePair<string, string>>();
 
-            var functionsNode = rootNode["functions"u8];
-            if (!functionsNode.HasValue) return functions;
+            var sectionNode = rootNode[Encoding.UTF8.GetBytes(section)];
+            if (!sectionNode.HasValue) return entries;
 
-            if (functionsNode.HasNodeOnly)
+            FormatException NotAString(string name) =>
+                new($"The {what} '{name}' must be a string such as: {name} = \"{example}\"");
+
+            if (sectionNode.HasNodeOnly)
             {
-                // A [functions] header: its entries are child nodes.
-                foreach (var entry in functionsNode)
+                // A [section] header: its entries are child nodes.
+                foreach (var entry in sectionNode)
                 {
                     string name = entry.Key.TryGetString(out string key) ? key : string.Empty;
                     if (!entry.Value.TryGetString(out string definition))
                         throw NotAString(name);
-                    functions.Add(new KeyValuePair<string, string>(name, definition));
+                    entries.Add(new KeyValuePair<string, string>(name, definition));
                 }
             }
-            else if (functionsNode.TryGetObject(out var obj) && obj is IDictionary<object, object> dict)
+            else if (sectionNode.TryGetObject(out var obj) && obj is IDictionary<object, object> dict)
             {
                 // An inline table:  functions = { Twice = "x => x * 2" }
                 foreach (var kv in dict)
@@ -240,19 +255,16 @@ public static class GridTomlSerializer
                     string name = Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty;
                     if (kv.Value is not string definition)
                         throw NotAString(name);
-                    functions.Add(new KeyValuePair<string, string>(name, definition));
+                    entries.Add(new KeyValuePair<string, string>(name, definition));
                 }
             }
             else
             {
-                throw new FormatException("'functions' must be a TOML table ([functions]).");
+                throw new FormatException($"'{section}' must be a TOML table ([{section}]).");
             }
 
-            return functions;
+            return entries;
         }
-
-        private static FormatException NotAString(string functionName) =>
-            new($"The function '{functionName}' must be a string such as: {functionName} = \"x => x * 2\"");
 
         private static void ReadRows(
             IReadOnlyList<TomlValue> rowArray,

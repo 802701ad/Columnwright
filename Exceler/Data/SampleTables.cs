@@ -23,6 +23,7 @@ internal static class SampleTables
             new("Stock", Stock()),
             new("Sales", Sales()),
             new("Reorders", Reorders()),
+            new("Queries", Queries()),
             new("Function reference", FunctionReference()),
         };
         FunctionLibrary.Apply(tables); // the library's functions work in every table, this one included
@@ -324,18 +325,18 @@ internal static class SampleTables
         return model;
     }
 
-    // ── Stock, Sales, Reorders: SQL() statements that run when asked, one step after another ──
+    // ── Stock, Sales, Reorders, Queries: SQL() asks questions of the tables when you choose Execute SQL ──
 
     private static GridModel Stock()
     {
-        var model = NewModel("Sku", "Item", "OnHand", "Minimum", "OnOrder", "Reorder", "Raise order", "Mark ordered", "Notes");
+        var model = NewModel("Sku", "Item", "OnHand", "Minimum", "Sold", "Available", "OnOrder", "Reorder", "Notes");
 
         string[] notes =
         {
-            "Data > Execute SQL (F9) runs every SQL() statement in STEP order. You see what will change before it is applied.",
-            "Step 1 (on the Sales sheet) takes each new sale out of OnHand. Reorder then recalculates...",
-            "...so step 2 (here) raises orders for stock that step 1 ran low. Step 3 marks the sales shipped.",
-            "Execute once and the statements disappear, because their IF conditions are no longer true.",
+            "Data > Execute SQL (F9) runs the SQL() formulas. Until then they show #SQL?.",
+            "Sold asks the Sales table: =SQL(\"SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?\", Sku). The ? takes this row's Sku.",
+            "Available and Reorder are ordinary formulas that use the answers.",
+            "A query only shows its answer; it never changes a table. Run it again after editing.",
         };
 
         (string Sku, string Item, string OnHand, string Minimum)[] items =
@@ -346,18 +347,24 @@ internal static class SampleTables
 
         model.BeginUpdate();
         for (int i = 0; i < items.Length; i++)
-            model.AddRow(items[i].Sku, items[i].Item, items[i].OnHand, items[i].Minimum, "0",
-                "=IF(AND(OnHand < Minimum, OnOrder = 0), Minimum * 2 - OnHand, 0)",
-                "=IF(Reorder > 0, SQL(\"INSERT INTO Reorders (Sku, Qty, Status) VALUES (?, ?, 'open')\", Sku, Reorder STEP 2), \"\")",
-                "=IF(Reorder > 0, SQL(\"UPDATE Stock SET OnOrder = ? WHERE Sku = ?\", Reorder, Sku STEP 2), \"\")",
-                i < notes.Length ? notes[i] : "");
+            model.AddRow(items[i].Sku, items[i].Item, items[i].OnHand, items[i].Minimum,
+                "=SQL(\"SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?\", Sku)",
+                "=OnHand - Sold",
+                "=SQL(\"SELECT TOTAL(Qty) FROM Reorders WHERE Sku = ? AND Status = 'open'\", Sku)",
+                "=IF(Available + OnOrder < Minimum, Minimum * 2 - Available - OnOrder, 0)",
+                notes[i]);
         model.EndUpdate();
+        model.SetValidationDefinitions(new[]
+        {
+            Rule("Stock cannot be negative", "OnHand >= 0"),
+            Rule("Each SKU appears once", "COLUMN_COUNT(Sku BY Sku) = 1"),
+        });
         return model;
     }
 
     private static GridModel Sales()
     {
-        var model = NewModel("Order", "Sku", "Qty", "Status", "Take from stock", "Mark shipped", "Notes");
+        var model = NewModel("Order", "Sku", "Qty", "Status", "Item", "Notes");
 
         (string Order, string Sku, string Qty, string Status)[] sales =
         {
@@ -368,11 +375,14 @@ internal static class SampleTables
         model.BeginUpdate();
         for (int i = 0; i < sales.Length; i++)
             model.AddRow(sales[i].Order, sales[i].Sku, sales[i].Qty, sales[i].Status,
-                "=IF(Status = \"new\", SQL(\"UPDATE Stock SET OnHand = OnHand - ? WHERE Sku = ?\", Qty, Sku STEP 1), \"\")",
-                "=IF(Status = \"new\", SQL(\"UPDATE Sales SET Status = 'shipped' WHERE [Order] = ?\", Order STEP 3), \"\")",
-                i == 0 ? "Each ? takes one of the values listed after the statement. Change a Status back to new to run it again."
-                    : i == 1 ? "STEP sets the order; statements without it are step 1." : "");
+                "=SQL(\"SELECT Item FROM Stock WHERE Sku = ?\", Sku)",
+                i == 0 ? "Item looks up the name in the Stock table." : "");
         model.EndUpdate();
+        model.SetValidationDefinitions(new[]
+        {
+            Rule("Quantity must be above zero", "Qty > 0"),
+            Rule("Status is new or shipped", "Status = \"new\" OR Status = \"shipped\""),
+        });
         return model;
     }
 
@@ -380,11 +390,35 @@ internal static class SampleTables
     {
         var model = NewModel("Sku", "Qty", "Status", "Size", "Notes");
         model.BeginUpdate();
-        model.AddRow("F-1", "30", "received", "=IF(Qty >= 20, \"large\", \"small\")",
-            "Rows added by SQL get the column's formula, so Size is filled in for them.");
+        model.AddRow("F-1", "30", "received", "=IF(Qty >= 20, \"large\", \"small\")", "Stock counts the open ones as OnOrder.");
+        model.AddRow("W-1", "10", "open", "=IF(Qty >= 20, \"large\", \"small\")", "");
+        model.EndUpdate();
+        model.SetValidationDefinitions(new[]
+        {
+            Rule("Status is open or received", "Status = \"open\" OR Status = \"received\""),
+        });
+        return model;
+    }
+
+    private static GridModel Queries()
+    {
+        var model = NewModel("Question", "Answer", "Detail", "Notes");
+        model.BeginUpdate();
+        model.AddRow("Units sold", "=SQL(\"SELECT TOTAL(Qty) FROM Sales\")", "",
+            "A query gives one value: total the rows, or end with LIMIT 1.");
+        model.AddRow("Best seller, and its units",
+            "=SQL(\"SELECT Sku FROM Sales GROUP BY Sku ORDER BY SUM(Qty) DESC LIMIT 1\")",
+            "=SQL(\"SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?\", Answer)",
+            "Detail uses Answer, so it waits for that query first, without being told to.");
+        model.AddRow("Items below minimum",
+            "=SQL(\"SELECT COUNT(*) FROM Stock WHERE Available < Minimum\" STEP 2)",
+            "=SQL(\"SELECT group_concat(Item, ', ') FROM Stock WHERE Available < Minimum\" STEP 2)",
+            "STEP 2 runs after step 1, so the Available column it reads has been worked out.");
         model.EndUpdate();
         return model;
     }
+
+    private static KeyValuePair<string, string> Rule(string name, string rule) => new(name, rule);
 
     // ── Function reference: generated from the catalog, so it always matches the program ──
 

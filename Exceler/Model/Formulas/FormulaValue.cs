@@ -12,6 +12,8 @@ internal static class FormulaErrors
     public const string Num = "#NUM!";
     public const string Cycle = "#CYCLE!";
     public const string NotAvailable = "#N/A";
+    public const string SqlWaiting = "#SQL?";  // a query that has not been run
+    public const string SqlFailed = "#SQL!";
 }
 
 /// <summary>
@@ -39,18 +41,6 @@ internal readonly struct FormulaValue
 
     /// <summary>For an error, what went wrong in words; otherwise null.</summary>
     public string? Detail { get; }
-
-    /// <summary>For the result of SQL(...), the statement waiting to be run; otherwise null.</summary>
-    public SqlStatement? Statement { get; private init; }
-
-    public static FormulaValue FromStatement(SqlStatement statement) =>
-        new(Kinds.Text, 0, statement.Preview, null) { Statement = statement };
-
-    /// <summary>
-    /// The value as other cells see it. A statement belongs to the one cell that wrote it; anything that reads that
-    /// cell gets only its text, so the statement can never be run twice.
-    /// </summary>
-    public FormulaValue WithoutStatement() => Statement == null ? this : FromText(_text!);
 
     public bool IsBlank => Kind == Kinds.Blank;
     public bool IsError => Kind == Kinds.Error;

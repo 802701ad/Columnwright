@@ -1,20 +1,30 @@
+using System.Globalization;
 using System.Text;
 
 namespace Exceler;
 
-/// <summary>
-/// What a cell holding <c>SQL(...)</c> produces: a statement waiting to be run. Calculating a formula never runs
-/// anything; the statement only runs when the user asks for it (see <c>SqlExecution</c>).
-/// </summary>
-/// <param name="Text">The statement, with a '?' for each parameter.</param>
+/// <summary>A query made by <c>SQL(...)</c>: the statement and the values for its '?' placeholders.</summary>
 /// <param name="Parameters">The values to bind, in order: null (blank), long, double or string.</param>
-/// <param name="Step">Statements with a lower step run first.</param>
+/// <param name="Step">Queries with a lower step run first.</param>
 internal sealed record SqlStatement(string Text, IReadOnlyList<object?> Parameters, int Step)
 {
     public const string FunctionName = "SQL";
     public const string StepKeyword = "STEP";
 
-    /// <summary>What the cell shows.</summary>
+    /// <summary>Equal for two cells asking the same thing at the same step, so it is asked once.</summary>
+    public string Key
+    {
+        get
+        {
+            var key = new StringBuilder().Append(Step).Append('\u0001').Append(Text);
+            foreach (var value in Parameters)
+                key.Append('\u0001').Append(value?.GetType().Name).Append(':')
+                   .Append(Convert.ToString(value, CultureInfo.InvariantCulture));
+            return key.ToString();
+        }
+    }
+
+    /// <summary>The query on one line, with its values, for messages.</summary>
     public string Preview
     {
         get
@@ -30,7 +40,7 @@ internal sealed record SqlStatement(string Text, IReadOnlyList<object?> Paramete
     {
         null => "blank",
         string s => "'" + s + "'",
-        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture)!
     };
 
     /// <summary>
@@ -77,5 +87,35 @@ internal sealed record SqlStatement(string Text, IReadOnlyList<object?> Paramete
             }
         }
         return any ? null : "SQL() was given no statement";
+    }
+}
+
+/// <summary>
+/// The answers to the queries of a set of tables. Calculating a formula never runs a query: it takes the answer from
+/// here, or notes that the query is waiting. Nothing here is saved; only <c>SqlExecution</c> fills it in.
+/// </summary>
+internal sealed class SqlResults
+{
+    private readonly Dictionary<string, FormulaValue> _answers = new(StringComparer.Ordinal);
+
+    /// <summary>The queries calculations have asked for and found no answer to.</summary>
+    public Dictionary<string, SqlStatement> Waiting { get; } = new(StringComparer.Ordinal);
+
+    public FormulaValue Ask(SqlStatement statement)
+    {
+        string key = statement.Key;
+        if (_answers.TryGetValue(key, out var answer)) return answer;
+
+        Waiting.TryAdd(key, statement);
+        return FormulaValue.Error(FormulaErrors.SqlWaiting,
+            $"Not run yet: choose Data > Execute SQL (F9). {statement.Preview}");
+    }
+
+    public void Answer(SqlStatement statement, FormulaValue value) => _answers[statement.Key] = value;
+
+    public void Clear()
+    {
+        _answers.Clear();
+        Waiting.Clear();
     }
 }

@@ -26,6 +26,9 @@ internal static class Theme
     /// <summary>A formula cell that shows an error (#NAME?, #DIV/0!, #CYCLE!, ...).</summary>
     public static readonly Color ErrorText = Color.FromArgb(192, 0, 0);
 
+    /// <summary>The validation banner, and the row numbers of rows that break a rule.</summary>
+    public static readonly Color ValidationBack = Color.FromArgb(196, 0, 0);
+
     /// <summary>The fixed-pitch font used for cell text and the TOML view (the cell editor assumes monospace).</summary>
     public static Font CreateMonoFont() => new(MonoFontFamily, MonoFontSize);
 }

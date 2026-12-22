@@ -15,6 +15,9 @@ internal sealed class TableLinks
     private Dictionary<string, Target>? _index;
     private int _indexVersion;
 
+    /// <summary>The answers to the SQL() queries of these tables.</summary>
+    public SqlResults Sql { get; } = new();
+
     /// <summary>Bumped by every change to any of the tables.</summary>
     public int Version { get; private set; }
 
