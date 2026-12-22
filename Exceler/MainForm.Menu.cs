@@ -40,6 +40,9 @@ namespace Exceler
                 Item("Insert Column &Before...", () => PromptAndInsertColumn(_grid.CurrentColumn, "Insert Column Before"), enabled: InGrid),
                 Item("Insert Column A&fter...", () => PromptAndInsertColumn(_grid.CurrentColumn + 1, "Insert Column After"), enabled: InGrid),
                 Item("Rena&me Column...", () => PromptAndRenameColumn(_grid.CurrentColumn), enabled: InGrid),
+                Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
+                Item("Add &Value...", AddValue, enabled: HasTable),
+                new ToolStripSeparator(),
                 Item("Dr&op Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
 
             var data = DropDown("&Data",
@@ -48,7 +51,9 @@ namespace Exceler
 
             var view = DropDown("&View",
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),
-                Item("&Text", () => PerspectiveTabs.SelectedTab = tabPageText));
+                Item("&Text", () => PerspectiveTabs.SelectedTab = tabPageText),
+                new ToolStripSeparator(),
+                Item("&Values Panel", () => _valuesPanel.Expanded = !_valuesPanel.Expanded, "F4", Open));
 
             var help = DropDown("&Help",
                 Item("&User Guide", ShowUserGuide, "F1"));

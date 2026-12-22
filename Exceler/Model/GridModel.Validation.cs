@@ -165,6 +165,8 @@ public sealed partial class GridModel
         {
             case NumberNode or TextNode:
                 return true;
+            case ReferenceNode r:
+                return ResolveColumn(r.Name) < 0 && HasValue(r.Name);
             case UnaryNode u:
                 return IsWholeTable(u.Operand);
             case BinaryNode b:

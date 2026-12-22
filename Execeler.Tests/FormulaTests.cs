@@ -50,6 +50,8 @@ public static class FormulaTests
         ValidationTests();
         SampleTableTests();
         SqlTests.Run(Check);
+        PersistenceTests.Run(Check);
+        ValueTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }
@@ -110,7 +112,7 @@ public static class FormulaTests
         Check("long row lists are cut off", Told(many), "One: rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 3 more");
 
         var samples = SampleTables.Create();
-        Check("sample tables have rules", samples.Count(t => t.Model.ValidationDefinitions.Count > 0), 3);
+        Check("sample tables have rules", samples.Count(t => t.Model.ValidationDefinitions.Count > 0), 4);
         Check("sample rules all pass", samples.Sum(t => t.Model.GetValidationReport().Failures.Count), 0);
         SqlExecution.Run(samples);
         Check("and still pass after Execute SQL", samples.Sum(t => t.Model.GetValidationReport().Failures.Count), 0);
@@ -1285,7 +1287,7 @@ public static class FormulaTests
     static void SampleTableTests()
     {
         var tables = SampleTables.Create();
-        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Stock,Sales,Reorders,Queries,Function reference");
+        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Invoice,Rates,Stock,Sales,Reorders,Queries,Function reference");
 
         foreach (var (name, model) in tables)
         {

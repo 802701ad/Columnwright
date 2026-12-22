@@ -22,13 +22,18 @@
     <Compile Include="..\Exceler\Data\SampleTables.cs" Link="Data\SampleTables.cs" />
     <Compile Include="..\Exceler\Data\FunctionLibrary.cs" Link="Data\FunctionLibrary.cs" />
     <Compile Include="..\Exceler\Data\SqliteTableStore.cs" Link="Data\SqliteTableStore.cs" />
+    <Compile Include="..\Exceler\Data\TomlArchiveStore.cs" Link="Data\TomlArchiveStore.cs" />
     <Compile Include="..\Exceler\Data\SqlExecution.cs" Link="Data\SqlExecution.cs" />
+    <Compile Include="..\Exceler\GridTomlSerializer.cs" Link="GridTomlSerializer.cs" />
     <Compile Include="FormulaTests.cs" />
     <Compile Include="SqlTests.cs" />
+    <Compile Include="PersistenceTests.cs" />
+    <Compile Include="ValueTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
+    <Reference Include="..\Exceler\bin\Debug\net10.0-windows\CsToml.dll" />
   </ItemGroup>
 
 </Project>

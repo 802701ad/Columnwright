@@ -9,11 +9,22 @@ namespace Exceler
         private const string BaseTitle = "Grid editor";
         private const string DefaultHint = "Type / F2 / double-click: edit   Enter, Tab: commit   Esc: cancel   Ctrl+Z / Ctrl+Y: undo / redo   Shift+wheel: scroll sideways   =expr: formula";
         private const string TextHint = "Edit TOML directly; switch to Grid or Save to apply changes";
-        private const string FileFilter = "SQLite databases (*.sqlite;*.db;*.sqlite3)|*.sqlite;*.db;*.sqlite3|All files (*.*)|*.*";
+        private const string OpenFileFilter =
+            "Exceler files (*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3|" +
+            "Exceler SQLite (*.xlrs;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.sqlite;*.db;*.sqlite3|" +
+            "Exceler TOML archive (*.xlrz)|*.xlrz|" +
+            "All files (*.*)|*.*";
+        private const string SaveFileFilter =
+            "Exceler SQLite (*.xlrs)|*.xlrs|" +
+            "Exceler TOML archive (*.xlrz)|*.xlrz|" +
+            "SQLite databases (*.sqlite;*.db;*.sqlite3)|*.sqlite;*.db;*.sqlite3|" +
+            "All files (*.*)|*.*";
 
         private readonly GridEditor _grid = new() { Dock = DockStyle.Fill };
         private readonly SheetTabBar _tableTabs = new() { Dock = DockStyle.Bottom };
         private readonly ValidationBanner _validationBanner = new() { Dock = DockStyle.Top };
+        private readonly ValuesPanel _valuesPanel = new();
+        private readonly Splitter _valuesSplitter = new() { Dock = DockStyle.Right, Width = 4, MinSize = 180, MinExtra = 240 };
         private TabControl PerspectiveTabs;
         private TabPage tabPageGrid;
         private TabPage tabPageText;
@@ -172,12 +183,20 @@ namespace Exceler
 
             // Fill control first, edge-docked controls afterward.
             Controls.Add(PerspectiveTabs);
+            Controls.Add(_valuesSplitter); // left of the values panel
+            Controls.Add(_valuesPanel);
             Controls.Add(_validationBanner); // under the toolbar, above both views of the table
             Controls.Add(_toolbar);
             MainMenuStrip = CreateMenu();
             Controls.Add(MainMenuStrip); // added after the toolbar, so it sits above it
             Controls.Add(_tableTabs);
             Controls.Add(status);
+
+            _valuesSplitter.Visible = _valuesPanel.Expanded;
+            _valuesPanel.ExpandedChanged += (_, _) => _valuesSplitter.Visible = _valuesPanel.Expanded;
+            _valuesPanel.AddRequested += (_, _) => AddValue();
+            _valuesPanel.EditRequested += (_, name) => EditValue(name);
+            _valuesPanel.DeleteRequested += (_, name) => DeleteValue(name);
 
             _grid.CurrentCellChanged += (_, _) => UpdateStatus();
             _grid.EditingChanged += (_, _) => UpdateStatus();
@@ -194,15 +213,21 @@ namespace Exceler
                 _toolbarIcons.Clear();
             };
 
-            string databasePath = Path.Combine(AppContext.BaseDirectory, "file.sqlite");
+            string databasePath = Path.Combine(AppContext.BaseDirectory, "file.xlrs");
             try
             {
                 if (!File.Exists(databasePath))
-                    SampleDatabase.Create(databasePath);
+                {
+                    string legacyPath = Path.Combine(AppContext.BaseDirectory, "file.sqlite");
+                    if (File.Exists(legacyPath))
+                        databasePath = legacyPath;
+                    else
+                        SampleDatabase.Create(databasePath);
+                }
 
                 LoadDatabaseFile(databasePath);
             }
-            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidDataException or FormatException or CsTomlSerializeException)
             {
                 SetClosedState();
                 MessageBox.Show(this, $"Could not initialize or read the database:\n{ex.Message}", "Database error",
@@ -232,6 +257,9 @@ namespace Exceler
                     return true;
                 case Keys.Control | Keys.W:
                     CloseDocument();
+                    return true;
+                case Keys.F4:
+                    if (_hasOpenDocument) _valuesPanel.Expanded = !_valuesPanel.Expanded;
                     return true;
                 case Keys.F9:
                     ExecuteSql();
@@ -364,9 +392,9 @@ namespace Exceler
         {
             using var dialog = new OpenFileDialog
             {
-                Title = "Open SQLite database",
-                Filter = FileFilter,
-                DefaultExt = "sqlite",
+                Title = "Open file",
+                Filter = OpenFileFilter,
+                DefaultExt = "xlrs",
                 CheckFileExists = true,
                 InitialDirectory = GetInitialDialogDirectory()
             };
@@ -379,9 +407,9 @@ namespace Exceler
                 LoadDatabaseFile(dialog.FileName);
                 FocusActiveView();
             }
-            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidDataException or FormatException or CsTomlSerializeException)
             {
-                MessageBox.Show(this, $"Could not open the database:\n{ex.Message}", "Open error",
+                MessageBox.Show(this, $"Could not open the file:\n{ex.Message}", "Open error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
@@ -402,15 +430,17 @@ namespace Exceler
             if (!_hasOpenDocument) return false;
             if (!CommitActiveViewToModel()) return false;
 
+            bool isTomlArchive = IsTomlArchivePath(_currentFilePath);
             using var dialog = new SaveFileDialog
             {
-                Title = "Save SQLite database",
-                Filter = FileFilter,
-                DefaultExt = "sqlite",
+                Title = "Save file",
+                Filter = SaveFileFilter,
+                FilterIndex = isTomlArchive ? 2 : 1,
+                DefaultExt = isTomlArchive ? "xlrz" : "xlrs",
                 AddExtension = true,
                 OverwritePrompt = true,
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = _currentFilePath != null ? Path.GetFileName(_currentFilePath) : "database.sqlite"
+                FileName = _currentFilePath != null ? Path.GetFileName(_currentFilePath) : "database.xlrs"
             };
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;
@@ -644,7 +674,8 @@ namespace Exceler
             string columnName = model.Columns[columnIndex].Header;
             int referencing = model.CountFormulasReferencing(columnIndex);
             int rules = model.CountValidationsReferencing(columnIndex);
-            if (ColumnHasData(model, columnIndex) || referencing > 0 || rules > 0)
+            int values = model.CountValuesReferencing(columnIndex);
+            if (ColumnHasData(model, columnIndex) || referencing > 0 || rules > 0 || values > 0)
             {
                 string message = $"Drop column \"{columnName}\" and all its values?";
                 if (referencing > 0)
@@ -656,6 +687,11 @@ namespace Exceler
                     message += rules == 1
                         ? "\n\n1 validation refers to this column and will fail until it is fixed."
                         : $"\n\n{rules:N0} validations refer to this column and will fail until they are fixed.";
+
+                if (values > 0)
+                    message += values == 1
+                        ? "\n\n1 value refers to this column and will show #NAME? until it is fixed."
+                        : $"\n\n{values:N0} values refer to this column and will show #NAME? until they are fixed.";
 
                 var confirm = MessageBox.Show(
                     this,
@@ -703,6 +739,8 @@ namespace Exceler
                     (_, _) => PromptAndInsertColumn(model.ColumnCount, "Add Column")));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Rename Column...", null,
                     (_, _) => PromptAndRenameColumn(col)));
+                _gridContextMenu.Items.Add(new ToolStripMenuItem("Total This Column", null,
+                    (_, _) => TotalColumn(col)));
                 _gridContextMenu.Items.Add(new ToolStripSeparator());
 
                 var dropItem = new ToolStripMenuItem($"Drop Column \"{colName}\"", null,
@@ -762,7 +800,7 @@ namespace Exceler
             for (int i = 1; ; i++)
             {
                 string candidate = $"Column{i}";
-                if (!ColumnExists(model, candidate, excludeIndex: -1))
+                if (!ColumnExists(model, candidate, excludeIndex: -1) && !model.HasValue(candidate))
                     return candidate;
             }
         }
@@ -773,6 +811,8 @@ namespace Exceler
                 return "Column name cannot be empty.";
             if (ColumnExists(model, candidate, excludeIndex: existingIndex))
                 return $"A column named \"{candidate}\" already exists.";
+            if (model.HasValue(candidate))
+                return $"A value is already named \"{candidate}\".";
             return null;
         }
 
@@ -788,6 +828,7 @@ namespace Exceler
 
         private static bool TableHasData(GridModel model)
         {
+            if (model.ValueDefinitions.Count > 0) return true;
             for (int r = 0; r < model.RowCount; r++)
             {
                 for (int c = 0; c < model.ColumnCount; c++)
@@ -818,7 +859,8 @@ namespace Exceler
 
             try
             {
-                using var snapshot = SqliteTableStore.CreateSavedSnapshot(_currentFilePath, CollectTables());
+                string? snapshotSourcePath = IsTomlArchivePath(_currentFilePath) ? null : _currentFilePath;
+                using var snapshot = SqliteTableStore.CreateSavedSnapshot(snapshotSourcePath, CollectTables());
                 using var dialog = new SqlQueryDialog(snapshot);
                 dialog.ShowDialog(this);
             }
@@ -869,7 +911,10 @@ namespace Exceler
                 var tables = CollectTables();
                 EnsureRowIds(tables);
                 if (!ConfirmSaveDespiteFailures(tables)) return false;
-                SqliteTableStore.Save(targetPath, tables, overwriteTarget);
+                if (IsTomlArchivePath(targetPath))
+                    TomlArchiveStore.Save(targetPath, tables);
+                else
+                    SqliteTableStore.Save(targetPath, tables, overwriteTarget);
                 _currentFilePath = targetPath;
                 _isDirty = false;
                 UpdateFileUiState();
@@ -914,9 +959,14 @@ namespace Exceler
 
         private void LoadDatabaseFile(string databasePath)
         {
-            var tables = SqliteTableStore.Load(databasePath);
+            var tables = IsTomlArchivePath(databasePath)
+                ? TomlArchiveStore.Load(databasePath)
+                : SqliteTableStore.Load(databasePath);
             SetTables(tables, databasePath);
         }
+
+        private static bool IsTomlArchivePath(string? path) =>
+            string.Equals(Path.GetExtension(path), ".xlrz", StringComparison.OrdinalIgnoreCase);
 
         private void SetTables(IReadOnlyList<TableEntry> tables, string? filePath)
         {
@@ -1053,6 +1103,7 @@ namespace Exceler
             _sqlButton.Enabled = _hasOpenDocument;
             _executeButton.Enabled = _hasOpenDocument;
             _tableTabs.AllowCreate = _hasOpenDocument;
+            _valuesPanel.Enabled = _hasOpenDocument && CurrentModel != null;
 
             string dirtyMark = _isDirty ? "*" : "";
             if (!_hasOpenDocument)
@@ -1081,6 +1132,9 @@ namespace Exceler
             UpdateStatusText();
             // Checking is cached by the model, so this costs nothing until something changes.
             _validationBanner.Show(CurrentModel?.GetValidationReport() ?? ValidationReport.Passed);
+
+            // Values are cached by the model too, and the panel only redraws when a result differs.
+            _valuesPanel.ShowValues(CurrentModel?.GetValueResults() ?? Array.Empty<ValueResult>());
 
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;

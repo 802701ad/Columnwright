@@ -19,9 +19,10 @@ This guide is organised by task. If you just want to see what it can do, start w
 11. [Custom functions and the library](#11-custom-functions-and-the-library)
 12. [Running SQL](#12-running-sql)
 13. [Validations](#13-validations)
-14. [Keyboard and mouse cheat sheet](#14-keyboard-and-mouse-cheat-sheet)
-15. [Limits and things to know](#15-limits-and-things-to-know)
-16. [Troubleshooting](#16-troubleshooting)
+14. [Values: totals and other table-wide results](#14-values-totals-and-other-table-wide-results)
+15. [Keyboard and mouse cheat sheet](#15-keyboard-and-mouse-cheat-sheet)
+16. [Limits and things to know](#16-limits-and-things-to-know)
+17. [Troubleshooting](#17-troubleshooting)
 
 ---
 
@@ -29,7 +30,7 @@ This guide is organised by task. If you just want to see what it can do, start w
 
 The first time Exceler starts, it creates a demonstration database called `file.sqlite` in the same folder as the program, and opens it. From then on it opens that same file at every start. Because it is the open file, **Save writes back into it**.
 
-The demonstration file has ten tables, shown as tabs along the bottom of the window:
+The demonstration file has twelve tables, shown as tabs along the bottom of the window:
 
 | Table | What it shows |
 |---|---|
@@ -38,6 +39,7 @@ The demonstration file has ten tables, shown as tabs along the bottom of the win
 | **Custom functions** | Three functions defined for that one table (`Margin`, `Tier`, `WithVat`) and used in its formulas. |
 | **Library** | 71 ready-made functions (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `ZScore`...) shared by *every* table. Each is written out in plain sight, with an example and a live result. Add your own in the blank rows. |
 | **Using the library** | The library at work on a small sales ledger: dates, shares of total, changes, z-scores, running shares, conditional totals. |
+| **Invoice**, **Rates** | [Values](#14-values-totals-and-other-table-wide-results): totals, tax and constants in the panel on the right, a rate looked up from another table, a query, and a rule on the totals. |
 | **Stock**, **Sales**, **Reorders**, **Queries** | `SQL()` formulas, which show the answer to a query when you press F9 ([Running SQL](#12-running-sql)). The first three also have [validation rules](#13-validations): type `-1` into OnHand on **Stock** to see the red banner. |
 | **Function reference** | Every built-in function with its usage, a description and a working example. |
 | **SampleData** | A large table (5,000 rows, 18 columns) to scroll around in. It contains no formulas. |
@@ -50,7 +52,8 @@ The demonstration file has ten tables, shown as tabs along the bottom of the win
 4. Open **Analytics** and click through the columns to see what each analytic function does.
 5. Open **Library**, change a definition (say `Clamp`), then look at **Using the library**: every table that uses the function has changed.
 6. Open the **Text** view (the second tab at the top) on **Custom functions** to see its `[functions]` section.
-7. Open **Stock** and press **F9** (Data → Execute SQL). The `#SQL?` cells fill in with what the other tables say.
+7. Open **Invoice** and press **F4** to see its values. Change a Qty and watch the totals follow.
+8. Open **Stock** and press **F9** (Data → Execute SQL). The `#SQL?` cells fill in with what the other tables say.
 
 > **To get a fresh copy of the demonstration data,** close Exceler and delete `file.sqlite` from the program's folder. The next start creates it again. (**File → New from Samples** gives you the example tables, without `SampleData`, as a new unsaved file and leaves `file.sqlite` alone.) Any changes you made to that file are lost, so use *Save As* first if you want to keep it.
 
@@ -83,6 +86,7 @@ The demonstration file has ten tables, shown as tabs along the bottom of the win
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The program's window is titled "Grid editor", preceded by the file name.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
+- **Values panel (right).** The narrow **Values** strip opens the table's totals and other [values](#14-values-totals-and-other-table-wide-results) (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
 
 ---
@@ -220,7 +224,7 @@ Net = "=Qty * [Unit price]"
 
 - Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
-- The optional `[functions]` section holds this table's custom functions, and the optional `[validations]` section its [validation rules](#13-validations).
+- The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validation rules](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
 
   ```toml
@@ -374,7 +378,7 @@ An error in one cell **spreads** to every formula that uses it, so look for the 
 
 ### Good to know
 
-- Formulas calculate **within a row**. To look at *other* rows, use the [analytic functions](#10-analytic-functions-looking-at-other-rows).
+- Formulas calculate **within a row**. To look at *other* rows, use the [analytic functions](#10-analytic-functions-looking-at-other-rows). For a total or constant that belongs to the whole table, use a [value](#14-values-totals-and-other-table-wide-results).
 - A cell's text is a formula only if it **starts** with `=`. A leading space makes it plain text. If you open a database that already contains text beginning with `=`, Exceler will treat it as a formula (nothing is changed until you edit and save). To keep such text as text, put a second `=` in front of it.
 
 ---
@@ -711,7 +715,67 @@ Status = 'Status = "open" OR Status = "closed"'
 
 ---
 
-## 14. Keyboard and mouse cheat sheet
+## 14. Values: totals and other table-wide results
+
+A **value** is a named formula that belongs to a table as a whole, not to any row: a total, a tax rate, a grand total. They do the job of a spreadsheet's footer rows, without taking up rows or being tied to one column.
+
+They are listed in the **Values** panel on the right of the window. Click the narrow strip, press **F4**, or choose **View → Values Panel** to open or close it.
+
+| To do this | Do this |
+|---|---|
+| Total a column | Right-click the column → **Total This Column** (also in the **Table** menu) |
+| Add a value | **Add...** in the panel, or **Table → Add Value...** |
+| Change or rename one | Double-click it, or select it and choose **Edit...** (or press Enter) |
+| Delete one | Select it and choose **Delete** (or press Delete) |
+
+Rest the mouse on a value to see its formula, its result and any error. While you type a formula in the Add or Edit window, it shows how to call the function you are in.
+
+### A first total
+
+1. Right-click the column you want to add up and choose **Total This Column**. A value such as `Total Amount` appears in the panel.
+2. Choose **Add...**, name it `Tax rate` and give it `0.23`.
+3. Add `Amount due` with the formula `[Total Amount] * (1 + [Tax rate])`.
+
+The **Invoice** table of the demonstration file is a larger worked example.
+
+### What a value can hold
+
+| Kind | Example |
+|---|---|
+| A constant | `0.08`, or `"East"` (text goes in quotes) |
+| A total of a column | `COLUMN_SUM(Amount)`, `COLUMN_AVG(Price * Qty)`, `ROW_COUNT()` |
+| Other values, in any order | `Subtotal * TaxRate` |
+| A library function | `SumIf(Region = "East", Amount)` |
+| A cell of any table | `LookupByID("3f2b9c1e-...").Rate` |
+| A query over your tables | `SQL("SELECT TOTAL(Qty) FROM Sales")`, run with **F9** like any [SQL() formula](#12-running-sql) |
+
+A leading `=` is optional. There is no current row, so a column can only be used inside a total (`COLUMN_SUM`, `COLUMN_AVG`, `COLUMN_MIN`, `COLUMN_MAX`, `COLUMN_COUNT`, without `BY`) or inside a library function that totals it. `Amount * 2` on its own is an error that says so.
+
+### Using values in cells and rules
+
+Row formulas and [validations](#13-validations) use a value by its name: `=Amount / Subtotal`, `=Price * TaxRate`. A name with spaces goes in brackets: `[Total Amount]`.
+
+- A **column** with the same name wins. The panel greys out such a value and says why when you rest on it.
+- Values that depend on each other in a loop show `#CYCLE!`, including a loop through a column (`Subtotal` totals `Share`, and `Share` divides by `Subtotal`).
+- Renaming a value, or a column, rewrites the formulas that mention it.
+- A value belongs to its table. Other tables reach its data with `LookupByID` or `SQL()`, not by the value's name.
+
+### Where they are saved
+
+With the file, in the same `table_meta` table as a table's own functions and validations. In the Text view they are the `[values]` section:
+
+```toml
+[values]
+Subtotal = "COLUMN_SUM(Amount)"
+TaxRate = "0.08"
+Total = "Subtotal * (1 + TaxRate)"
+```
+
+Undo does not cover changes made in the panel.
+
+---
+
+## 15. Keyboard and mouse cheat sheet
 
 ### Anywhere
 
@@ -720,6 +784,7 @@ Status = 'Status = "open" OR Status = "closed"'
 | Ctrl+N / Ctrl+O | New / Open |
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
+| F4 | Show or hide the Values panel |
 | F9 | Execute SQL |
 
 ### In the grid (not editing)
@@ -765,7 +830,7 @@ Status = 'Status = "open" OR Status = "closed"'
 
 ---
 
-## 15. Limits and things to know
+## 16. Limits and things to know
 
 - **No Add Row / Delete Row in the grid.** Use the [Text view](#7-the-text-view) to add rows.
 - **All columns are text.** Numbers are stored as text and treated as numbers when a formula or comparison needs them.
@@ -783,7 +848,7 @@ Status = 'Status = "open" OR Status = "closed"'
 
 ---
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 | Problem | What to try |
 |---|---|
@@ -794,6 +859,9 @@ Status = 'Status = "open" OR Status = "closed"'
 | `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path. |
 | A running total or rank looks wrong | Analytic functions follow the table's row order, and skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
 | "Could not parse TOML" | The Text view couldn't be read; the message says where. Common causes: a missing closing quote, a `<<EOT` block with no matching `EOT` line, a `[functions]` entry that isn't a definition (`name = "params => expression"`), or a custom function definition with a problem (the message lists each one). |
+| A value says a name is a column | A value has no current row. Total the column, as in `COLUMN_SUM(Amount)`. |
+| A value is greyed out | A column has the same name, and formulas get the column. Rename one of them. |
+| I don't see the Invoice sample | Your demonstration file was made before it was added. Use **File → New from Samples**. |
 | My deleted table came back | See [Files](#3-files): saving over an existing file doesn't remove tables. Use Save As. |
 | I want the demonstration data back | Close the program, delete `file.sqlite` from its folder, and start again. |
 | SQL says "no such column" | Quote the names, and remember formula columns exist in the snapshot as their results. Table names with spaces need quotes. |

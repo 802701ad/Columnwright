@@ -13,7 +13,7 @@ namespace Exceler;
 /// <para>
 /// Per-table settings that aren't cell data live in one generic key/value table, <c>table_meta</c>, created only when
 /// there is something to put in it. Its sections are <c>functions</c> (a table's custom functions) and
-/// <c>validations</c> (its validation rules), one row per entry: key = name, value = formula text. A table that has this
+/// <c>values</c> (its named values) and <c>validations</c> (its validation rules), one row per entry: key = name, value = formula text. A table that has this
 /// name but a different structure is left alone and is loaded as an ordinary sheet.
 /// </para>
 /// </remarks>
@@ -22,6 +22,7 @@ internal static class SqliteTableStore
     private const string MetaTableName = "table_meta";
     private const string FunctionsSection = "functions";
     private const string ValidationsSection = "validations";
+    private const string ValuesSection = "values";
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
@@ -52,17 +53,21 @@ internal static class SqliteTableStore
         // Our own metadata table is not a sheet. One that merely shares the name stays a sheet.
         var functions = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var validations = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var values = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         if (GetMetaTableState(connection, null) == MetaTableState.Ours)
         {
             tableNames.RemoveAll(name => string.Equals(name, MetaTableName, StringComparison.OrdinalIgnoreCase));
             ReadSection(connection, FunctionsSection, functions);
             ReadSection(connection, ValidationsSection, validations);
+            ReadSection(connection, ValuesSection, values);
         }
 
         foreach (string tableName in tableNames)
         {
             functions.TryGetValue(tableName, out var definitions);
             var model = LoadTable(connection, tableName, definitions);
+            if (values.TryGetValue(tableName, out var named))
+                model.SetValueDefinitions(named);
             if (validations.TryGetValue(tableName, out var rules))
                 model.SetValidationDefinitions(rules);
             tables.Add(new TableEntry(tableName, model));
@@ -276,7 +281,8 @@ internal static class SqliteTableStore
     private static void WriteMeta(SQLiteConnection connection, SQLiteTransaction transaction, IReadOnlyList<TableEntry> tables)
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
-        bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0);
+        bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
+            t.Model.ValueDefinitions.Count > 0);
         string meta = QuoteIdentifier(MetaTableName);
 
         switch (GetMetaTableState(connection, transaction))
@@ -284,7 +290,7 @@ internal static class SqliteTableStore
             case MetaTableState.Foreign:
                 if (anyEntries)
                     throw new InvalidOperationException(
-                        $"The custom functions and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
+                        $"The custom functions, values and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
                         "with a different structure. Rename that table and save again.");
                 return;
 
@@ -305,6 +311,7 @@ internal static class SqliteTableStore
         {
             WriteSection(connection, transaction, tableName, FunctionsSection, model.FunctionDefinitions);
             WriteSection(connection, transaction, tableName, ValidationsSection, model.ValidationDefinitions);
+            WriteSection(connection, transaction, tableName, ValuesSection, model.ValueDefinitions);
         }
 
         using var cleanup = connection.CreateCommand();

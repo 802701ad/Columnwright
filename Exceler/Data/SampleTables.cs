@@ -20,12 +20,15 @@ internal static class SampleTables
             new("Custom functions", CustomFunctions()),
             new(FunctionLibrary.TableName, Library()),
             new("Using the library", UsingTheLibrary()),
+            new("Invoice", Invoice()),
+            new("Rates", Rates()),
             new("Stock", Stock()),
             new("Sales", Sales()),
             new("Reorders", Reorders()),
             new("Queries", Queries()),
             new("Function reference", FunctionReference()),
         };
+        new TableLinks().SetTables(tables.Select(t => t.Model).ToList()); // so that LookupByID reaches across them
         FunctionLibrary.Apply(tables); // the library's functions work in every table, this one included
         return tables;
     }
@@ -325,6 +328,62 @@ internal static class SampleTables
         return model;
     }
 
+    // ── Invoice and Rates: values are the totals and constants that belong to a whole table ──
+
+    private static GridModel Invoice()
+    {
+        var model = NewModel("Item", "Qty", "Price", "Line total", "Share %", "Notes");
+
+        string[] notes =
+        {
+            "Press F4 (or click Values on the right) to see the totals. They are named formulas that belong to the whole table.",
+            "Line total is an ordinary formula. Subtotal adds it up: COLUMN_SUM([Line total]).",
+            "Share % uses a value by name: =ROUND([Line total] / Subtotal * 100, 1).",
+            "VAT rate comes from the Rates table: LookupByID(\"rate-vat\").Rate. Change it there.",
+            "Units sold asks the Sales table with SQL(). It shows #SQL? until you press F9.",
+            "Raise a Qty until Amount due passes Credit limit: a validation watches the two values.",
+        };
+
+        (string Item, string Qty, string Price)[] lines =
+        {
+            ("Widget", "10", "9.99"), ("Gadget", "4", "24.50"), ("Sprocket", "12", "7.25"),
+            ("Flange", "25", "1.80"), ("Bracket", "2", "15.00"), ("Valve", "1", "89.90"),
+        };
+
+        model.BeginUpdate();
+        for (int i = 0; i < lines.Length; i++)
+            model.AddRow(lines[i].Item, lines[i].Qty, lines[i].Price,
+                "=Qty * Price",
+                "=ROUND([Line total] / Subtotal * 100, 1)",
+                notes[i]);
+        model.EndUpdate();
+
+        model.SetValueDefinitions(new[]
+        {
+            Value("Subtotal", "COLUMN_SUM([Line total])"),
+            Value("VAT rate", "LookupByID(\"rate-vat\").Rate"),
+            Value("VAT", "ROUND(Subtotal * [VAT rate], 2)"),
+            Value("Free shipping from", "500"),
+            Value("Shipping", "IF(Subtotal >= [Free shipping from], 0, 15)"),
+            Value("Amount due", "Subtotal + VAT + Shipping"),
+            Value("Credit limit", "1000"),
+            Value("Lines over 50", "CountIf([Line total] > 50)"),
+            Value("Units sold", "SQL(\"SELECT TOTAL(Qty) FROM Sales\")"),
+        });
+        model.SetValidationDefinitions(new[] { Rule("Amount due is within the credit limit", "[Amount due] <= [Credit limit]") });
+        return model;
+    }
+
+    private static GridModel Rates()
+    {
+        var model = NewModel("Rate name", "Rate", "As percent", "ID", "Notes");
+        model.BeginUpdate();
+        model.AddRow("VAT", "0.23", "=TEXT(Rate, \"0%\")", "rate-vat", "The Invoice table reads this rate by its ID. IDs are normally generated; this one is typed so it can be read.");
+        model.AddRow("Reduced VAT", "0.09", "=TEXT(Rate, \"0%\")", "rate-reduced", "To use this one instead, edit the VAT rate value on Invoice.");
+        model.EndUpdate();
+        return model;
+    }
+
     // ── Stock, Sales, Reorders, Queries: SQL() asks questions of the tables when you choose Execute SQL ──
 
     private static GridModel Stock()
@@ -419,6 +478,8 @@ internal static class SampleTables
     }
 
     private static KeyValuePair<string, string> Rule(string name, string rule) => new(name, rule);
+
+    private static KeyValuePair<string, string> Value(string name, string formula) => new(name, formula);
 
     // ── Function reference: generated from the catalog, so it always matches the program ──
 

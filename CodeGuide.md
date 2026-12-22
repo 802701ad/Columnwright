@@ -61,6 +61,7 @@ Exceler/                          the application project
 ├── Model/                         no UI, no storage: unit-testable
 │   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
 │   ├── GridModel.Validation.cs    validation rules and checking them
+│   ├── GridModel.Values.cs        named values: evaluation, loops, editing
 │   ├── GridColumn.cs              record: header + width
 │   ├── TextLines.cs               line counting / newline normalising helpers
 │   ├── CellChangedEventArgs.cs
@@ -96,6 +97,7 @@ Exceler/                          the application project
 └── UI/
     ├── Theme.cs                   colours and the monospace font
     ├── ValidationBanner.cs        the red banner over a table that fails its rules
+    ├── ValuesPanel.cs             the collapsible panel of named values (with ../ValueDialog.cs, ../MainForm.Values.cs)
     └── ToolbarIcons.cs            toolbar icons drawn in code
 
 Exceler.Tests/                    beside the app project, not inside it
@@ -147,6 +149,7 @@ Exceler.Tests/                    beside the app project, not inside it
 | **Custom function** | A user-defined function belonging to one table: `price, cost => (price - cost) / price`. |
 | **Library** | A table named `Library` whose rows (`Function`, `Definition`) define functions shared by every table. An ordinary table, not a special store. |
 | **Validation** | A named formula in one table that must be true (see below). |
+| **Value** | A named formula belonging to one table rather than a row: `Subtotal = COLUMN_SUM(Amount)` (see below). |
 | **Two views** | The *Grid* and the *Text* (TOML) view show the same table; `MainForm` keeps them in sync. |
 
 ---
@@ -269,6 +272,12 @@ Rows without formulas keep their line count eagerly (`_rowLines`). A row with fo
 The UI reads the report in three places: `ValidationBanner` (from `MainForm.UpdateStatus`), the red row headers in `GridEditor.OnPaint`, and `MainForm.ConfirmSaveDespiteFailures` before a save.
 
 ---
+
+### Named values
+
+`GridModel.Values.cs`. `EvaluateValue(name)` parses the formula like a cell's and evaluates it in a `ValueScope`, which has no current row: a name is another value (a column is an error), and the only analytic calls accepted are whole-column totals without `BY`. So the "columns only inside totals" rule is enforced by evaluation itself. `LookupByID` and `SQL()` go through the same host methods as cells; `CalculateAll` evaluates every value so that `SqlExecution` sees their waiting queries.
+
+In a `RowScope`, a name that is not a column is looked up as a value, and the row is then marked like one that used an analytic function, so it is recalculated when other rows change. Results are cached in `_valueCache`, which is cleared wherever the analytic vectors are (`Touch`, `SyncLookups`). `_valueStack` detects loops, and every member of a loop is given `#CYCLE!` whichever was asked first.
 
 ## 7. The formula engine
 
@@ -438,14 +447,14 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
                            PRIMARY KEY (table_name, section, key)) WITHOUT ROWID
   ```
 
-  The sections are `functions` and `validations` (key = name, value = formula text). It is created **only when some table has either**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
+  The sections are `functions`, `values` and `validations` (key = name, value = formula text). It is created **only when some table has any of them**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
 * **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save, when rendering the Text view and after applying edited text; loading and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
 ### TOML: `GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
 
-* **Writing** is hand-rolled: optional `[functions]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
+* **Writing** is hand-rolled: optional `[functions]`, `[values]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
 * **`HeredocToml`** writes the plainest value form that needs **no escape sequences** (`"..."`, then `'...'`, then a `<<EOT ... EOT` block). That block is *not* real TOML, so `ExpandHeredocs` rewrites them to ordinary strings before the text reaches the parser.
 * **Reading** registers a private `GridModelTomlFormatter` with CsToml. It discovers columns from the keys used in the rows, reads `[functions]` (as a table node, or an inline table), applies functions *before* adding rows, then adds the rows. Formula text is just a string value. A bad `[functions]` entry throws `FormatException`; a bad *formula* does not (the cell shows an error).
 * `FormatErrorMessage` turns CsToml's exceptions into a user message with line numbers.

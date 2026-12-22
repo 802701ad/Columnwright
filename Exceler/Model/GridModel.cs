@@ -164,6 +164,7 @@ public sealed partial class GridModel
 
         // Names are resolved against the old headers, so the rewrite happens before the header changes.
         RenameInValidations(column, header);
+        RenameInValues(column, header);
         bool rewritten = Links.RewriteLookups(this, column, header);
         var rewrites = new Dictionary<string, string>(StringComparer.Ordinal); // identical formulas are rewritten once
         for (int r = 0; r < _rows.Count; r++)
@@ -280,6 +281,8 @@ public sealed partial class GridModel
         for (int r = 0; r < _rows.Count; r++)
             if (_formulaCounts[r] > 0)
                 ResultsFor(r);
+        foreach (var (name, _) in _values)
+            EvaluateValue(name);
         _report = null;
         GetValidationReport();
     }
@@ -383,6 +386,7 @@ public sealed partial class GridModel
         for (int r = 0; r < _results.Count; r++)
             _results[r] = null;
         _vectors.Clear();
+        _valueCache.Clear();
         _generation++;
     }
 
@@ -535,7 +539,7 @@ public sealed partial class GridModel
         }
     }
 
-    private bool DependsOnFunctions => _validations.Count > 0 || _formulaCounts.Any(n => n > 0);
+    private bool DependsOnFunctions => _validations.Count > 0 || _values.Count > 0 || _formulaCounts.Any(n => n > 0);
 
     /// <summary>Rebuilds the table of callable functions from the table's own and the shared ones. Returns the problems with the table's own.</summary>
     private List<string> RebuildFunctions()
@@ -615,7 +619,7 @@ public sealed partial class GridModel
         if (_engine.Functions.TryGet(name, out var custom))
             return $"{message}. {custom.Name} is a custom function; write it as {custom.Usage}";
 
-        string hint = FunctionCatalog.DidYouMean(name, _columns.Select(c => c.Header));
+        string hint = FunctionCatalog.DidYouMean(name, _columns.Select(c => c.Header).Concat(_values.Select(v => v.Key)));
         return hint.Length == 0 ? message : message + "." + hint;
     }
 
@@ -627,6 +631,7 @@ public sealed partial class GridModel
     {
         _generation++;
         if (_vectors.Count > 0) _vectors.Clear();
+        if (_valueCache.Count > 0) _valueCache.Clear();
         _links?.Changed();
     }
 
@@ -789,9 +794,10 @@ public sealed partial class GridModel
         public FormulaValue Resolve(string name)
         {
             int column = _model.ResolveColumn(name);
-            return column < 0
-                ? FormulaValue.Error(FormulaErrors.Name, _model.DescribeUnknownColumn(name))
-                : Cell(column);
+            if (column >= 0) return Cell(column);
+            if (!_model.HasValue(name)) return FormulaValue.Error(FormulaErrors.Name, _model.DescribeUnknownColumn(name));
+            UsedAnalytics = true; // a value belongs to the whole table, so other rows can change it
+            return _model.EvaluateValue(name);
         }
 
         public FormulaValue Lookup(string id, string column) => _model.LookupValue(id, column);

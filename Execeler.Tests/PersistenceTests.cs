@@ -1,0 +1,191 @@
+using System.IO.Compression;
+using System.Text;
+
+namespace Exceler;
+
+/// <summary>Tests for .xlrs (SQLite) and .xlrz (TOML zip archive) persistence.</summary>
+internal static class PersistenceTests
+{
+    private static Action<string, object?, object?> Check = null!;
+
+    public static void Run(Action<string, object?, object?> check)
+    {
+        Check = check;
+        XlrsRoundTrip();
+        XlrzInMemoryRoundTrip();
+        XlrzRoundTripAndZipLayout();
+        XlrzEdgeCases();
+    }
+
+    private static void XlrsRoundTrip()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            string path = Path.Combine(dir, "sample.xlrs");
+            var original = SampleTables.Create();
+            SqliteTableStore.Save(path, original, overwriteTarget: true);
+
+            var loaded = SqliteTableStore.Load(path);
+            Check("xlrs: table count", loaded.Count, original.Count);
+            for (int i = 0; i < original.Count; i++)
+            {
+                Check($"xlrs: table[{i}] name", loaded[i].Name, original[i].Name);
+                Check($"xlrs: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
+                Check($"xlrs: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
+            }
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    private static void XlrzInMemoryRoundTrip()
+    {
+        var original = SampleTables.Create();
+        byte[] bytes = TomlArchiveStore.SaveToBytes(original);
+        var loaded = TomlArchiveStore.Load(bytes);
+        Check("xlrz memory: table count", loaded.Count, original.Count);
+        for (int i = 0; i < original.Count; i++)
+            Check($"xlrz memory: table[{i}] name", loaded[i].Name, original[i].Name);
+    }
+
+    private static void XlrzRoundTripAndZipLayout()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            string path = Path.Combine(dir, "sample.xlrz");
+            var original = SampleTables.Create();
+            TomlArchiveStore.Save(path, original);
+
+            // Inspect the zip archive directly: one global.toml + one local .toml per table.
+            using (var zip = ZipFile.OpenRead(path))
+            {
+                Check("xlrz: entry count", zip.Entries.Count, original.Count + 1);
+                Check("xlrz: has global.toml", zip.GetEntry(TomlArchiveStore.GlobalEntryName) != null, true);
+
+                var tableEntries = zip.Entries
+                    .Where(e => !string.Equals(e.FullName, TomlArchiveStore.GlobalEntryName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                Check("xlrz: local table file count", tableEntries.Count, original.Count);
+
+                for (int i = 0; i < original.Count; i++)
+                {
+                    using var reader = new StreamReader(tableEntries[i].Open(), Encoding.UTF8);
+                    string actualToml = reader.ReadToEnd();
+                    string expectedToml = GridTomlSerializer.Serialize(original[i].Model);
+                    Check($"xlrz: local toml matches text view ({original[i].Name})", actualToml, expectedToml);
+                }
+            }
+
+            var loaded = TomlArchiveStore.Load(path);
+            FunctionLibrary.Apply(loaded);
+
+            Check("xlrz: loaded table count", loaded.Count, original.Count);
+            for (int i = 0; i < original.Count; i++)
+            {
+                Check($"xlrz: table[{i}] name", loaded[i].Name, original[i].Name);
+                Check($"xlrz: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
+                Check($"xlrz: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
+                Check($"xlrz: table[{i}] functions", loaded[i].Model.FunctionDefinitions.Count, original[i].Model.FunctionDefinitions.Count);
+                Check($"xlrz: table[{i}] validations", loaded[i].Model.ValidationDefinitions.Count, original[i].Model.ValidationDefinitions.Count);
+
+                for (int r = 0; r < original[i].Model.RowCount; r++)
+                {
+                    for (int c = 0; c < original[i].Model.ColumnCount; c++)
+                    {
+                        string expectedSource = original[i].Model.GetSource(r, c);
+                        string actualSource = loaded[i].Model.GetSource(r, c);
+                        if (!string.Equals(actualSource, expectedSource, StringComparison.Ordinal))
+                        {
+                            Check($"xlrz: {original[i].Name}[{r},{c}] source", actualSource, expectedSource);
+                            goto NextTable;
+                        }
+                    }
+                }
+                Check($"xlrz: {original[i].Name} all cells match", true, true);
+                NextTable:;
+            }
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    private static void XlrzEdgeCases()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            // Table names that collide with global.toml, have slashes, or differ only by case.
+            var t1 = new GridModel();
+            t1.AddColumn("Name");
+            t1.AddRow(new[] { "==literal" });
+
+            var t2 = new GridModel();
+            t2.AddColumn("Val");
+            t2.AddRow(new[] { "=1 + 2" });
+
+            var t3 = new GridModel();
+            t3.AddColumn("Val");
+            t3.AddRow(new[] { "three" });
+
+            var empty = new GridModel();
+
+            var tables = new[]
+            {
+                new TableEntry("global", t1),
+                new TableEntry("Sales / Q1", t2),
+                new TableEntry("sales _ Q1", t3),
+                new TableEntry("EmptySheet", empty)
+            };
+
+            string path = Path.Combine(dir, "edges.xlrz");
+            TomlArchiveStore.Save(path, tables);
+            var loaded = TomlArchiveStore.Load(path);
+
+            Check("xlrz edges: count", loaded.Count, 4);
+            Check("xlrz edges: global table name", loaded[0].Name, "global");
+            Check("xlrz edges: escaped literal", loaded[0].Model.GetSource(0, 0), "==literal");
+            Check("xlrz edges: slash table name", loaded[1].Name, "Sales / Q1");
+            Check("xlrz edges: formula cell", loaded[1].Model.GetCell(0, 0), "3");
+            Check("xlrz edges: collision table name", loaded[2].Name, "sales _ Q1");
+            Check("xlrz edges: collision table value", loaded[2].Model.GetSource(0, 0), "three");
+            Check("xlrz edges: empty table name", loaded[3].Name, "EmptySheet");
+            Check("xlrz edges: empty table rows", loaded[3].Model.RowCount, 0);
+
+            // Missing global.toml should throw InvalidDataException.
+            string badPath = Path.Combine(dir, "bad.xlrz");
+            using (var zip = ZipFile.Open(badPath, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("tables/only.toml");
+                using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+                writer.Write("[[rows]]\r\nA = \"1\"");
+            }
+
+            bool threw = false;
+            try { TomlArchiveStore.Load(badPath); }
+            catch (InvalidDataException) { threw = true; }
+            Check("xlrz edges: missing global.toml throws", threw, true);
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    private static string CreateTempDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ExcelerTests_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static void CleanupTempDir(string dir)
+    {
+        try { Directory.Delete(dir, recursive: true); } catch { /* best-effort cleanup */ }
+    }
+}

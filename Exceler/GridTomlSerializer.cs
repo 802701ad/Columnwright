@@ -19,7 +19,8 @@ namespace Exceler;
 /// same in reverse: values are taken verbatim and interpreted by <see cref="GridModel"/>.
 /// </para>
 /// <para>
-/// A table's custom functions and validation rules live in optional <c>[functions]</c> and <c>[validations]</c>
+/// A table's custom functions, named values and validation rules live in optional <c>[functions]</c>, <c>[values]</c>
+/// and <c>[validations]</c>
 /// sections ahead of the rows:
 /// <code>
 /// [functions]
@@ -33,6 +34,7 @@ namespace Exceler;
 public static class GridTomlSerializer
 {
     [ThreadStatic] private static IReadOnlyList<KeyValuePair<string, string>>? _borrowedFunctions;
+    [ThreadStatic] private static bool _lenientDefinitions;
 
     static GridTomlSerializer()
     {
@@ -51,6 +53,7 @@ public static class GridTomlSerializer
         var sb = new StringBuilder();
 
         AppendSection("functions", model.FunctionDefinitions);
+        AppendSection("values", model.ValueDefinitions);
         AppendSection("validations", model.ValidationDefinitions);
         if (model.RowCount == 0 && sb.Length > 0) sb.Length -= NewLine.Length; // no rows: no blank line at the end
 
@@ -83,7 +86,14 @@ public static class GridTomlSerializer
         return sb.ToString();
     }
 
-    public static GridModel Deserialize(string tomlText, GridModel? previousModel = null)
+    public static GridModel Deserialize(string tomlText, GridModel? previousModel = null) =>
+        Deserialize(tomlText, previousModel, sharedFunctions: null, strictDefinitions: true);
+
+    internal static GridModel Deserialize(
+        string tomlText,
+        GridModel? previousModel,
+        IReadOnlyList<KeyValuePair<string, string>>? sharedFunctions,
+        bool strictDefinitions)
     {
         ArgumentNullException.ThrowIfNull(tomlText);
         // Heredoc values (key = <<TAG ... TAG) aren't TOML; rewrite them into plain TOML strings first.
@@ -92,7 +102,8 @@ public static class GridTomlSerializer
         // The new model borrows the same library functions before its own are checked, so a table's function may call
         // a library one. The formatter is created by CsToml, so they are handed to it through a field.
         GridModel model;
-        _borrowedFunctions = previousModel?.SharedFunctionDefinitions;
+        _borrowedFunctions = sharedFunctions ?? previousModel?.SharedFunctionDefinitions;
+        _lenientDefinitions = !strictDefinitions;
         try
         {
             model = CsTomlSerializer.Deserialize<GridModel>(utf8);
@@ -100,6 +111,7 @@ public static class GridTomlSerializer
         finally
         {
             _borrowedFunctions = null;
+            _lenientDefinitions = false;
         }
 
         if (previousModel != null && model.ColumnCount > 0)
@@ -142,6 +154,7 @@ public static class GridTomlSerializer
             var rowMaps = new List<Dictionary<string, string>>();
             var functionDefinitions = ReadSection(rootNode, "functions", "function", "x => x * 2");
             var validations = ReadSection(rootNode, "validations", "validation", "Qty >= 0");
+            var namedValues = ReadSection(rootNode, "values", "value", "COLUMN_SUM(Amount)");
 
             // First pass over records: collect all implicit columns and cell values.
             var rowsNode = rootNode["rows"u8];
@@ -181,8 +194,8 @@ public static class GridTomlSerializer
             if (_borrowedFunctions != null)
                 model.SetSharedFunctionDefinitions(_borrowedFunctions);
             var problems = model.SetFunctionDefinitions(functionDefinitions);
-            problems = problems.Concat(model.SetValidationDefinitions(validations)).ToList();
-            if (problems.Count > 0)
+            problems = problems.Concat(model.SetValueDefinitions(namedValues)).Concat(model.SetValidationDefinitions(validations)).ToList();
+            if (!_lenientDefinitions && problems.Count > 0)
                 throw new FormatException(string.Join("\n", problems));
 
             foreach (var rowMap in rowMaps)

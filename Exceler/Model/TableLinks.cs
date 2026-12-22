@@ -94,12 +94,18 @@ internal sealed class TableLinks
 
         // All the decisions are made before anything changes, since working out an ID may itself use a lookup.
         var edits = new List<(GridModel Table, int Row, int Column, string Source)>();
+        var valueEdits = new List<(GridModel Table, string Name, string Formula)>();
         foreach (var table in _tables)
+        {
             table.CollectLookupRewrites(renamed, column, newName, nameIsElsewhere, edits);
+            table.CollectValueLookupRewrites(renamed, column, newName, nameIsElsewhere, valueEdits);
+        }
 
         foreach (var (table, row, c, source) in edits)
             table.ReplaceFormula(row, c, source);
-        foreach (var table in edits.Select(e => e.Table).Distinct())
+        foreach (var (table, name, formula) in valueEdits)
+            table.ReplaceValueFormula(name, formula);
+        foreach (var table in edits.Select(e => e.Table).Concat(valueEdits.Select(e => e.Table)).Distinct())
             table.FormulasRewritten();
 
         return edits.Any(e => e.Table == renamed);
