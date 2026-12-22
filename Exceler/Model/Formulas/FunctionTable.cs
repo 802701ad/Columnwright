@@ -5,6 +5,12 @@ namespace Exceler;
 /// parameters (and other functions), never columns, so a cell's column dependencies are always visible in the
 /// cell's own formula. A function with an <see cref="Error"/> stays in the table so its text round-trips, but
 /// calling it yields #NAME?.
+/// <para>
+/// Most functions receive the <em>values</em> of their arguments. A function whose body uses an analytic function
+/// (<see cref="UsesAnalytics"/>, directly or through another custom function) receives the argument
+/// <em>expressions</em> instead and is expanded in place, because <c>COLUMN_SUM(x)</c> needs to evaluate x for every row,
+/// not just this one. That is what lets <c>PctOfTotal(x) =&gt; x / COLUMN_SUM(x)</c> work.
+/// </para>
 /// </summary>
 internal sealed class CustomFunction
 {
@@ -21,6 +27,9 @@ internal sealed class CustomFunction
     public IReadOnlyList<CallNode> Calls { get; internal set; } = Array.Empty<CallNode>();
     public string? Error { get; internal set; }
 
+    /// <summary>True when the body (or a function it calls) uses an analytic function; such a function is expanded, not called.</summary>
+    public bool UsesAnalytics { get; internal set; }
+
     /// <summary>The usage line, for example <c>Margin(price, cost)</c>.</summary>
     public string Usage => $"{Name}({string.Join(", ", Parameters)})";
 }
@@ -31,6 +40,13 @@ internal sealed class FunctionTable
     public static readonly FunctionTable Empty = new();
 
     private readonly Dictionary<string, CustomFunction> _byName = new(StringComparer.OrdinalIgnoreCase);
+
+    // The expansion of each call site, so every row (and every identical formula) shares one tree. That sharing matters:
+    // an analytic call is cached by the identity of its node, so a fresh tree per cell would recompute it per cell.
+    private readonly Dictionary<CallNode, FormulaNode?> _expansions = new(ReferenceEqualityComparer.Instance);
+
+    private const int MaxExpandedNodes = 20_000;
+    private const int MaxExpandedDepth = 200;
 
     public bool TryGet(string name, out CustomFunction function) => _byName.TryGetValue(name, out function!);
 
@@ -88,6 +104,7 @@ internal sealed class FunctionTable
         }
 
         MarkRecursion(all, table, problems);
+        MarkAnalytic(all, table);
         return table;
     }
 
@@ -105,7 +122,11 @@ internal sealed class FunctionTable
         {
             int n = call.Args.Count;
             if (AnalyticFunctions.TryGet(call.Name, out var analytic))
-                return $"it uses {analytic.Name}, which looks at other rows and so can only be used in a table cell";
+            {
+                if (n < analytic.MinArgs || n > analytic.MaxArgs)
+                    return $"{analytic.Name} expects {analytic.ArgumentRange} argument(s) but is given {n}. Usage: {FunctionCatalog.Usage(analytic.Name)}";
+                continue; // the offset / window / order rules are checked when the call is expanded and its numbers are known
+            }
             if (call.By != null)
                 return $"BY can only be used with analytic functions, not with {call.Name}";
 
@@ -128,6 +149,112 @@ internal sealed class FunctionTable
             }
         }
         return null;
+    }
+
+    /// <summary>Flags the functions that use an analytic function, directly or through another custom function.</summary>
+    private static void MarkAnalytic(List<CustomFunction> all, FunctionTable table)
+    {
+        var state = new Dictionary<CustomFunction, bool>();
+
+        bool Uses(CustomFunction function)
+        {
+            if (function.Error != null || function.Body == null) return false;
+            if (state.TryGetValue(function, out bool known)) return known;
+            state[function] = false; // recursion is already ruled out, this only guards against surprises
+
+            bool result = function.Calls.Any(call =>
+                AnalyticFunctions.TryGet(call.Name, out _)
+                || (table._byName.TryGetValue(call.Name, out var callee) && Uses(callee)));
+            state[function] = result;
+            return result;
+        }
+
+        foreach (var function in all)
+            function.UsesAnalytics = Uses(function);
+    }
+
+    /// <summary>
+    /// The body of an analytic-using function with each parameter replaced by the argument expression of this call, or null
+    /// if that would be unreasonably large. The result is cached per call site.
+    /// </summary>
+    public FormulaNode? Expand(CallNode call, CustomFunction function)
+    {
+        if (_expansions.TryGetValue(call, out var cached)) return cached;
+
+        var arguments = new Dictionary<string, FormulaNode>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < function.Parameters.Count; i++)
+            arguments[function.Parameters[i]] = call.Args[i];
+
+        FormulaNode? expanded = Substitute(function.Body!, arguments);
+        // Depth first: the size count below recurses, so it must only see trees that are not absurdly deep.
+        if (expanded.Depth > MaxExpandedDepth
+            || TreeSize(expanded, new Dictionary<FormulaNode, int>(ReferenceEqualityComparer.Instance)) > MaxExpandedNodes)
+            expanded = null;
+
+        _expansions[call] = expanded;
+        return expanded;
+    }
+
+    /// <summary>Rebuilds only the parts of the tree that contain a parameter; everything else is shared.</summary>
+    private static FormulaNode Substitute(FormulaNode node, Dictionary<string, FormulaNode> arguments)
+    {
+        switch (node)
+        {
+            case ReferenceNode r:
+                return arguments.TryGetValue(r.Name, out var argument) ? argument : r;
+
+            case UnaryNode u:
+            {
+                var operand = Substitute(u.Operand, arguments);
+                return ReferenceEquals(operand, u.Operand) ? u : new UnaryNode(u.Op, operand);
+            }
+
+            case BinaryNode b:
+            {
+                var left = Substitute(b.Left, arguments);
+                var right = Substitute(b.Right, arguments);
+                return ReferenceEquals(left, b.Left) && ReferenceEquals(right, b.Right) ? b : new BinaryNode(b.Op, left, right);
+            }
+
+            case CallNode c:
+            {
+                bool changed = false;
+                var args = new List<FormulaNode>(c.Args.Count);
+                foreach (var arg in c.Args)
+                {
+                    var replaced = Substitute(arg, arguments);
+                    changed |= !ReferenceEquals(replaced, arg);
+                    args.Add(replaced);
+                }
+                var by = c.By == null ? null : Substitute(c.By, arguments);
+                changed |= !ReferenceEquals(by, c.By);
+                return changed ? new CallNode(c.Name, args, by) : c;
+            }
+
+            default:
+                return node;
+        }
+    }
+
+    /// <summary>The number of nodes if shared subtrees were written out in full (what evaluation will actually visit).</summary>
+    private static int TreeSize(FormulaNode node, Dictionary<FormulaNode, int> memo)
+    {
+        if (memo.TryGetValue(node, out int known)) return known;
+
+        long size = 1;
+        switch (node)
+        {
+            case UnaryNode u: size += TreeSize(u.Operand, memo); break;
+            case BinaryNode b: size += TreeSize(b.Left, memo) + TreeSize(b.Right, memo); break;
+            case CallNode c:
+                foreach (var arg in c.Args) size += TreeSize(arg, memo);
+                if (c.By != null) size += TreeSize(c.By, memo);
+                break;
+        }
+
+        int result = (int)Math.Min(size, int.MaxValue);
+        memo[node] = result;
+        return result;
     }
 
     /// <summary>Recursion is not allowed: the functions that call each other in a loop are all marked invalid.</summary>

@@ -19,7 +19,7 @@ internal sealed record BuiltInFunction(string Name, int MinArgs, int MaxArgs, Bu
 /// The built-in function library. Everything here works on the values it is handed (from the current row); functions
 /// that look at other rows (running totals, lag/lead, ranking) are the analytic functions in <see cref="AnalyticFunctions"/>.
 /// </summary>
-internal static class BuiltIns
+internal static partial class BuiltIns
 {
     private static readonly Dictionary<string, BuiltInFunction> Table = new(StringComparer.OrdinalIgnoreCase);
 
@@ -63,6 +63,12 @@ internal static class BuiltIns
         Add("MID", 3, 3, Mid);
         Add("CONCAT", 1, -1, Concat);
         Add("VALUE", 1, 1, Value);
+
+        // the rest of the library, grouped by theme in BuiltIns.*.cs
+        AddMoreLogic();
+        AddMoreNumbers();
+        AddMoreText();
+        AddDates();
     }
 
     public static IEnumerable<BuiltInFunction> All => Table.Values;

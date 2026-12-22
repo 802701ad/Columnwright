@@ -27,7 +27,29 @@ internal sealed class FormulaEvaluator
         _callDepth = callDepth;
     }
 
-    public FormulaValue Eval(FormulaNode node) => node switch
+    // Two guards that keep any formula, however it is written, from freezing or crashing the program. Both are per thread and
+    // shared by every evaluator, because evaluators nest (an analytic function evaluates its argument with a fresh one).
+    [ThreadStatic] private static int s_depth;
+    [ThreadStatic] private static int s_steps;
+    private const int MaxEvalDepth = 250;       // nested evaluations: keeps the stack safe
+    private const int MaxEvalSteps = 200_000;   // nodes evaluated per top-level evaluation: keeps run-away work short
+
+    /// <summary>Starts a fresh allowance of work. Called when a top-level evaluation begins: a cell, or an expression fed to an analytic function.</summary>
+    public static void BeginWork() => s_steps = 0;
+
+    public FormulaValue Eval(FormulaNode node)
+    {
+        if (++s_steps > MaxEvalSteps)
+            return FormulaValue.Error(FormulaErrors.Value, "The formula needs too much work to calculate");
+        if (s_depth >= MaxEvalDepth)
+            return FormulaValue.Error(FormulaErrors.Value, "The formula is nested too deeply");
+
+        s_depth++;
+        try { return EvalNode(node); }
+        finally { s_depth--; }
+    }
+
+    private FormulaValue EvalNode(FormulaNode node) => node switch
     {
         NumberNode n => FormulaValue.FromNumber(n.Value),
         TextNode t => FormulaValue.FromText(t.Value),
@@ -117,20 +139,7 @@ internal sealed class FormulaEvaluator
     /// </summary>
     private static FormulaValue Compare(BinaryOp op, FormulaValue a, FormulaValue b)
     {
-        bool numeric = (a.Kind is FormulaValue.Kinds.Number or FormulaValue.Kinds.Blank)
-                    && (b.Kind is FormulaValue.Kinds.Number or FormulaValue.Kinds.Blank);
-        int cmp;
-        if (numeric)
-        {
-            a.TryGetNumber(out double x);
-            b.TryGetNumber(out double y);
-            cmp = x.CompareTo(y);
-        }
-        else
-        {
-            cmp = string.Compare(a.ToDisplay(), b.ToDisplay(), StringComparison.OrdinalIgnoreCase);
-        }
-
+        int cmp = CompareValues(a, b);
         return FormulaValue.FromBool(op switch
         {
             BinaryOp.Equal => cmp == 0,
@@ -141,6 +150,22 @@ internal sealed class FormulaEvaluator
             _ => cmp >= 0
         });
     }
+
+    private static int CompareValues(FormulaValue a, FormulaValue b)
+    {
+        bool numeric = (a.Kind is FormulaValue.Kinds.Number or FormulaValue.Kinds.Blank)
+                    && (b.Kind is FormulaValue.Kinds.Number or FormulaValue.Kinds.Blank);
+        if (numeric)
+        {
+            a.TryGetNumber(out double x);
+            b.TryGetNumber(out double y);
+            return x.CompareTo(y);
+        }
+        return string.Compare(a.ToDisplay(), b.ToDisplay(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Equality as the = operator sees it: numbers by value, text ignoring case.</summary>
+    public static bool AreEqual(FormulaValue a, FormulaValue b) => CompareValues(a, b) == 0;
 
     // ── function calls ──────────────────────────────────────────────────
 
@@ -163,7 +188,7 @@ internal sealed class FormulaEvaluator
         }
 
         if (_functions.TryGet(call.Name, out var custom))
-            return CallCustom(custom, call.Args);
+            return CallCustom(call, custom);
 
         string hint = FunctionCatalog.DidYouMean(call.Name, FunctionCatalog.AllNames(_functions));
         return FormulaValue.Error(FormulaErrors.Name,
@@ -174,7 +199,7 @@ internal sealed class FormulaEvaluator
     {
         if (_analytics == null)
             return FormulaValue.Error(FormulaErrors.Name,
-                $"{function.Name} looks at other rows, so it can only be used in a table cell, not inside a custom function");
+                $"{function.Name} looks at other rows, so it needs a table to look at");
 
         var result = _analytics.Lookup(call, function);
         if (result.UseDefault)
@@ -182,8 +207,9 @@ internal sealed class FormulaEvaluator
         return result.Value;
     }
 
-    private FormulaValue CallCustom(CustomFunction function, IReadOnlyList<FormulaNode> args)
+    private FormulaValue CallCustom(CallNode call, CustomFunction function)
     {
+        var args = call.Args;
         if (function.Error != null || function.Body == null)
             return FormulaValue.Error(FormulaErrors.Name, $"Function '{function.Name}' is invalid: {function.Error}");
 
@@ -193,6 +219,16 @@ internal sealed class FormulaEvaluator
 
         if (_callDepth >= MaxCallDepth)
             return FormulaValue.Error(FormulaErrors.Value, "Function calls are nested too deeply");
+
+        // A function that uses an analytic function takes its arguments as expressions: the body, with the arguments written
+        // in, is evaluated right here, in the caller's row, so the analytic functions inside can evaluate them for every row.
+        if (function.UsesAnalytics)
+        {
+            var expanded = _functions.Expand(call, function);
+            return expanded == null
+                ? FormulaValue.Error(FormulaErrors.Value, $"{function.Name} is too complex when its arguments are written in")
+                : Eval(expanded);
+        }
 
         // Arguments are evaluated here, in the caller's scope. An error argument is passed in as a value,
         // so the body can handle it (for example with IFERROR).

@@ -1,0 +1,705 @@
+# Exceler User Guide
+
+Exceler is a table editor for SQLite database files, with spreadsheet-style formulas: Excel, and then some. You open a database, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the demonstration file, built entirely from the program's core functions.
+
+This guide is organised by task. If you just want to see what it can do, start with [Quick start](#1-quick-start) and read the example sheets.
+
+**Contents**
+
+1. [Quick start](#1-quick-start)
+2. [The window](#2-the-window)
+3. [Files](#3-files)
+4. [Tables (the tabs at the bottom)](#4-tables-the-tabs-at-the-bottom)
+5. [Editing cells](#5-editing-cells)
+6. [Columns](#6-columns)
+7. [The Text view](#7-the-text-view)
+8. [Formulas](#8-formulas)
+9. [Function reference](#9-function-reference)
+10. [Analytic functions: looking at other rows](#10-analytic-functions-looking-at-other-rows)
+11. [Custom functions and the library](#11-custom-functions-and-the-library)
+12. [Running SQL](#12-running-sql)
+13. [Keyboard and mouse cheat sheet](#13-keyboard-and-mouse-cheat-sheet)
+14. [Limits and things to know](#14-limits-and-things-to-know)
+15. [Troubleshooting](#15-troubleshooting)
+
+---
+
+## 1. Quick start
+
+The first time Exceler starts, it creates a demonstration database called `file.sqlite` in the same folder as the program, and opens it. From then on it opens that same file at every start. Because it is the open file, **Save writes back into it**.
+
+The demonstration file has seven tables, shown as tabs along the bottom of the window:
+
+| Table | What it shows |
+|---|---|
+| **Formulas** | Calculated columns: Net, VAT, Gross, `IF`, text functions, `IFERROR`. Also a value typed over a formula, an error you can learn to read, and the `==` escape. The Notes column explains what to look at. |
+| **Analytics** | Functions that look at other rows: running totals, previous value, change, share of total, rank, moving average, numbering within a group. |
+| **Custom functions** | Three functions defined for that one table (`Margin`, `Tier`, `WithVat`) and used in its formulas. |
+| **Library** | 71 ready-made functions (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `ZScore`...) shared by *every* table. Each is written out in plain sight, with an example and a live result. Add your own in the blank rows. |
+| **Using the library** | The library at work on a small sales ledger: dates, shares of total, changes, z-scores, running shares, conditional totals. |
+| **Function reference** | Every built-in function with its usage, a description and a working example. |
+| **SampleData** | A large table (5,000 rows, 18 columns) to scroll around in. It contains no formulas. |
+
+**Take a two-minute tour:**
+
+1. Open the **Formulas** tab. The blue cells are formulas; the black ones are plain values.
+2. Click a blue cell. The status bar at the bottom shows its formula. Hover over one and a tip shows the formula and its result.
+3. Press **F2** on a blue cell to edit it. As you type inside a function's parentheses, the status bar shows how to call that function.
+4. Open **Analytics** and click through the columns to see what each analytic function does.
+5. Open **Library**, change a definition (say `Clamp`), then look at **Using the library**: every table that uses the function has changed.
+6. Open the **Text** view (the second tab at the top) on **Custom functions** to see its `[functions]` section.
+
+> **To get a fresh copy of the demonstration data,** close Exceler and delete `file.sqlite` from the program's folder. The next start creates it again. Any changes you made to that file are lost, so use *Save As* first if you want to keep it.
+
+---
+
+## 2. The window
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────┐
+│ New  Open  Save  Save As  Close  Add Column  Drop Column  Run SQL  file.sqlite*    │  toolbar
+├────────────────────────────────────────────────────────────────────────────────────┤
+│ [ Grid ]  [ Text ]                                                                 │  view tabs
+│ ┌────┬──────────┬──────────┬─────────────┐                                         │
+│ │    │ Item     │ Qty      │ Net       ƒ │                                         │  column headers (ƒ = has formulas)
+│ ├────┼──────────┼──────────┼─────────────┤                                         │
+│ │  1 │ Widget   │ 3        │ 29.97       │                                         │  the grid
+│ │  2 │ Gadget   │ 12       │ 294         │                                         │
+│ └────┴──────────┴──────────┴─────────────┘                                         │
+├────────────────────────────────────────────────────────────────────────────────────┤
+│ [Formulas] [Analytics] [Custom functions] [Function reference] [+]                 │  table tabs
+├────────────────────────────────────────────────────────────────────────────────────┤
+│ Row 1, Net    Formula: =Qty * [Unit price]                                         │  status bar
+└────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Toolbar.** New, Open, Save, Save As, Close, Add Column, Drop Column and Run SQL. On the right is the name of the open file; an asterisk (`*`) means there are unsaved changes. The same name and asterisk appear in the window title.
+- **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
+- **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
+- **Window title.** The program's window is titled "Grid editor", preceded by the file name.
+- **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
+- **Blue ƒ in a column header.** That column contains at least one formula.
+
+---
+
+## 3. Files
+
+An Exceler "file" is a SQLite database. Each **table** in the database is one sheet, shown as a tab. Every column is stored as text.
+
+| To do this | Use | Shortcut |
+|---|---|---|
+| Start a new, empty file | **New** | Ctrl+N |
+| Open a database | **Open** (`.sqlite`, `.db`, `.sqlite3`, or any file) | Ctrl+O |
+| Save to the current file | **Save** | Ctrl+S |
+| Save under another name | **Save As** | Ctrl+Shift+S |
+| Close the file | **Close** | Ctrl+W |
+
+- **New** creates one table called `Sheet1` with 10 empty columns (A to J) and 100 empty rows. It is not saved anywhere until you save it; the title shows `Untitled`.
+- If you try to close, open another file, or quit with unsaved changes, Exceler asks whether to save them.
+- **Save** updates the existing file in place. **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
+- Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
+- Column widths and row heights are not saved; they reset when you reopen the file.
+
+> **Heads-up: tables you delete or rename may reappear.** Saving *over an existing file* only rewrites the tables that are open. A table you deleted, or the old name of one you renamed, is left behind in the file and shows up again next time you open it. To get rid of them, use **Save As** to write a clean new file.
+
+---
+
+## 4. Tables (the tabs at the bottom)
+
+| To do this | Do this |
+|---|---|
+| Switch table | Click its tab |
+| Add a table | Click **+** (new tables are named `Sheet1`, `Sheet2`, ... and start with 10 columns and 100 rows) |
+| Rename a table | Double-click its tab, or right-click it and choose **Rename...** |
+| Delete a table | Click the **✕** on the selected tab, middle-click any tab, or right-click and choose **Delete**. You are asked to confirm if the table has data |
+| Scroll many tabs | Use the arrow buttons or the mouse wheel over the tab strip |
+
+Table names cannot be empty, cannot be used twice (case is ignored), and cannot start with `sqlite_`, which SQLite reserves.
+
+Each table has its own columns, its own formulas and, if it wants, its own [functions](#11-custom-functions-and-the-library). A table named **Library** is special: its functions are shared by every table.
+
+---
+
+## 5. Editing cells
+
+### Moving around
+
+| Key | Moves to |
+|---|---|
+| Arrow keys | The neighbouring cell |
+| Enter / Shift+Enter | Down / up |
+| Tab / Shift+Tab | Next / previous cell, wrapping onto the next or previous row |
+| Page Up / Page Down | A screenful up / down |
+| Home / End | First / last column of the row |
+| Ctrl+Home / Ctrl+End | First column of the first row / last column of the last row |
+| Mouse wheel / Shift+wheel | Scroll vertically / sideways |
+
+### Changing a cell
+
+- **Type** to replace the cell's content, **F2** to edit it in place, or **double-click** it.
+- **Enter** finishes and moves down. **Tab** finishes and moves right. **Esc** cancels the edit.
+- **Shift+Enter** starts a new line inside the cell, so cells can hold several lines. The row grows to fit.
+- **Delete** or **Backspace** clears the selected cell (when you are not editing).
+- While editing, the usual text keys work: arrows, Home/End (start or end of the line), Ctrl+Home/End (start or end of the text), Ctrl+arrows (by word), Shift to select, Ctrl+A to select all, Ctrl+Backspace / Ctrl+Delete to delete a word.
+
+### Copy, cut and paste
+
+Ctrl+C, Ctrl+X and Ctrl+V work on the selected cell (or on selected text while editing).
+
+- Pasting into another program gives the cell's **displayed** value (for a formula, its result).
+- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too. This is how you fill a formula down a column: copy it, then paste it into each cell (one cell at a time).
+
+### Undo and redo
+
+**Ctrl+Z** and **Ctrl+Y** undo and redo cell edits. Undo history is cleared when you switch to another table, and when the columns of the table change (adding, inserting or dropping a column, or renaming one that formulas use).
+
+### Sizes
+
+- Drag the right edge of a **column header** to resize the column; double-click it to fit the column to its contents.
+- Drag the bottom edge of a **row header** to set a row's height; double-click it to go back to automatic height.
+
+### Rows
+
+The grid has no Add Row or Delete Row command. To add rows, use the [Text view](#7-the-text-view) and add `[[rows]]` blocks, or import them some other way. New and empty tables start with 100 blank rows.
+
+---
+
+## 6. Columns
+
+Right-click a column header (or any cell) for the column menu, or use the toolbar buttons.
+
+| To do this | Use |
+|---|---|
+| Add a column at the end | **Add Column** on the toolbar, or right-click → **Add Column...** |
+| Insert a column next to another | Right-click → **Insert Column Before...** / **Insert Column After...** |
+| Rename a column | Right-click → **Rename Column...** |
+| Drop (delete) a column | **Drop Column** on the toolbar (drops the column of the selected cell), or right-click → **Drop Column "name"** |
+
+Column names must not be empty and must be unique within the table (capital letters don't count: `Qty` and `qty` are the same name). A table must keep at least one column.
+
+**Formulas follow your changes:**
+
+- **Renaming a column rewrites every formula that mentions it**, so nothing breaks. The rest of each formula is left exactly as you typed it.
+- **Dropping a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back).
+
+---
+
+## 7. The Text view
+
+The **Text** tab at the top shows the selected table as text, in a TOML-style format. It is useful for adding rows, making sweeping edits, and for [defining custom functions](#11-custom-functions-and-the-library).
+
+```toml
+[functions]
+Margin = "price, cost => (price - cost) / price"
+
+[[rows]]
+Item = "Widget"
+Qty = "3"
+'Unit price' = "9.99"
+Net = "=Qty * [Unit price]"
+
+[[rows]]
+Item = "Gadget"
+Qty = "12"
+'Unit price' = "24.50"
+Net = "=Qty * [Unit price]"
+```
+
+- Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
+- **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
+- The optional `[functions]` section holds this table's custom functions.
+- Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
+
+  ```toml
+  Notes = <<EOT
+  first line
+  second line
+  EOT
+  ```
+
+- Columns are taken from the names used in the rows, in the order they first appear. A row that leaves a column out gets an empty cell there. Plain TOML numbers (`Qty = 3`) are accepted and read as text.
+
+**Applying your edits.** Changes take effect when you switch back to the **Grid** tab, switch to another table, or save. If the text can't be read, a message explains what is wrong and you stay in the Text view so you can fix it. Mistakes *inside a formula* are not errors here; that cell just shows an error value in the grid.
+
+> **Tip:** a table with no rows shows an empty Text view, because columns are taken from rows. To create columns this way, write one `[[rows]]` block that names them all.
+
+---
+
+## 8. Formulas
+
+### The basics
+
+A cell is a **formula** when what you type starts with a single `=`. Anything else is a plain value.
+
+| You type | The cell is |
+|---|---|
+| `=Qty * [Unit price]` | a formula |
+| `29.97` | a plain value (a number) |
+| `hello` | a plain value (text) |
+| `==Qty * 2` | the plain text `=Qty * 2` (a leading `==` means "a literal `=`") |
+
+A formula refers to **other columns of the same row, by name**. So in the row for Widget, `Qty * [Unit price]` means that row's Qty times that row's Unit price. Write the same formula in every row of a column and you have a calculated column; a column can also mix formulas and plain values, as in the **Formulas** example sheet, where one row has a typed-in Net.
+
+- **Column names:** write them as they are (`Qty`, `Net_total`). If a name contains a space or any other symbol, or starts with a digit, put it in square brackets: `[Unit price]`, `[2024]`. A `]` inside a bracketed name is written `]]`. Capital letters don't matter when matching names.
+- **Numbers:** write them with a dot and no thousands separators: `1.23`, `1e3`.
+- **Text:** write it in double quotes: `"large"`. A quote inside text is doubled: `"say ""hi"""`.
+- **Blanks** count as 0 in arithmetic and as nothing in text. Text that looks like a number (`"5"`, or a cell containing `5`) works as a number in arithmetic.
+- Numbers are shown with up to 15 significant digits, so `=0.1 + 0.2` shows `0.3`. A cell that just passes a value through shows it unchanged (`007` stays `007`).
+
+### Operators
+
+From loosest to tightest binding:
+
+| Operators | Meaning |
+|---|---|
+| `=`  `<>` (or `!=`)  `<`  `<=`  `>`  `>=` | Comparison. Gives **1** (true) or **0** (false) |
+| `&` | Join text: `="Item " & Id` |
+| `+`  `-` | Add, subtract |
+| `*`  `/` | Multiply, divide |
+| `^` | Power (`2^3^2` is `2^(3^2)`) |
+| `-`  `+` (in front of a value) | Negative / positive. Note, as in Excel, that `-2^2` is `4` |
+| `( )` | Grouping |
+
+Comparing numbers compares their values; if either side is text, both are compared as text, ignoring case. There are no separate true/false values: conditions are numbers, where 0 is false and anything else is true.
+
+### Dates
+
+Dates are numbers, as in Excel: the count of days since 30 December 1899, so 3 January 2025 is **45660**. A time of day is the fraction of a day (45660.5 is noon).
+
+- Dates in your data are normally **text** such as `2025-01-03`. Every function that takes a date accepts that text (also `2025/01/03`, or with a time: `2025-01-03 14:30`) as well as a number.
+- `DATE(2025, 1, 3)` builds a date. A month or day that runs over rolls into the next: `DATE(2025, 14, 1)` is 1 February 2026, and day 0 is the last day of the previous month (`DATE(2025, 3, 0)` is 28 February 2025).
+- Dates calculate: `=DATE(2025, 1, 31) + 30`, or the library's `Days(end, start)`.
+- The result of date arithmetic is a number. **To show it as a date, use `TEXT`** (`=TEXT(x, "yyyy-mm-dd")`) or the library's `IsoDate(x)`.
+- Supported dates run from 1 March 1900 to 31 December 9999. As in Excel, a year from 0 to 1899 is counted from 1900, so `DATE(25, 1, 3)` is in 1925.
+- `TODAY()` is worked out when the row is calculated, so it refreshes the next time the row changes or the file is opened, not while the window sits open overnight.
+
+### Formatting with TEXT
+
+`TEXT(value, format)` shows a number or date the way you describe. Text in `"quotes"` and symbols such as `$ - ( )` are copied as they are.
+
+| Format | Value | Shows |
+|---|---|---|
+| `0` | 1234.5 | `1235` |
+| `0.00` | 1234.5 | `1234.50` |
+| `#,##0` | 1234.5 | `1,235` |
+| `#,##0.00` | 1234567.891 | `1,234,567.89` |
+| `$#,##0.00` | -1234.5 | `-$1,234.50` |
+| `000` | 5 | `005` |
+| `0%` and `0.0%` | 0.256 | `26%` and `25.6%` |
+| `0;(0)` | -5 | `(5)` (sections: positive; negative; zero) |
+| `yyyy-mm-dd` | 45660 | `2025-01-03` |
+| `dd/mm/yyyy` | 45660 | `03/01/2025` |
+| `d mmm yy` | 45660 | `3 Jan 25` |
+| `dddd, mmmm d, yyyy` | 45660 | `Friday, January 3, 2025` |
+| `hh:mm` and `h:mm AM/PM` | 0.75 | `18:00` and `6:00 PM` |
+
+`0` is a digit that is always shown; `#` is a digit shown only when needed. In dates, `m` next to hours or seconds means minutes, otherwise months. Month and day names are in English. A value that isn't a number or date is shown unchanged. Formats with more than one block of digits (such as `000-000`) and scientific formats are not supported.
+
+### Seeing and understanding formulas
+
+- **Colour.** Formula cells are drawn in blue; formula cells that show an error are drawn in red.
+- **ƒ in the header.** A column with at least one formula has a blue **ƒ** in its header (very narrow columns leave it out to keep room for the name). Hover over the header to see how many cells are formulas.
+- **Status bar.** Select a formula cell and the status bar shows its formula. If it shows an error, the bar gives the error code and an explanation.
+- **Hover tips.** Rest the mouse over a formula cell to see its formula and its result (or the error and why).
+- **Editing.** When you press F2 on a formula cell, you edit the formula as typed, not its result.
+- **Help while you type.** Inside a function's parentheses, the status bar shows how to call it, with the argument you are on in bold:
+
+  ```
+  ROUND(number [, digits])  —  Rounds half away from zero to the given decimals...
+         ^^^^^^ bold while you type the first argument
+  ```
+
+  If the name isn't a function, it says so and suggests the nearest one: `Roun is not a function. Did you mean ROUND?`
+
+### Errors
+
+A formula that can't produce a value shows an error code instead. Select the cell to read the explanation.
+
+| Shows | Meaning | Typical fix |
+|---|---|---|
+| `#PARSE!` | The formula isn't written correctly (a missing `)`, an unfinished piece, a stray character). | Press F2; the explanation says what and where. |
+| `#NAME?` | A column or function name isn't known, or a custom function is invalid. | Check the spelling. The explanation often suggests the right name (`Did you mean Qty?`). Put a name containing spaces in `[brackets]`. A function needs parentheses: `SUM(...)`. |
+| `#VALUE!` | A value of the wrong kind (text where a number is needed), or the wrong number of arguments. | The explanation names the offending value, or gives the correct usage. |
+| `#DIV/0!` | Division by zero (or averaging nothing). | Guard it: `=IF(Qty = 0, 0, Net / Qty)`, or wrap it in `IFERROR`. |
+| `#NUM!` | The result isn't a usable number (for example `SQRT(-1)`, or a number too large). | Check the inputs. |
+| `#N/A` | `IFS` found no true condition, or `SWITCH` found no match and had no default. | Add a final catch-all: `IFS(..., 1, "other")`, or a default value for `SWITCH`. |
+| `#CYCLE!` | Formulas depend on each other in a loop (`A` uses `B`, and `B` uses `A`), or an analytic function depends on its own column. | The explanation shows the loop, such as `A -> B -> A`. Break it. |
+
+An error in one cell **spreads** to every formula that uses it, so look for the first one in the chain. `IFERROR(value, fallback)` lets a formula recover.
+
+### Good to know
+
+- Formulas calculate **within a row**. To look at *other* rows, use the [analytic functions](#10-analytic-functions-looking-at-other-rows).
+- A cell's text is a formula only if it **starts** with `=`. A leading space makes it plain text. If you open a database that already contains text beginning with `=`, Exceler will treat it as a formula (nothing is changed until you edit and save). To keep such text as text, put a second `=` in front of it.
+
+---
+
+## 9. Function reference
+
+Exceler has **83 built-in functions**: 61 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the demonstration file. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
+
+### Logic
+
+| Function | What it does | Example |
+|---|---|---|
+| `IF(condition, then [, else])` | Gives then when the condition is true (not 0), otherwise else (blank if omitted). | `=IF(5 > 3, "yes", "no")` |
+| `IFERROR(value, fallback)` | Gives the value, or the fallback when the value is an error. | `=IFERROR(1 / 0, "n/a")` |
+| `IFS(condition, value [, condition, value, ...])` | Gives the value after the first condition that is true. Conditions and values come in pairs; if none is true the result is #N/A. | `=IFS(5 > 10, "big", 5 > 3, "medium", 1, "small")` |
+| `SWITCH(expression, value, result [, value, result, ...])` | Compares the expression with each value in turn and gives the matching result. A last, unpaired argument is the default; with no default, no match is #N/A. | `=SWITCH(2, 1, "one", 2, "two", "other")` |
+| `CHOOSE(index, value, ...)` | Gives the value in position index (the first is 1). | `=CHOOSE(2, "a", "b", "c")` |
+| `AND(condition, ...)` | 1 when every condition is true, otherwise 0. | `=AND(1 < 2, 2 < 3)` |
+| `OR(condition, ...)` | 1 when any condition is true, otherwise 0. | `=OR(1 > 2, 2 < 3)` |
+| `NOT(condition)` | 1 when the condition is false (0), otherwise 0. | `=NOT(0)` |
+| `ISBLANK(value)` | 1 when the value is blank, otherwise 0. | `=ISBLANK(Notes)` |
+| `ISNUMBER(value)` | 1 when the value is a number, otherwise 0. | `=ISNUMBER(42)` |
+| `ISTEXT(value)` | 1 when the value is text, otherwise 0. | `=ISTEXT("a")` |
+| `ISERROR(value)` | 1 when the value is an error such as #DIV/0!, otherwise 0. | `=ISERROR(1 / 0)` |
+
+### Math
+
+| Function | What it does | Example |
+|---|---|---|
+| `ABS(number)` | The number without its sign. | `=ABS(-3.5)` |
+| `ROUND(number [, digits])` | Rounds half away from zero to the given decimals; negative digits round to tens, hundreds... | `=ROUND(2.567, 1)` |
+| `ROUNDUP(number [, digits])` | Rounds away from zero to the given decimals. | `=ROUNDUP(2.341, 2)` |
+| `ROUNDDOWN(number [, digits])` | Rounds towards zero to the given decimals (the extra digits are cut off). | `=ROUNDDOWN(2.349, 2)` |
+| `FLOOR(number)` | Rounds down to the nearest whole number. | `=FLOOR(-3.5)` |
+| `CEILING(number)` | Rounds up to the nearest whole number. | `=CEILING(-3.5)` |
+| `SQRT(number)` | The square root of a number. | `=SQRT(16)` |
+| `POWER(base, exponent)` | The base raised to the exponent. | `=POWER(2, 10)` |
+| `MOD(number, divisor)` | The remainder after division; it takes the sign of the divisor. | `=MOD(-1, 3)` |
+| `EXP(number)` | e (2.718...) raised to a power. | `=EXP(1)` |
+| `LN(number)` | The natural logarithm of a number above 0. | `=LN(10)` |
+| `SIN(angle)` | The sine of an angle given in radians. | `=ROUND(SIN(1), 4)` |
+| `COS(angle)` | The cosine of an angle given in radians. | `=COS(0)` |
+| `ATAN2(x, y)` | The angle, in radians, from the x axis to the point (x, y). | `=ATAN2(1, 1)` |
+| `SUM(number, ...)` | Adds the numbers; blanks are skipped. | `=SUM(1, 2, 3)` |
+| `AVERAGE(number, ...)` | The average of the numbers; blanks are skipped. | `=AVERAGE(2, 4, 9)` |
+| `MIN(number, ...)` | The smallest of the numbers; blanks are skipped. | `=MIN(3, 1, 2)` |
+| `MAX(number, ...)` | The largest of the numbers; blanks are skipped. | `=MAX(3, 1, 2)` |
+| `COUNT(value, ...)` | How many of the values are numbers. | `=COUNT(1, "a", 3)` |
+| `COUNTA(value, ...)` | How many of the values are not blank. | `=COUNTA(1, "a", 3)` |
+| `PRODUCT(number, ...)` | Multiplies the numbers; blanks are skipped. | `=PRODUCT(2, 3, 4)` |
+| `MEDIAN(number, ...)` | The middle number when they are put in order (the average of the two middle ones if there is an even count). | `=MEDIAN(5, 1, 9, 3)` |
+| `STDEV(number, ...)` | The sample standard deviation of the numbers (needs at least two). | `=STDEV(2, 4, 4, 4, 5, 5, 7, 9)` |
+| `VAR(number, ...)` | The sample variance of the numbers (needs at least two). | `=VAR(2, 4, 4, 4, 5, 5, 7, 9)` |
+
+### Text
+
+| Function | What it does | Example |
+|---|---|---|
+| `LEN(text)` | The number of characters in the text. | `=LEN("hello")` |
+| `UPPER(text)` | Converts text to upper case. | `=UPPER("abC")` |
+| `LOWER(text)` | Converts text to lower case. | `=LOWER("abC")` |
+| `PROPER(text)` | Capitalises the first letter of each word and lower-cases the rest. | `=PROPER("hello wORLD")` |
+| `TRIM(text)` | Removes leading and trailing spaces and collapses repeated spaces. | `=TRIM("  a   b ")` |
+| `LEFT(text [, count])` | The first characters of the text (1 if count is omitted). | `=LEFT("abcdef", 2)` |
+| `RIGHT(text [, count])` | The last characters of the text (1 if count is omitted). | `=RIGHT("abcdef", 2)` |
+| `MID(text, start, count)` | count characters starting at position start (the first character is 1). | `=MID("abcdef", 2, 3)` |
+| `FIND(find, within [, start])` | The position of find inside within (the first character is 1), matching capital letters; #VALUE! if it isn't there. | `=FIND("c", "abcabc")` |
+| `SUBSTITUTE(text, old, new [, instance])` | Replaces old with new throughout the text, or only the nth occurrence when instance is given. | `=SUBSTITUTE("a-b-c", "-", "+")` |
+| `REPT(text, times)` | Repeats the text the given number of times. | `=REPT("ab", 3)` |
+| `CONCAT(value, ...)` | Joins the values into one text. | `=CONCAT("a", 1, "b")` |
+| `TEXTJOIN(delimiter, ignore_empty, value, ...)` | Joins the values with the delimiter between them; with ignore_empty 1, empty values are skipped. | `=TEXTJOIN(", ", 1, "a", "", "c")` |
+| `EXACT(text1, text2)` | 1 when the two texts are identical, capital letters included. | `=EXACT("a", "A")` |
+| `CHAR(code)` | The character with the given code (65 is A, 10 is a line break). | `=CHAR(65)` |
+| `CODE(text)` | The code of the first character of the text. | `=CODE("A")` |
+| `TEXT(value, format)` | Shows a number or date in the given format: 0.00, #,##0, 0%, yyyy-mm-dd, dddd d mmmm... | `=TEXT(1234.567, "#,##0.00")` |
+| `VALUE(text)` | Converts text that looks like a number into a number. | `=VALUE("12.5") + 1` |
+
+### Date
+
+| Function | What it does | Example |
+|---|---|---|
+| `DATE(year, month, day)` | The date for a year, month and day, as a serial number. A month or day that runs over rolls into the next one (day 0 is the end of the previous month). | `=DATE(2025, 1, 3)` |
+| `DATEVALUE(date)` | The serial number of a date written as text, such as 2025-01-03. | `=DATEVALUE("2025-01-03")` |
+| `YEAR(date)` | The year of a date. | `=YEAR("2025-01-03")` |
+| `MONTH(date)` | The month of a date (1 to 12). | `=MONTH("2025-01-03")` |
+| `DAY(date)` | The day of the month of a date. | `=DAY("2025-01-03")` |
+| `WEEKDAY(date [, type])` | The day of the week: type 1 (default) Sunday = 1 to Saturday = 7; type 2 Monday = 1 to Sunday = 7; type 3 Monday = 0 to Sunday = 6. | `=WEEKDAY("2025-01-03")` |
+| `TODAY()` | Today's date as a serial number. It is worked out when the row is calculated, so it refreshes when the row next changes or the file is opened. | `=TODAY()` |
+
+### Analytic
+
+| Function | What it does | Example |
+|---|---|---|
+| `LAG(expr [, n] [, default] [BY key])` | The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. | `=LAG(Amount, 1, 0)` |
+| `LEAD(expr [, n] [, default] [BY key])` | The value of expr n rows later (default 1) in the group; default (blank) when there is none. | `=LEAD(Amount, 1, 0)` |
+| `FIRST(expr [BY key])` | The value of expr on the first row of the group. | `=FIRST(Amount BY Region)` |
+| `LAST(expr [BY key])` | The value of expr on the last row of the group. | `=LAST(Amount BY Region)` |
+| `ROW_NUMBER([BY key])` | The position of the row within its group, starting at 1. | `=ROW_NUMBER(BY Region)` |
+| `ROW_COUNT([BY key])` | The number of rows in the group. | `=ROW_COUNT(BY Region)` |
+| `RANK(expr [, order] [BY key])` | Rank of expr in the group: 1 is the largest (or the smallest when order is 1); ties share a rank. | `=RANK(Amount BY Region)` |
+| `RUNNING_SUM(expr [BY key])` | Running total of expr, from the first row of the group to this row. | `=RUNNING_SUM(Amount BY Region)` |
+| `RUNNING_AVG(expr [BY key])` | Running average of expr, from the first row of the group to this row. | `=RUNNING_AVG(Amount BY Region)` |
+| `RUNNING_MIN(expr [BY key])` | Smallest so far of expr, from the first row of the group to this row. | `=RUNNING_MIN(Amount BY Region)` |
+| `RUNNING_MAX(expr [BY key])` | Largest so far of expr, from the first row of the group to this row. | `=RUNNING_MAX(Amount BY Region)` |
+| `RUNNING_COUNT(expr [BY key])` | Running count of non-blank values of expr, from the first row of the group to this row. | `=RUNNING_COUNT(Amount BY Region)` |
+| `MOVING_SUM(expr, window [BY key])` | Sum of expr over this row and the window - 1 rows before it in the group. | `=MOVING_SUM(Amount, 3)` |
+| `MOVING_AVG(expr, window [BY key])` | Average of expr over this row and the window - 1 rows before it in the group. | `=MOVING_AVG(Amount, 3)` |
+| `MOVING_MIN(expr, window [BY key])` | Smallest value of expr over this row and the window - 1 rows before it in the group. | `=MOVING_MIN(Amount, 3)` |
+| `MOVING_MAX(expr, window [BY key])` | Largest value of expr over this row and the window - 1 rows before it in the group. | `=MOVING_MAX(Amount, 3)` |
+| `MOVING_COUNT(expr, window [BY key])` | Count of non-blank values of expr over this row and the window - 1 rows before it in the group. | `=MOVING_COUNT(Amount, 3)` |
+| `COLUMN_SUM(expr [BY key])` | Total of expr over the whole column (or the group). | `=COLUMN_SUM(Amount BY Region)` |
+| `COLUMN_AVG(expr [BY key])` | Average of expr over the whole column (or the group). | `=COLUMN_AVG(Amount BY Region)` |
+| `COLUMN_MIN(expr [BY key])` | Smallest value of expr over the whole column (or the group). | `=COLUMN_MIN(Amount BY Region)` |
+| `COLUMN_MAX(expr [BY key])` | Largest value of expr over the whole column (or the group). | `=COLUMN_MAX(Amount BY Region)` |
+| `COLUMN_COUNT(expr [BY key])` | Count of non-blank values of expr over the whole column (or the group). | `=COLUMN_COUNT(Amount BY Region)` |
+
+
+---
+
+## 10. Analytic functions: looking at other rows
+
+Ordinary functions see only their own row. **Analytic functions** look down the whole column, in the order the rows appear in the table. They are the ones in the *Analytic* group above.
+
+The first argument is an **expression**, calculated for every row. It can be a column name (`Amount`), or any formula (`Qty * Price`), even one that uses other formulas.
+
+### Groups with BY
+
+Add `BY key` after the arguments to work **separately within each group of rows that share the same key**:
+
+```
+=RUNNING_SUM(Amount)                 running total over the whole table
+=RUNNING_SUM(Amount BY Region)       running total that restarts for each Region
+=LAG(Amount, 1, 0 BY Region)         previous Amount in the same Region
+=ROW_NUMBER(BY Region)               1, 2, 3... within each Region
+```
+
+Rows belong to the same group when their keys are equal (numbers by value, text ignoring case, all blanks together). A row whose key is an error shows that error.
+
+### Recipes
+
+| You want | Write |
+|---|---|
+| A running total | `=RUNNING_SUM(Amount)` |
+| ...restarting for each group | `=RUNNING_SUM(Amount BY Region)` |
+| The previous row's value | `=LAG(Amount)` (blank on the first row) |
+| ...with a value for the first row | `=LAG(Amount, 1, 0)` |
+| The change since the previous row | `=Amount - LAG(Amount, 1, Amount)` |
+| Share of the column total | `=ROUND(Amount / COLUMN_SUM(Amount) * 100, 1)` |
+| Share of the group total | `=ROUND(Amount / COLUMN_SUM(Amount BY Region) * 100, 1)` |
+| Rank (1 = largest) | `=RANK(Amount)` |
+| Rank within a group | `=RANK(Amount BY Region)` |
+| Rank (1 = smallest) | `=RANK(Amount, 1)` |
+| Average of this row and the two before | `=MOVING_AVG(Amount, 3)` |
+| Number the rows within a group | `=ROW_NUMBER(BY Region)` |
+| Compare with the first value in the group | `=Amount / FIRST(Amount BY Region)` |
+
+### Rules
+
+- **Fixed numbers must be written in the formula.** The offset of `LAG`/`LEAD`, the window of the `MOVING_` functions and the order of `RANK` have to be plain numbers such as `1` or `3`, not other columns, because one calculation serves every row.
+- **Blanks are skipped.** `RUNNING_AVG`, `_MIN` and `_MAX` show nothing until a number has been seen; `_SUM` and `_COUNT` show 0.
+- **Text that isn't a number** in a column being summed or averaged gives `#VALUE!` from that row on. (`COUNT` and `LAG`/`LEAD`/`FIRST`/`LAST` accept any value.) An error in a row affects every result that includes that row.
+- **Row order is the table order.** Exceler has no sorting; the results follow the order of the rows as they stand.
+- **An analytic function can't depend on its own column.** `=LAG(Balance, 1, 0) + Amount` in the Balance column would need each row's answer before it can be calculated, so every row shows `#CYCLE!`. For a running balance, use `=RUNNING_SUM(Amount)` (plus an opening balance if you need one).
+- **Everything recalculates after every edit.** Editing a cell, adding a row, or changing a formula updates results in every row. This is instant for ordinary tables and takes a fraction of a second on very large ones.
+
+---
+
+## 11. Custom functions and the library
+
+Exceler's built-in functions are deliberately few: only those that can't be written in terms of others. Everything else (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `PctOfTotal`...) is an ordinary **custom function** that you can read, change and add to. Functions can live in two places.
+
+### The shared library: functions for every table
+
+A table named **Library** defines functions for *every* table in the file. Each row is one function:
+
+| Column | Holds |
+|---|---|
+| **Function** (required) | the name, for example `Clamp` |
+| **Definition** (required) | `parameters => expression`, for example `x, low, high => MIN(MAX(x, low), high)` |
+| anything else | for the reader: a category, a description, an example, a live result |
+
+The demonstration file's Library has 71 functions, all built from the core ones:
+
+| Group | Functions |
+|---|---|
+| Logic | `TRUE`, `FALSE`, `XOR`, `Between`, `IfBlank`, `SafeDiv` |
+| Math | `Sign`, `Int`, `Trunc`, `IsEven`, `IsOdd`, `Clamp`, `MRound`, `Log`, `Log10`, `Pi`, `Radians`, `Degrees`, `Tan`, `Atan`, `Asin`, `Acos`, `Distance`, `PctChange` |
+| Finance | `Pmt`, `Fv`, `Pv`, `Compound` |
+| Text | `Contains`, `StartsWith`, `EndsWith`, `Search`, `Replace`, `TextBefore`, `TextAfter`, `FirstWord`, `PadLeft`, `PadRight`, `CountChar`, `Initials`, `Money`, `PercentText` |
+| Date | `EoMonth`, `EDate`, `Days`, `AddDays`, `IsoDate`, `Quarter`, `IsWeekend`, `DayName`, `MonthName`, `StartOfMonth`, `Age` |
+| Analytic | `PctOfTotal`, `PctOfGroup`, `Change`, `ChangePct`, `CumPct`, `VsAverage`, `Normalize`, `StdevAll`, `ZScore`, `CountIf`, `SumIf`, `AvgIf`, `CountIfBy`, `SumIfBy`, `IsTop`, `IsFirst`, `IsLast`, `DaysSincePrevious` |
+
+
+- **To add a function,** type a name and a definition into a blank row at the bottom of the Library table. It works in every table at once, including tables you create later.
+- **To change one,** edit its definition cell. Every formula that uses it updates.
+- **To remove one,** clear its row. **Renaming or deleting the Library table** removes all of the shared functions.
+- The column and table names are not case-sensitive. Rows without both a name and a definition are ignored (that is how the blank rows and the notes row are skipped).
+- A definition that doesn't work doesn't stop anything: calls to it show `#NAME?`, and the explanation (select the cell) says what is wrong with the definition.
+- A function with no parameters is written `() => 42` here, because a cell whose text starts with `=` would be read as a formula.
+
+### A table's own functions
+
+A function that only one table needs can be defined in that table's **Text view**, in a `[functions]` section at the top. Each line is `Name = "parameters => expression"`:
+
+```toml
+[functions]
+Margin  = "price, cost => (price - cost) / price"
+WithVat = "price => ROUND(price * 1.23, 2)"
+Tier    = 'margin => IF(margin >= 0.4, "high", IF(margin >= 0.25, "medium", "low"))'
+```
+
+A definition that contains double quotes is written in *single* quotes, as `Tier` is above, so nothing needs escaping. That is how Exceler writes it too. The **Custom functions** example table does exactly this. If a table defines a function with the same name as a library function, **the table's own wins** in that table.
+
+### Writing a function
+
+- **Syntax:** `parameters => expression`. Parameters are names separated by commas, optionally in parentheses: `x, y` or `(x, y)`. With none, write `() => 42`.
+- **Names:** letters, digits and `_`, not starting with a digit, and not the name of a built-in function. Capital letters don't matter.
+- **Only the parameters are visible.** The body can use its parameters, built-in functions and other custom functions (library or own), but **not columns**. Pass columns in as arguments.
+- **No recursion.** A function can't call itself, directly or through others.
+
+**Building on other functions** is the point. These are all in the demonstration library:
+
+```
+Between   = x, low, high => AND(x >= low, x <= high)
+EoMonth   = date, months => DATE(YEAR(date), MONTH(date) + months + 1, 0)
+EDate     = date, months => MIN(DATE(YEAR(date), MONTH(date) + months, DAY(date)), EoMonth(date, months))
+```
+
+### Functions that take whole columns
+
+If a function's body uses an analytic function (`RUNNING_SUM`, `COLUMN_SUM`, `LAG`, `RANK`...), it receives its arguments as **expressions**, not single values, so that the analytic function can work them out for every row:
+
+```
+PctOfTotal = x => x / COLUMN_SUM(x)
+SumIf      = test, x => COLUMN_SUM(IF(test, x, 0))
+```
+
+```
+=PctOfTotal(Amount)                       each row's share of the column total
+=SumIf(Region = "East", Amount)           total of the East rows (the test is an expression!)
+=PctOfTotal(Qty * Price)                  any expression will do
+```
+
+What follows from that:
+
+- A fixed number such as a window or offset must be written in the call (`MA(Amount, 3)`) or the definition, not computed from a column, exactly as for the analytic functions themselves.
+- An argument that is never used is never calculated, so `Ignore(1 / 0)` is harmless if the function ignores its argument.
+- An argument used several times is calculated several times. That's cheap for ordinary expressions, but deeply nested definitions are cut off with an explanation (`The formula needs too much work to calculate` or `is nested too deeply`) rather than being allowed to run away.
+
+### Where they are saved
+
+- **The library** is an ordinary table: it is saved with the file like any other, and appears in the Text view as rows.
+- **A table's own functions** are stored in a small table named `table_meta`, created only when some table has its own functions. Exceler doesn't show it as a sheet. If your database already has an unrelated table with that name and a different layout, Exceler leaves it alone, and saving a table that has its own functions then stops with an explanation.
+- Library functions are **not** part of any other table's Text view or `[functions]` section.
+
+---
+
+## 12. Running SQL
+
+**Run SQL** (toolbar) opens a window where you can query your tables with SQL.
+
+- It works on an **in-memory snapshot** of the state that saving would produce, so it **includes your unsaved changes**. Nothing you run there changes your file or your grid; even `UPDATE` or `DELETE` only affects the throwaway snapshot.
+- In the snapshot, **formula cells hold their calculated results**, so you can query and total them. (The saved file itself holds the formulas.)
+- **Everything is stored as text.** To do arithmetic or sort numerically, convert: `CAST("Amount" AS REAL)`.
+- Table and column names with spaces or capitals need double quotes: `"Custom functions"`, `"Unit price"`.
+
+**Using the window**
+
+- Type SQL in the top box and press **F5** (or Ctrl+Enter, or click **Run**) to run it. You can run several statements at once; each result set gets its own tab (`Result 1`, `Result 2`, ...). The bottom line reports errors or rows affected.
+- The **Saved database** tab shows every table of the snapshot, read-only.
+- When the window opens it runs its starter query straight away, so you immediately see your table names.
+- The editor starts with a **data dictionary** of your tables, columns and a few sample values, written as comments, followed by a starter query. Everything is selected when the window opens, so Ctrl+C copies the dictionary. This is handy for **asking an AI assistant to write a query**: paste the dictionary, fill in the `QUESTION:` line, and ask for a single SQLite query.
+
+**Example** (on the demonstration file): total amount by region.
+
+```sql
+SELECT "Region", SUM(CAST("Amount" AS REAL)) AS total
+FROM "Analytics"
+GROUP BY "Region"
+ORDER BY total DESC;
+```
+
+---
+
+## 13. Keyboard and mouse cheat sheet
+
+### Anywhere
+
+| Keys | Action |
+|---|---|
+| Ctrl+N / Ctrl+O | New / Open |
+| Ctrl+S / Ctrl+Shift+S | Save / Save As |
+| Ctrl+W | Close file |
+
+### In the grid (not editing)
+
+| Keys | Action |
+|---|---|
+| Arrows, Page Up/Down, Home/End, Ctrl+Home/End | Move |
+| Enter, Shift+Enter | Move down / up |
+| Tab, Shift+Tab | Next / previous cell |
+| F2, double-click, or just start typing | Edit the cell |
+| Delete, Backspace | Clear the cell |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste the cell |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+
+### While editing a cell
+
+| Keys | Action |
+|---|---|
+| Enter | Finish and move down |
+| Shift+Enter | New line in the cell |
+| Tab, Shift+Tab | Finish and move right / left |
+| Esc | Cancel the edit |
+| Arrows | Move the caret (Up/Down move between lines, or leave the cell from the first/last line) |
+| Home / End, Ctrl+Home / Ctrl+End | Start / end of the line, start / end of the text |
+| Ctrl+Left / Ctrl+Right | Jump by word |
+| Shift + movement | Select |
+| Ctrl+A, Ctrl+C/X/V | Select all, copy, cut, paste text |
+| Backspace / Delete, with Ctrl | Delete a character / a word |
+
+### Mouse
+
+| Action | Result |
+|---|---|
+| Click a cell | Select it |
+| Double-click a cell | Edit it |
+| Click a column header | Select the column |
+| Right-click a header or cell | Column menu |
+| Drag a header edge | Resize the column / row |
+| Double-click a header edge | Fit to contents |
+| Wheel / Shift+wheel | Scroll vertically / sideways |
+| Rest over a formula cell or a ƒ header | Show a tip |
+| Table tabs: click / double-click / middle-click / right-click | Select / rename / delete / menu |
+
+---
+
+## 14. Limits and things to know
+
+- **No Add Row / Delete Row in the grid.** Use the [Text view](#7-the-text-view) to add rows.
+- **All columns are text.** Numbers are stored as text and treated as numbers when a formula or comparison needs them.
+- **Deleted or renamed tables can linger** after a Save over an existing file; use **Save As** for a clean file ([see Files](#3-files)).
+- **Column widths and row heights aren't saved.**
+- **A table with zero columns isn't saved.** Every table needs at least one column.
+- **Undo covers cell edits only**, not column or table changes, and is cleared on table switches and column changes.
+- **Whole tables are held in memory.** Very large files take memory in proportion to their size.
+- **Analytic functions can't refer to their own column** (see [section 10](#10-analytic-functions-looking-at-other-rows)), so recurrences like `previous balance + amount` need `RUNNING_SUM`.
+- **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.
+- **No lookups.** There are no ranges, so no `VLOOKUP` or `INDEX`/`MATCH`, and no random or clock functions apart from `TODAY()`. Conditional totals are `SumIf` and `CountIf` from the library.
+- **Dates start on 1 March 1900,** and `TEXT` supports one block of digits per format.
+- **Text starting with a single `=` is a formula,** including in databases that came from elsewhere. Use `==` to keep a leading `=` as text.
+- **Calculated numbers use 15 significant digits,** like a spreadsheet.
+
+---
+
+## 15. Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| A cell shows `#NAME?` and I'm sure the column exists | Names with spaces need brackets: `[Unit price]`. Check the explanation (select the cell): it may say "Did you mean ...?". If you dropped or renamed the column elsewhere, restore the name. |
+| `=SUM` shows `#NAME?` | A function needs parentheses: `=SUM(A, B)`. The explanation shows the usage. |
+| I typed `=1+1` as plain text and it calculated | A leading `=` makes a formula. Type `==1+1` to keep the text. |
+| `#VALUE!` in a column I thought was numbers | One of the inputs is text that isn't a number (like `n/a`). Select the cell: the explanation names the value. Use `IFERROR` to cope. |
+| `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path. |
+| A running total or rank looks wrong | Analytic functions follow the table's row order, and skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
+| "Could not parse TOML" | The Text view couldn't be read; the message says where. Common causes: a missing closing quote, a `<<EOT` block with no matching `EOT` line, a `[functions]` entry that isn't a definition (`name = "params => expression"`), or a custom function definition with a problem (the message lists each one). |
+| My deleted table came back | See [Files](#3-files): saving over an existing file doesn't remove tables. Use Save As. |
+| I want the demonstration data back | Close the program, delete `file.sqlite` from its folder, and start again. |
+| SQL says "no such column" | Quote the names, and remember formula columns exist in the snapshot as their results. Table names with spaces need quotes. |
+| A date shows as a number such as 45660 | Dates are numbers. Show one with `TEXT(x, "yyyy-mm-dd")` or the library's `IsoDate(x)`. |
+| `#N/A` | `IFS` found no true condition, or `SWITCH` found no match. Add a catch-all pair or a default. |
+| A library function shows `#NAME?` | The table must be named **Library** and have the columns **Function** and **Definition**. Select the cell for the explanation: it may say the definition itself has a problem. |
+| `=TODAY()` still shows yesterday | It is worked out when the row is calculated; edit the row, or reopen the file. |

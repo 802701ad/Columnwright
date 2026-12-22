@@ -3,16 +3,28 @@ namespace Exceler;
 /// <summary>
 /// The example tables of the demo database. Each one shows a family of formulas at work on a small table, with notes
 /// beside the cells that explain what to look at. They are ordinary tables: change anything, or delete them.
+/// <para>
+/// The program itself contains only the functions that cannot be written in terms of others. Everything that can is in the
+/// <c>Library</c> table here, as plain definitions (see <see cref="FunctionLibrary"/>), so the library doubles as a set of
+/// worked examples of building functions from the core ones.
+/// </para>
 /// </summary>
 internal static class SampleTables
 {
-    public static List<TableEntry> Create() => new()
+    public static List<TableEntry> Create()
     {
-        new TableEntry("Formulas", Formulas()),
-        new TableEntry("Analytics", Analytics()),
-        new TableEntry("Custom functions", CustomFunctions()),
-        new TableEntry("Function reference", FunctionReference()),
-    };
+        var tables = new List<TableEntry>
+        {
+            new("Formulas", Formulas()),
+            new("Analytics", Analytics()),
+            new("Custom functions", CustomFunctions()),
+            new(FunctionLibrary.TableName, Library()),
+            new("Using the library", UsingTheLibrary()),
+            new("Function reference", FunctionReference()),
+        };
+        FunctionLibrary.Apply(tables); // the library's functions work in every table, this one included
+        return tables;
+    }
 
     /// <summary>The number of cells that are meant to show an error, per table, so a test can tell them from mistakes.</summary>
     public static int IntendedErrorCells(string tableName) => tableName == "Formulas" ? 4 : 0;
@@ -130,6 +142,182 @@ internal static class SampleTables
             new KeyValuePair<string, string>("Tier", "margin => IF(margin >= 0.4, \"high\", IF(margin >= 0.25, \"medium\", \"low\"))"),
             new KeyValuePair<string, string>("WithVat", "price => ROUND(price * 1.23, 2)"),
         });
+        return model;
+    }
+
+    // ── Library: functions derived from the core ones, defined in plain sight ──
+
+    /// <summary>One function of the sample library, with an example and (where it can be checked) the example's result.</summary>
+    internal sealed record LibraryEntry(string Category, string Name, string Definition, string Summary, string Example, string? Expected);
+
+    private static LibraryEntry L(string category, string name, string definition, string summary, string example, string? expected = null) =>
+        new(category, name, definition, summary, example, expected);
+
+    /// <summary>
+    /// The sample library. Each function is built from core functions (or from earlier library functions); none needs code.
+    /// <see cref="LibraryEntry.Expected"/> is what the example gives, checked by the tests; it is null where the example needs
+    /// columns (it is shown on the "Using the library" sheet instead) or depends on today's date.
+    /// </summary>
+    internal static readonly IReadOnlyList<LibraryEntry> LibraryFunctions = new[]
+    {
+        // logic
+        L("Logic", "TRUE", "() => 1", "The value true (1).", "=TRUE()", "1"),
+        L("Logic", "FALSE", "() => 0", "The value false (0).", "=FALSE()", "0"),
+        L("Logic", "XOR", "a, b => AND(OR(a, b), NOT(AND(a, b)))", "1 when exactly one of the two is true.", "=XOR(1, 0)", "1"),
+        L("Logic", "Between", "x, low, high => AND(x >= low, x <= high)", "1 when x lies from low to high, ends included.", "=Between(5, 1, 10)", "1"),
+        L("Logic", "IfBlank", "value, fallback => IF(ISBLANK(value), fallback, value)", "The value, or the fallback when it is blank.", "=IfBlank(Notes, \"none\")"),
+        L("Logic", "SafeDiv", "a, b, fallback => IFERROR(a / b, fallback)", "a divided by b, or the fallback when that fails.", "=SafeDiv(1, 0, \"n/a\")", "n/a"),
+
+        // maths
+        L("Math", "Sign", "x => IF(x > 0, 1, IF(x < 0, -1, 0))", "1, 0 or -1 according to the sign of x.", "=Sign(-7)", "-1"),
+        L("Math", "Int", "x => FLOOR(x)", "x rounded down to a whole number.", "=Int(-3.5)", "-4"),
+        L("Math", "Trunc", "x, digits => ROUNDDOWN(x, digits)", "x with the digits after the given decimals cut off.", "=Trunc(-3.789, 1)", "-3.7"),
+        L("Math", "IsEven", "n => MOD(n, 2) = 0", "1 when n is even.", "=IsEven(4)", "1"),
+        L("Math", "IsOdd", "n => MOD(n, 2) = 1", "1 when n is odd.", "=IsOdd(4)", "0"),
+        L("Math", "Clamp", "x, low, high => MIN(MAX(x, low), high)", "x, held between low and high.", "=Clamp(15, 0, 10)", "10"),
+        L("Math", "MRound", "x, multiple => ROUND(x / multiple, 0) * multiple", "x rounded to the nearest multiple.", "=MRound(17, 5)", "15"),
+        L("Math", "Log", "x, base => LN(x) / LN(base)", "The logarithm of x in the given base.", "=ROUND(Log(8, 2), 6)", "3"),
+        L("Math", "Log10", "x => LN(x) / LN(10)", "The base-10 logarithm of x.", "=ROUND(Log10(1000), 6)", "3"),
+        L("Math", "Pi", "() => 3.141592653589793", "The number pi.", "=Pi()", "3.14159265358979"),
+        L("Math", "Radians", "degrees => degrees * Pi() / 180", "Degrees converted to radians.", "=ROUND(Radians(180), 6)", "3.141593"),
+        L("Math", "Degrees", "radians => radians * 180 / Pi()", "Radians converted to degrees.", "=Degrees(Pi())", "180"),
+        L("Math", "Tan", "angle => SIN(angle) / COS(angle)", "The tangent of an angle in radians.", "=ROUND(Tan(Radians(45)), 6)", "1"),
+        L("Math", "Atan", "x => ATAN2(1, x)", "The angle (radians) whose tangent is x.", "=ROUND(Degrees(Atan(1)), 6)", "45"),
+        L("Math", "Asin", "x => ATAN2(SQRT(1 - x * x), x)", "The angle (radians) whose sine is x.", "=ROUND(Degrees(Asin(0.5)), 6)", "30"),
+        L("Math", "Acos", "x => ATAN2(x, SQRT(1 - x * x))", "The angle (radians) whose cosine is x.", "=ROUND(Degrees(Acos(0.5)), 6)", "60"),
+        L("Math", "Distance", "x1, y1, x2, y2 => SQRT(POWER(x2 - x1, 2) + POWER(y2 - y1, 2))", "The straight-line distance between two points.", "=Distance(0, 0, 3, 4)", "5"),
+        L("Math", "PctChange", "now, before => (now - before) / before", "The change from before to now, as a fraction.", "=PctChange(120, 100)", "0.2"),
+
+        // finance
+        L("Finance", "Pmt", "rate, periods, present => IF(rate = 0, -present / periods, -present * rate / (1 - POWER(1 + rate, -periods)))",
+            "The payment per period that pays off a loan.", "=ROUND(Pmt(0.05 / 12, 360, 200000), 2)", "-1073.64"),
+        L("Finance", "Fv", "rate, periods, payment, present => IF(rate = 0, -(present + payment * periods), -(present * POWER(1 + rate, periods) + payment * (POWER(1 + rate, periods) - 1) / rate))",
+            "The future value of regular payments.", "=ROUND(Fv(0.06 / 12, 120, -100, 0), 2)", "16387.93"),
+        L("Finance", "Pv", "rate, periods, payment => IF(rate = 0, -payment * periods, -payment * (1 - POWER(1 + rate, -periods)) / rate)",
+            "The present value of regular payments.", "=ROUND(Pv(0.05 / 12, 360, Pmt(0.05 / 12, 360, 200000)), 2)", "200000"),
+        L("Finance", "Compound", "principal, rate, years => principal * POWER(1 + rate, years)", "A sum grown with compound interest.", "=ROUND(Compound(1000, 0.05, 10), 2)", "1628.89"),
+
+        // text
+        L("Text", "Contains", "text, part => ISNUMBER(FIND(part, text))", "1 when the text contains the part (matching capitals).", "=Contains(\"hello world\", \"o w\")", "1"),
+        L("Text", "StartsWith", "text, prefix => LEFT(text, LEN(prefix)) = prefix", "1 when the text begins with the prefix.", "=StartsWith(\"hello\", \"he\")", "1"),
+        L("Text", "EndsWith", "text, suffix => RIGHT(text, LEN(suffix)) = suffix", "1 when the text ends with the suffix.", "=EndsWith(\"hello\", \"lo\")", "1"),
+        L("Text", "Search", "find, within => FIND(UPPER(find), UPPER(within))", "Like FIND, but ignoring capitals.", "=Search(\"WORLD\", \"hello world\")", "7"),
+        L("Text", "Replace", "text, start, count, replacement => LEFT(text, start - 1) & replacement & MID(text, start + count, LEN(text))",
+            "Replaces count characters from position start.", "=Replace(\"abcdef\", 3, 2, \"XY\")", "abXYef"),
+        L("Text", "TextBefore", "text, delimiter => LEFT(text, FIND(delimiter, text) - 1)", "The text before the first delimiter.", "=TextBefore(\"john@example.com\", \"@\")", "john"),
+        L("Text", "TextAfter", "text, delimiter => MID(text, FIND(delimiter, text) + LEN(delimiter), LEN(text))", "The text after the first delimiter.", "=TextAfter(\"john@example.com\", \"@\")", "example.com"),
+        L("Text", "FirstWord", "text => IFERROR(TextBefore(text, \" \"), text)", "The first word of the text.", "=FirstWord(\"hello big world\")", "hello"),
+        L("Text", "PadLeft", "text, width, fill => RIGHT(REPT(fill, width) & text, width)", "The text padded on the left to a width.", "=PadLeft(42, 5, \"0\")", "00042"),
+        L("Text", "PadRight", "text, width, fill => LEFT(text & REPT(fill, width), width)", "The text padded on the right to a width.", "=PadRight(\"ab\", 5, \".\")", "ab..."),
+        L("Text", "CountChar", "text, character => LEN(text) - LEN(SUBSTITUTE(text, character, \"\"))", "How many times a character occurs in the text.", "=CountChar(\"banana\", \"a\")", "3"),
+        L("Text", "Initials", "first, last => UPPER(LEFT(first, 1) & LEFT(last, 1))", "The initials of a first and last name.", "=Initials(\"ada\", \"lovelace\")", "AL"),
+        L("Text", "Money", "x => TEXT(x, \"#,##0.00\")", "A number with thousands separators and two decimals.", "=Money(1234.5)", "1,234.50"),
+        L("Text", "PercentText", "x => TEXT(x, \"0.0%\")", "A fraction shown as a percentage.", "=PercentText(0.256)", "25.6%"),
+
+        // dates
+        L("Date", "EoMonth", "date, months => DATE(YEAR(date), MONTH(date) + months + 1, 0)", "The last day of the month, some months away.", "=TEXT(EoMonth(\"2025-01-15\", 1), \"yyyy-mm-dd\")", "2025-02-28"),
+        L("Date", "EDate", "date, months => MIN(DATE(YEAR(date), MONTH(date) + months, DAY(date)), EoMonth(date, months))", "The same day some months away (the month's last day if it has no such day).", "=TEXT(EDate(\"2025-01-31\", 1), \"yyyy-mm-dd\")", "2025-02-28"),
+        L("Date", "Days", "end, start => DATEVALUE(end) - DATEVALUE(start)", "The number of days from start to end.", "=Days(\"2025-03-01\", \"2025-01-01\")", "59"),
+        L("Date", "AddDays", "date, days => DATEVALUE(date) + days", "A date some days later (as a serial number).", "=TEXT(AddDays(\"2025-01-31\", 1), \"yyyy-mm-dd\")", "2025-02-01"),
+        L("Date", "IsoDate", "date => TEXT(date, \"yyyy-mm-dd\")", "A date shown as yyyy-mm-dd.", "=IsoDate(DATE(2025, 1, 3))", "2025-01-03"),
+        L("Date", "Quarter", "date => ROUNDUP(MONTH(date) / 3, 0)", "The quarter of the year, 1 to 4.", "=Quarter(\"2025-05-17\")", "2"),
+        L("Date", "IsWeekend", "date => WEEKDAY(date, 2) > 5", "1 when the date is a Saturday or Sunday.", "=IsWeekend(\"2025-01-04\")", "1"),
+        L("Date", "DayName", "date => TEXT(date, \"dddd\")", "The name of the weekday.", "=DayName(\"2025-01-03\")", "Friday"),
+        L("Date", "MonthName", "date => TEXT(date, \"mmmm\")", "The name of the month.", "=MonthName(\"2025-01-03\")", "January"),
+        L("Date", "StartOfMonth", "date => DATE(YEAR(date), MONTH(date), 1)", "The first day of the month.", "=IsoDate(StartOfMonth(\"2025-01-17\"))", "2025-01-01"),
+        L("Date", "Age", "birth => YEAR(TODAY()) - YEAR(birth) - IF(OR(MONTH(TODAY()) < MONTH(birth), AND(MONTH(TODAY()) = MONTH(birth), DAY(TODAY()) < DAY(birth))), 1, 0)",
+            "Whole years from a birth date to today.", "=Age(\"1990-06-15\")"),
+
+        // analytic: these take a column (an expression evaluated on every row), see "Using the library"
+        L("Analytic", "PctOfTotal", "x => x / COLUMN_SUM(x)", "Each value as a fraction of the column's total.", "=PctOfTotal(Amount)"),
+        L("Analytic", "PctOfGroup", "x, key => x / COLUMN_SUM(x BY key)", "Each value as a fraction of its group's total.", "=PctOfGroup(Amount, Region)"),
+        L("Analytic", "Change", "x => x - LAG(x, 1, x)", "The change from the previous row (0 on the first row).", "=Change(Amount)"),
+        L("Analytic", "ChangePct", "x => IFERROR((x - LAG(x)) / LAG(x), \"\")", "The change from the previous row, as a fraction.", "=ChangePct(Amount)"),
+        L("Analytic", "CumPct", "x => RUNNING_SUM(x) / COLUMN_SUM(x)", "The running total as a fraction of the total.", "=CumPct(Amount)"),
+        L("Analytic", "VsAverage", "x => x - COLUMN_AVG(x)", "How far each value is from the column's average.", "=VsAverage(Amount)"),
+        L("Analytic", "Normalize", "x => (x - COLUMN_MIN(x)) / (COLUMN_MAX(x) - COLUMN_MIN(x))", "Each value scaled to run from 0 (smallest) to 1 (largest).", "=Normalize(Amount)"),
+        L("Analytic", "StdevAll", "x => SQRT((COLUMN_SUM(x * x) - COLUMN_SUM(x) * COLUMN_SUM(x) / COLUMN_COUNT(x)) / (COLUMN_COUNT(x) - 1))", "The sample standard deviation of the whole column.", "=StdevAll(Amount)"),
+        L("Analytic", "ZScore", "x => (x - COLUMN_AVG(x)) / StdevAll(x)", "How many standard deviations each value is from the average.", "=ZScore(Amount)"),
+        L("Analytic", "CountIf", "test => COLUMN_SUM(IF(test, 1, 0))", "How many rows satisfy a test.", "=CountIf(Amount > 100)"),
+        L("Analytic", "SumIf", "test, x => COLUMN_SUM(IF(test, x, 0))", "The total of x over the rows that satisfy a test.", "=SumIf(Region = \"East\", Amount)"),
+        L("Analytic", "AvgIf", "test, x => SumIf(test, x) / CountIf(test)", "The average of x over the rows that satisfy a test.", "=AvgIf(Region = \"West\", Amount)"),
+        L("Analytic", "CountIfBy", "test, key => COLUMN_SUM(IF(test, 1, 0) BY key)", "Like CountIf, within each group.", "=CountIfBy(Amount > 80, Region)"),
+        L("Analytic", "SumIfBy", "test, x, key => COLUMN_SUM(IF(test, x, 0) BY key)", "Like SumIf, within each group.", "=SumIfBy(Amount > 80, Amount, Region)"),
+        L("Analytic", "IsTop", "x, n => RANK(x) <= n", "1 when x is among the n largest.", "=IsTop(Amount, 3)"),
+        L("Analytic", "IsFirst", "key => ROW_NUMBER(BY key) = 1", "1 on the first row of each group.", "=IsFirst(Region)"),
+        L("Analytic", "IsLast", "key => ROW_NUMBER(BY key) = ROW_COUNT(BY key)", "1 on the last row of each group.", "=IsLast(Region)"),
+        L("Analytic", "DaysSincePrevious", "date => Days(date, LAG(date, 1, date))", "Days since the previous row's date (0 on the first row).", "=DaysSincePrevious(Date)"),
+    };
+
+    private static GridModel Library()
+    {
+        var model = NewModel("Function", "Category", "Definition", "What it does", "Example", "Result");
+        model.BeginUpdate();
+        foreach (var f in LibraryFunctions)
+        {
+            // An example that needs no columns is also run, so the Result column is live (Example starts "==", so it is shown as text).
+            var parsed = FormulaParser.ParseCell(f.Example);
+            bool standalone = parsed.Error == null && parsed.References.Count == 0
+                && !parsed.Calls.Any(call => AnalyticFunctions.TryGet(call.Name, out _));
+            model.AddRow(f.Name, f.Category, f.Definition, f.Summary, "=" + f.Example, standalone ? f.Example : string.Empty);
+        }
+
+        // room to add your own: a name and a definition in a blank row, and it works in every table
+        model.AddRow("", "", "", "Add your own functions in the blank rows below: a name, and a definition such as  x => x * 2.  They work in every table.", "", "");
+        for (int i = 0; i < 14; i++) model.AddRow("", "", "", "", "", "");
+        model.EndUpdate();
+        return model;
+    }
+
+    // ── Using the library: the derived functions at work ──
+
+    private static GridModel UsingTheLibrary()
+    {
+        var model = NewModel("Date", "Region", "Amount", "Day", "Quarter", "Month end", "% of total", "% of region", "Change",
+            "Change %", "Cumulative %", "Vs average", "Z-score", "Top 3", "First in region", "Days since previous",
+            "East total", "Over 80, in region", "Notes");
+
+        string[] notes =
+        {
+            "Every blue column uses a function from the Library table; none is built into the program.",
+            "PctOfTotal(Amount) is just Amount / COLUMN_SUM(Amount): open the Library table to read it.",
+            "SumIf(Region = \"East\", Amount) takes a whole test as its first argument, so it can say anything.",
+            "Edit a definition in the Library table and every table that uses it updates.",
+        };
+
+        (string Date, string Region, string Amount)[] ledger =
+        {
+            ("2025-01-03", "East", "120"), ("2025-01-04", "West", "85"), ("2025-01-06", "North", "40"),
+            ("2025-01-07", "East", "150"), ("2025-01-09", "West", "60"), ("2025-01-10", "East", "95"),
+            ("2025-01-13", "North", "130"), ("2025-01-14", "West", "110"), ("2025-01-15", "East", "70"),
+            ("2025-01-17", "North", "55"), ("2025-01-20", "West", "90"), ("2025-01-21", "East", "160"),
+            ("2025-01-22", "North", "75"), ("2025-01-24", "West", "45"), ("2025-01-27", "East", "100"),
+            ("2025-01-28", "North", "120"), ("2025-01-30", "West", "135"), ("2025-01-31", "East", "80"),
+        };
+
+        model.BeginUpdate();
+        for (int i = 0; i < ledger.Length; i++)
+        {
+            var (date, region, amount) = ledger[i];
+            model.AddRow(date, region, amount,
+                "=DayName(Date)",
+                "=Quarter(Date)",
+                "=IsoDate(EoMonth(Date, 0))",
+                "=ROUND(PctOfTotal(Amount) * 100, 1)",
+                "=ROUND(PctOfGroup(Amount, Region) * 100, 1)",
+                "=Change(Amount)",
+                "=TEXT(ChangePct(Amount), \"0.0%\")",
+                "=TEXT(CumPct(Amount), \"0.0%\")",
+                "=ROUND(VsAverage(Amount), 1)",
+                "=ROUND(ZScore(Amount), 2)",
+                "=IsTop(Amount, 3)",
+                "=IsFirst(Region)",
+                "=DaysSincePrevious(Date)",
+                "=SumIf(Region = \"East\", Amount)",
+                "=SumIfBy(Amount > 80, Amount, Region)",
+                i < notes.Length ? notes[i] : "");
+        }
+        model.EndUpdate();
         return model;
     }
 
