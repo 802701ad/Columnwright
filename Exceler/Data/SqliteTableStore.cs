@@ -25,6 +25,7 @@ internal static class SqliteTableStore
     private const string ValuesSection = "values";
     private const string ColumnsSection = "columns";
     private const string ExternalSection = "external";
+    private const string OrderSection = "order";
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
@@ -64,6 +65,14 @@ internal static class SqliteTableStore
             ReadSection(connection, ValuesSection, values);
             ReadSection(connection, ColumnsSection, columns);
             ReadSection(connection, ExternalSection, external);
+
+            var order = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+            ReadSection(connection, OrderSection, order);
+            if (order.Count > 0) // tables without a place, such as ones another program added, go last
+                tableNames = tableNames.OrderBy(name => order.TryGetValue(name, out var place) &&
+                    int.TryParse(place[0].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int at)
+                        ? at
+                        : int.MaxValue).ToList();
         }
 
         foreach (string tableName in tableNames)
@@ -296,8 +305,28 @@ internal static class SqliteTableStore
     }
 
     /// <summary>
-    /// Stores each written table's custom functions and validations. The metadata table is only created when some table
-    /// has either, so a file without any stays free of it. Rows of tables that no longer exist are removed.
+    /// Whether the database lists the tables in another order than given. Updating a file in place keeps each table
+    /// where it was, so an order the user changed has to be stored.
+    /// </summary>
+    private static bool StoredOrderDiffers(SQLiteConnection connection, SQLiteTransaction transaction, IReadOnlyList<TableEntry> tables)
+    {
+        var names = tables.Select(t => t.Name).ToList();
+        var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        var stored = new List<string>();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            if (wanted.Contains(reader.GetString(0)))
+                stored.Add(reader.GetString(0));
+        return !stored.SequenceEqual(names, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Stores each written table's settings, and the order of the tables if the database doesn't already have it. The
+    /// metadata table is only created when there is something to put in it, so a plain file stays free of it. Rows of
+    /// tables that no longer exist are removed.
     /// </summary>
     private static void WriteMeta(SQLiteConnection connection, SQLiteTransaction transaction, IReadOnlyList<TableEntry> tables)
     {
@@ -305,6 +334,7 @@ internal static class SqliteTableStore
         bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
             t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.Columns.Any(GridTomlSerializer.HasSettings));
         string meta = QuoteIdentifier(MetaTableName);
+        bool reordered = StoredOrderDiffers(connection, transaction, written);
 
         switch (GetMetaTableState(connection, transaction))
         {
@@ -316,7 +346,7 @@ internal static class SqliteTableStore
                 return;
 
             case MetaTableState.Missing:
-                if (!anyEntries) return;
+                if (!anyEntries && !reordered) return;
                 using (var create = connection.CreateCommand())
                 {
                     create.Transaction = transaction;
@@ -341,6 +371,18 @@ internal static class SqliteTableStore
                 ? new[] { new KeyValuePair<string, string>("config", source.ToToml()) }
                 : Array.Empty<KeyValuePair<string, string>>());
         }
+
+        using (var clearOrder = connection.CreateCommand())
+        {
+            clearOrder.Transaction = transaction;
+            clearOrder.CommandText = $"DELETE FROM {meta} WHERE section = @section";
+            clearOrder.Parameters.AddWithValue("@section", OrderSection);
+            clearOrder.ExecuteNonQuery();
+        }
+        if (reordered)
+            for (int i = 0; i < written.Count; i++)
+                WriteSection(connection, transaction, written[i].Name, OrderSection,
+                    new[] { new KeyValuePair<string, string>("position", i.ToString(CultureInfo.InvariantCulture)) });
 
         using var cleanup = connection.CreateCommand();
         cleanup.Transaction = transaction;

@@ -468,7 +468,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
                            PRIMARY KEY (table_name, section, key)) WITHOUT ROWID
   ```
 
-  The sections are `columns` (key = column name, value = the inline table used in the Text view), `functions`, `values` and `validations` (key = name, value = formula text). It is created **only when some table has any of them**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
+  The sections are `columns` (key = column name, value = the inline table used in the Text view), `functions`, `values` and `validations` (key = name, value = formula text). Section `order` (key = `position`) holds the tab order, written only when it differs from the order of the tables in the database, which updating a file in place can't change. It is created **only when there is one of these to store**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
 * **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save, when rendering the Text view and after applying edited text; loading and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
@@ -524,7 +524,7 @@ A custom control that draws everything itself, so it can handle large tables, mu
 
 ### `SheetTabBar`
 
-An owner-drawn, Excel-style tab strip: select, add (`+`), delete (✕ / middle-click), inline rename (double-click), scroll buttons, context menu. It raises `NewTabRequested`, `DeleteTabRequested`, `TabRenameRequested` (cancellable) and `TabSelecting` (cancellable, which `MainForm` uses to refuse leaving a Text view with invalid text). Each tab is a `SheetTabItem(Name, Tag)`.
+An owner-drawn, Excel-style tab strip: select, add (`+`), delete (✕ / middle-click), inline rename (double-click), drag to reorder, scroll buttons (repeating while held), a list of all tables when they overflow, context menu. It raises `NewTabRequested`, `DeleteTabRequested`, `TabsReordered`, `TabRenameRequested` (cancellable) and `TabSelecting` (cancellable, which `MainForm` uses to refuse leaving a Text view with invalid text). Each tab is a `SheetTabItem(Name, Tag)`. A tab's width depends only on its name, so selecting never moves its neighbours. `MainForm` handles Ctrl+Page Up / Down, and deletes through `RunReversibly` so Ctrl+Z restores the table.
 
 ### Dialogs
 

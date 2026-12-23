@@ -118,6 +118,11 @@ namespace Exceler
             _tableTabs.NewTabRequested += (_, _) => CreateNewTable();
             _tableTabs.DeleteTabRequested += (_, e) => DeleteTable(e.Index);
             _tableTabs.TabRenameRequested += TableTabs_TabRenameRequested;
+            _tableTabs.TabsReordered += (_, _) =>
+            {
+                MarkDirty();
+                FocusActiveView();
+            };
 
             var status = new StatusStrip();
             status.Items.Add(_position);
@@ -204,8 +209,26 @@ namespace Exceler
                 case Keys.F1:
                     ShowUserGuide();
                     return true;
+                // Taken here, before the Grid / Text tab control can use them to switch views.
+                case Keys.Control | Keys.PageUp:
+                    SelectAdjacentTable(-1);
+                    return true;
+                case Keys.Control | Keys.PageDown:
+                    SelectAdjacentTable(1);
+                    return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>Goes to the table before or after the selected one; stops at the ends.</summary>
+        private void SelectAdjacentTable(int step)
+        {
+            int index = _tableTabs.SelectedIndex + step;
+            if (!_hasOpenDocument || index < 0 || index >= _tableTabs.TabCount) return;
+            if (!CommitActiveViewToModel()) return;
+
+            _tableTabs.SelectedIndex = index;
+            FocusActiveView();
         }
 
         private void ShowUserGuide()
@@ -537,39 +560,38 @@ namespace Exceler
             var tab = _tableTabs.Tabs[index];
             var model = tab.Tag as GridModel;
 
-            if (index == _tableTabs.SelectedIndex && !IsTextViewActive)
+            bool selected = index == _tableTabs.SelectedIndex;
+            // Deleting another table redraws the Text view, so text not yet applied to this one goes in first.
+            if (!selected && !CommitActiveViewToModel()) return;
+            if (selected && !IsTextViewActive)
                 _grid.CommitEdit();
 
-            if (model != null && TableHasData(model))
-            {
-                var confirm = MessageBox.Show(
-                    this,
-                    $"Delete table \"{tab.Name}\" and all its data?",
-                    "Delete table",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning,
-                    MessageBoxDefaultButton.Button2);
-                if (confirm != DialogResult.Yes) return;
-            }
-
-            int links = model?.CountLinkColumnsHere() ?? 0;
-            if (links > 0 && MessageBox.Show(this,
-                    $"Other columns link to \"{tab.Name}\" and will be broken. Delete it anyway?",
-                    "Delete table", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            // Always asked: the ✕ and the middle button are easy to hit by accident.
+            string question = model != null && TableHasData(model)
+                ? $"Delete table \"{tab.Name}\" and all its data?"
+                : $"Delete table \"{tab.Name}\"?";
+            if ((model?.CountLinkColumnsHere() ?? 0) > 0)
+                question += $"\n\nOther columns link to \"{tab.Name}\" and will be broken.";
+            if (MessageBox.Show(this, question, "Delete table", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
 
-            if (index == _tableTabs.SelectedIndex)
+            // Text not applied to the table being deleted goes with it.
+            if (selected)
                 _textDirty = false;
 
-            if (model != null)
-                DetachModel(model);
-
-            _tableTabs.RemoveTabAt(index);
-            RefreshLibrary();
-            MarkDirty();
-            UpdateFileUiState();
-            UpdateStatus();
+            string name = tab.Name;
+            RunReversibly($"delete table \"{name}\"", () =>
+            {
+                // Looked up again: applying the text above can replace a model, but not move a tab.
+                if (_tableTabs.Tabs[index].Tag is GridModel current)
+                    DetachModel(current);
+                _tableTabs.RemoveTabAt(index);
+            });
+            FocusActiveView();
+            _hint.Text = IsTextViewActive
+                ?$"Deleted table \"{name}\"."
+                : $"Deleted table \"{name}\". Ctrl+Z brings it back until the next change.";
         }
 
         private void PromptAndInsertColumn(int insertIndex, string title)

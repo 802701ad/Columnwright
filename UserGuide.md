@@ -155,11 +155,15 @@ Every table is given an `ID` column when you save it, or when you switch between
 
 | To do this | Do this |
 |---|---|
-| Switch table | Click its tab |
+| Switch table | Click its tab, or press **Ctrl+Page Up** / **Ctrl+Page Down** for the one before or after |
+| Move a table | Drag its tab along the strip and drop it where the blue line shows |
 | Add a table | Click **+** (new tables are named `Sheet1`, `Sheet2`, ... and start with 10 columns and 100 rows) |
 | Rename a table | Double-click its tab, or right-click it and choose **Rename...** |
-| Delete a table | Click the **✕** on the selected tab, middle-click any tab, or right-click and choose **Delete**. You are asked to confirm if the table has data |
-| Scroll many tabs | Use the arrow buttons or the mouse wheel over the tab strip |
+| Delete a table | Click the **✕** on a tab (shown on the selected tab and the one under the pointer), middle-click a tab, or right-click and choose **Delete**. You are always asked to confirm. In the Grid view, **Ctrl+Z** brings the table back until you change something else |
+| Scroll many tabs | Click or hold the arrow buttons, or use the mouse wheel over the tab strip |
+| Find one of many tabs | When the tabs don't all fit, click **☰** beside the arrows and pick from the list |
+
+The **Library** tab is marked **fx** and the **Reports** tab with small bars. A name too long for its tab is cut short; point at the tab to read it all.
 
 Table names cannot be empty, cannot be used twice (case is ignored), and cannot start with `sqlite_`, which SQLite reserves.
 
@@ -1085,6 +1089,7 @@ Undo does not cover changes made in the panel.
 | Ctrl+N / Ctrl+O | New / Open |
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
+| Ctrl+Page Up / Ctrl+Page Down | Previous / next table |
 | F4 | Show or hide the panel of values, functions and rules |
 | F9 | Run SQL |
 

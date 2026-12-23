@@ -12,6 +12,7 @@ internal static class PersistenceTests
     {
         Check = check;
         XlrsRoundTrip();
+        XlrsTableOrder();
         XlrzInMemoryRoundTrip();
         XlrzRoundTripAndZipLayout();
         XlrzEdgeCases();
@@ -34,6 +35,40 @@ internal static class PersistenceTests
                 Check($"xlrs: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
                 Check($"xlrs: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
             }
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    // Updating a file in place keeps each table where it was, so a changed tab order is stored beside them.
+    private static void XlrsTableOrder()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            static TableEntry Table(string name)
+            {
+                var model = new GridModel();
+                model.AddColumn("A");
+                model.AddRow(new[] { name });
+                return new TableEntry(name, model);
+            }
+            static string Names(string file) => string.Join(",", SqliteTableStore.Load(file).Select(t => t.Name));
+
+            string path = Path.Combine(dir, "order.xlrs");
+            TableEntry one = Table("One"), two = Table("Two"), three = Table("Three");
+
+            SqliteTableStore.Save(path, new[] { one, two, three }, overwriteTarget: true);
+            SqliteTableStore.Save(path, new[] { three, one, two }, overwriteTarget: false);
+            Check("xlrs order: reordered in place", Names(path), "Three,One,Two");
+
+            SqliteTableStore.Save(path, new[] { one, two, three }, overwriteTarget: false);
+            Check("xlrs order: moved back", Names(path), "One,Two,Three");
+
+            SqliteTableStore.Save(path, new[] { two, three, one }, overwriteTarget: true);
+            Check("xlrs order: new file", Names(path), "Two,Three,One");
         }
         finally
         {
