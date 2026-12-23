@@ -1,4 +1,4 @@
-namespace Exceler
+﻿namespace Exceler
 {
     // Tables pulled from a file or a URL. Nothing is read until the user asks, and a pull is applied only after the
     // validation rules have passed on the result (see Data/ExternalPull.cs).
@@ -10,7 +10,8 @@ namespace Exceler
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
 
-            var choice = ExternalSourceDialog.Prompt(this, model);
+            var choice = ExternalSourceDialog.Prompt(this, model,
+                _currentFilePath == null ? null : Path.GetDirectoryName(Path.GetFullPath(_currentFilePath)));
             if (choice == null) return;
 
             model.External = choice.Source;
@@ -19,6 +20,16 @@ namespace Exceler
             _hint.Text = choice.Source == null
                 ? "The external source was removed. The rows stay."
                 : "Source set. Data → Pull Current Table reads it.";
+        }
+
+        private void DeleteExternalSource()
+        {
+            if (!TryCommitAndGetActiveModel(out var model) || model.External == null) return;
+            if (MessageBox.Show(this, "Remove the external source? The rows stay.", "Remove source",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+
+            model.External = null;
+            AfterSchemaEdit();
         }
 
         private void PullCurrentTable()

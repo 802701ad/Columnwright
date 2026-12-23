@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CsToml;
@@ -453,14 +453,14 @@ public static class GridTomlSerializer
             return entries;
         }
 
-        /// <summary>Reads the optional [external] section, with its [external.columns].</summary>
+        /// <summary>Reads the optional [external] section.</summary>
         private static ExternalSource? ReadExternal(TomlDocumentNode rootNode)
         {
             var node = rootNode["external"u8];
             if (!node.HasValue) return null;
             if (!node.HasNodeOnly) throw new FormatException("'external' must be a TOML table ([external]).");
 
-            string[] known = { "source", "format", "layout", "rows", "where", "nulls", "key", "order", "mode", "fields", "columns" };
+            string[] known = { "source", "format", "transform", "key", "order", "mode", "fields" };
             foreach (var entry in node)
             {
                 string name = entry.Key.TryGetString(out string k) ? k : string.Empty;
@@ -489,15 +489,11 @@ public static class GridTomlSerializer
             {
                 Source = Text("source", string.Empty),
                 Format = Text("format", "json").ToLowerInvariant(),
-                Layout = Text("layout", "records").ToLowerInvariant(),
-                Rows = Text("rows", string.Empty),
-                Where = Text("where", string.Empty),
-                Nulls = List("nulls"),
+                Transform = Text("transform", string.Empty),
                 Key = List("key"),
                 Order = List("order"),
                 Mode = Text("mode", "upsert").ToLowerInvariant(),
-                Fields = List("fields"),
-                Columns = ReadSection(node, "columns", "column", "value")
+                Fields = List("fields")
             };
             if (!_lenientDefinitions && source.Check() is { } problem)
                 throw new FormatException("[external]: " + problem);

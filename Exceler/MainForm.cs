@@ -1,4 +1,4 @@
-using System.Data.SQLite;
+﻿using System.Data.SQLite;
 using CsToml;
 using CsToml.Error;
 
@@ -198,6 +198,7 @@ namespace Exceler
             _formulasPanel.EditRequested += (_, item) => EditFromPanel(item);
             _formulasPanel.DeleteRequested += (_, item) => DeleteFromPanel(item);
             _formulasPanel.SuggestRulesRequested += (_, _) => SuggestRules();
+            _formulasPanel.PullRequested += (_, _) => PullCurrentTable();
 
             _grid.CurrentCellChanged += (_, _) => UpdateStatus();
             _grid.EditingChanged += (_, _) => UpdateStatus();

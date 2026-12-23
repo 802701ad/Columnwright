@@ -18,6 +18,92 @@ internal static class ExternalTests
         Messages();
         Running();
         Exchanges();
+        Transforms();
+        Assistant();
+
+        var shown = new ExternalSource { Source = "https://example.test/?key=abc", Transform = "SELECT 1" }.Describe();
+        Check("panel: settings in use, key hidden", string.Join("|", shown.Select(x => x.Setting + "=" + x.Value)),
+            "Source=https://example.test/?key=HIDDEN|Format=json|Query=SELECT 1|Mode=upsert");
+    }
+
+    /// <summary>Stands in for the service: gives the replies in turn and keeps what it was sent.</summary>
+    private sealed class Replies(params string[] replies) : System.Net.Http.HttpMessageHandler
+    {
+        public readonly List<string> Sent = new();
+
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancel)
+        {
+            Sent.Add(await request.Content!.ReadAsStringAsync(cancel));
+            var body = new System.Text.Json.Nodes.JsonObject
+            {
+                ["choices"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["message"] = new System.Text.Json.Nodes.JsonObject { ["content"] = replies[Sent.Count - 1] }
+                })
+            };
+            return new(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(body.ToJsonString()) };
+        }
+    }
+
+    private static void Assistant()
+    {
+        const string data = """{"d":[{"when":"SECRETVALUE","n":1},{"n":2},{"n":3},{"n":4},{"n":5},{"n":6}]}""";
+        var source = new ExternalSource { Source = "https://example.test/?key=abc", Format = "json" };
+
+        string with = TransformAssistant.Sample(data, source, true), without = TransformAssistant.Sample(data, source, false);
+        Check("assistant: sample is shortened", with.Contains("2 more like these") && with.Contains("SECRETVALUE"), true);
+        Check("assistant: values left out", without.Contains("when") && !without.Contains("SECRETVALUE"), true);
+
+        var service = new Replies("```sql\nSELEC 1\n```", "Here:\n```sql\nSELECT 1 AS n\n```");
+        var answer = TransformAssistant.AskAsync(SqlAssistantSettings.Default, "json", "the n values", without, false, "", null,
+            query => query.StartsWith("SELECT") ? null : "The query failed: syntax error", default, new(service)).GetAwaiter().GetResult();
+        Check("assistant: an error that may quote the data is left out",
+            TransformAssistant.Prompt("json", "", without, false, "SELECT 1", "row 1 is SECRETVALUE").Contains("SECRETVALUE"), false);
+        Check("assistant: a failing query is sent back", (answer.Query, answer.Error, service.Sent.Count),
+            ((string?)"SELECT 1 AS n", (string?)null, 2));
+        Check("assistant: told what failed", service.Sent[1].Contains("syntax error"), true);
+        Check("assistant: no address sent", service.Sent[0].Contains("example.test"), false);
+
+        var table = Table(new[] { "When", "Twice", "ID" }, new[] { "x", "", "" });
+        table.SetColumnRules(1, "=When", null);
+        string asked = TransformAssistant.Prompt("json", "", without, false, "", null, table);
+        Check("assistant: told the table's columns", asked.Contains("\n\"When\"\n") &&
+            asked.Contains("works out itself: \"Twice\"") && !asked.Contains("\"ID\"\n"), true);
+        var fresh = TransformAssistant.Columns(Table(new[] { "A", "B" }, new[] { "", "" }));
+        Check("assistant: placeholder columns aren't wanted", fresh.Fill.Count, 0);
+    }
+
+    private static void Transforms()
+    {
+        string Run(string data, string query, string format = "json")
+        {
+            var source = new ExternalSource { Format = format, Transform = query };
+            try { return Show(ExternalPull.Preview(data, source)); }
+            catch (FormatException ex) { return "refused: " + ex.Message; }
+        }
+        void Refused(string name, string result) => Check(name, result.StartsWith("refused") ? "refused" : result, "refused");
+
+        const string nested = """{"s":[{"id":"a","d":[{"v":"1.50"},{"v":"-"}]},{"id":"b","d":[{"v":2.5}]}]}""";
+        Check("transform: nested arrays", Run(nested,
+            "SELECT json_extract(s.value,'$.id') AS Series, nullif(json_extract(d.value,'$.v'),'-') AS V " +
+            "FROM json_each(@body,'$.s') s, json_each(s.value,'$.d') d"), "Series|V: a|1.50/a|/b|2.5");
+        Check("transform: XML, one or many", Run("<r><o d='x'><v>1</v></o></r>",
+            "SELECT json_extract(value,'$.@d') AS d, json_extract(value,'$.v') AS v FROM json_each(@body,'$.r.o')", "xml"),
+            "d|v: x|1");
+        Check("transform: CSV is a table", Run("a,b\n1,=2", "SELECT b, a FROM data", "csv"), "b|a: ==2|1");
+        Check("transform: recursion and repeated names", Run("{}",
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2) SELECT i, i FROM n"), "i|i 2: 1|1/2|2");
+        Refused("transform: no other files", Run("{}", "ATTACH DATABASE 'x.db' AS x"));
+        Refused("transform: no writing", Run("a\n1", "DELETE FROM data", "csv"));
+        Refused("transform: no pragmas", Run("{}", "SELECT * FROM pragma_table_info('x')"));
+        Refused("transform: bad SQL", Run("{}", "SELEC 1"));
+        Refused("transform: bad JSON", Run("{", "SELECT 1"));
+
+        var model = Table(new[] { "A" });
+        model.External = new ExternalSource { Source = "x", Mode = "purge", Transform = "SELECT 1 AS n\nUNION SELECT 2" };
+        Check("transform survives the text view",
+            GridTomlSerializer.Deserialize(GridTomlSerializer.Serialize(model)).External?.Transform, model.External.Transform);
     }
 
     private static void Exchanges()
@@ -83,6 +169,8 @@ internal static class ExternalTests
     private static void Messages()
     {
         const string fred = """{"count":2,"observations":[{"date":"2025-01-01","value":"319.1"},{"date":"2025-02-01","value":"."}]}""";
+        const string query = "SELECT json_extract(value,'$.date') AS Date, nullif(json_extract(value,'$.value'),'.') AS CPI " +
+                             "FROM json_each(@body,'$.observations')";
 
         string Error(string data, ExternalSource source)
         {
@@ -93,26 +181,21 @@ internal static class ExternalTests
         void Says(string name, string error, params string[] parts) =>
             Check(name, parts.All(error.Contains) ? "ok" : error, "ok");
 
-        var api = new ExternalSource { Source = "https://example.test/o?api_key=SECRET123", Mode = "purge" };
-        Says("message: where the arrays are", Error(fred, api), "count, observations", "Try setting rows to: observations", "HIDDEN");
-        Check("message: no key", Error(fred, api).Contains("SECRET123"), false);
-        Says("message: wrong path", Error(fred, api with { Rows = "data" }), "no 'data'", "observations");
-        Says("message: wrong key", Error(fred, api with { Rows = "observations", Mode = "upsert", Key = new[] { "Day" } }),
-            "'Day'", "date, value");
+        var api = new ExternalSource { Source = "https://example.test/o?api_key=SECRET123", Mode = "purge", Transform = query };
+        Says("message: no query", Error(fred, api with { Transform = "" }), "no query", "HIDDEN");
+        Check("message: no key", Error(fred, api with { Transform = "" }).Contains("SECRET123"), false);
+        Says("message: no rows", Error("""{"observations":[]}""", api), "no rows");
+        Says("message: wrong key", Error(fred, api with { Mode = "upsert", Key = new[] { "Day" } }), "'Day'", "Date, CPI");
         Says("message: XML for JSON", Error("<observations/>", api), "The data begins: <observations/>", "looks like XML");
         Says("message: web page for CSV", Error("<!DOCTYPE html><p>Sign in</p>", api with { Format = "csv" }), "web page");
-        Says("message: wrong XML path", Error("<o><observation/></o>", api with { Format = "xml", Rows = "item" }),
-            "<item>", "observation");
 
         var result = ExternalPull.Apply(Doc(Table(new[] { "A" }).Also(m => m.External = api with
         {
-            Rows = "observations", Nulls = new[] { "." }, Mode = "upsert", Key = new[] { "Date" },
-            Columns = new[] { new KeyValuePair<string, string>("Date", "date"), new KeyValuePair<string, string>("CPI", "value") }
+            Mode = "upsert", Key = new[] { "Date" }
         })), "T", fred);
         Check("FRED settings in the guide work", result.Error ?? Cells(result.Model!, "Date", "CPI"),
             "2025-01-01|319.1/2025-02-01|");
     }
-
     /// <summary>Progress reported on the caller's own thread, so that a test can act on it at once.</summary>
     private sealed class Now(Action<PullStatus> report) : IProgress<PullStatus>
     {
@@ -128,8 +211,8 @@ internal static class ExternalTests
     private static string Show(Feed feed) =>
         string.Join("|", feed.Columns) + ": " + string.Join("/", feed.Rows.Select(r => string.Join("|", r)));
 
-    private static Feed Read(string text, string format = "json", string layout = "records", string rows = "") =>
-        FeedReader.Read(text, new ExternalSource { Format = format, Layout = layout, Rows = rows });
+    private static Feed Read(string text, string format = "json", string query = "") =>
+        FeedReader.Read(text, new ExternalSource { Format = format, Transform = query });
 
     private static string Fails(Action action)
     {
@@ -139,18 +222,12 @@ internal static class ExternalTests
 
     private static void Reading()
     {
-        Check("json records", Show(Read("""{"a":{"b":[{"d":[{"x":1.50,"y":null,"z":{"w":true}},{"x":"=1+1"}]}]}}""",
-            rows: "a.b[0].d")), "x|y|z.w: 1.50||1/==1+1||");
-        Check("json table", Show(Read("""{"columns":["a","b"],"rows":[[1,"x"]]}""", layout: "table")), "a|b: 1|x");
-        Check("json keyed", Show(Read("""{"2025-01-02":{"Close":2}}""", layout: "keyed")), "Key|Close: 2025-01-02|2");
-        Check("json arrays", Show(Read("""{"d":["a","b"],"v":[1,2],"n":3}""", layout: "arrays")), "d|v: a|1/b|2");
-        Check("json: ID renamed", Show(Read("""[{"id":7}]""")), "Source ID: 7");
-        Check("json: NaN refused", Fails(() => Read("""[{"a":NaN}]""")), "refused");
-        Check("json: bad path", Fails(() => Read("""{"a":1}""", rows: "b")), "refused");
-        Check("json: uneven arrays", Fails(() => Read("""{"a":[1],"b":[]}""", layout: "arrays")), "refused");
-        Check("xml", Show(Read("<r><items><i k='1'><v>2</v></i><i k='3'><v>=4</v></i></items></r>", "xml", rows: "items/i")),
-            "k|v: 1|2/3|==4");
-        Check("xml: DTD refused", Fails(() => Read("<!DOCTYPE r [<!ENTITY e \"x\">]><r><i>&e;</i></r>", "xml")), "refused");
+        Check("json: needs a query", Fails(() => Read("""[{"a":1}]""")), "refused");
+        Check("json: a leading = stays text", Show(Read("""[{"x":"=1+1"}]""",
+            query: "SELECT json_extract(value,'$.x') AS x FROM json_each(@body)")), "x: ==1+1");
+        Check("json: ID renamed", Show(Read("{}", query: "SELECT 7 AS id")), "Source ID: 7");
+        Check("json: NaN refused", Fails(() => Read("""[{"a":NaN}]""", query: "SELECT 1")), "refused");
+        Check("xml: DTD refused", Fails(() => Read("<!DOCTYPE r [<!ENTITY e \"x\">]><r><i>&e;</i></r>", "xml", "SELECT 1")), "refused");
         Check("toml", Show(Read("[columns]\na = { formula = \"1\" }\n[[rows]]\na = \"==x\"\nb = \"=1\"\n", "toml")),
             "a|b: ==x|==1");
         Check("csv", Show(Read("\r\nid,name,note\r\n1,\"Smith, A\",\"two\nlines\"\r\n\r\n2,=1+1\r\n", "csv")),
@@ -160,7 +237,6 @@ internal static class ExternalTests
         Check("csv: a value under no name", Fails(() => Read("a,b\n1,2,3", "csv")), "refused");
         Check("csv: nothing", Show(Read("", "csv")), ": ");
     }
-
     private static GridModel Table(string[] columns, params string[][] rows)
     {
         var model = new GridModel();
@@ -171,7 +247,7 @@ internal static class ExternalTests
 
     private static ExternalSource Source(string mode = "upsert", string key = "Date") => new()
     {
-        Source = "feed.json", Mode = mode, Key = key.Length == 0 ? Array.Empty<string>() : new[] { key }
+        Source = "feed.json", Format = "csv", Mode = mode, Key = key.Length == 0 ? Array.Empty<string>() : new[] { key }
     };
 
     private static List<TableEntry> Doc(GridModel model) => new() { new TableEntry("T", model) };
@@ -180,7 +256,7 @@ internal static class ExternalTests
         string.Join("/", Enumerable.Range(0, model.RowCount)
             .Select(r => string.Join("|", columns.Select(c => model.GetCell(r, model.ResolveColumn(c))))));
 
-    private const string Feed2 = """[{"Date":"d2","V":20},{"Date":"d3","V":3}]""";
+    private const string Feed2 = "Date,V\nd2,20\nd3,3";
 
     private static GridModel Existing(string mode)
     {
@@ -211,18 +287,18 @@ internal static class ExternalTests
 
         string Refusal(string text, string mode = "upsert") =>
             ExternalPull.Apply(Doc(Existing(mode)), "T", text).Model == null ? "refused" : "applied";
-        Check("repeated key", Refusal("""[{"Date":"d","V":1},{"Date":"d","V":2}]"""), "refused");
-        Check("blank key", Refusal("""[{"Date":"","V":1}]"""), "refused");
-        Check("no rows never purges", Refusal("[]", "purge"), "refused");
-        Check("no key column", Refusal("""[{"V":1}]"""), "refused");
+        Check("repeated key", Refusal("Date,V\nd,1\nd,2"), "refused");
+        Check("blank key", Refusal("Date,V\n,1"), "refused");
+        Check("no rows never purges", Refusal("Date,V", "purge"), "refused");
+        Check("no key column", Refusal("V\n1"), "refused");
 
-        var again = ExternalPull.Apply(Doc(result.Model!), "T", """[{"Date":"d9"}]""");
+        var again = ExternalPull.Apply(Doc(result.Model!), "T", "Date\nd9");
         Check("a column that vanishes is refused", again.Model == null, true);
 
         // A new sheet: placeholder columns and unused rows make way.
         var sheet = Table(new[] { "A", "B" }, new[] { "", "" }, new[] { "", "" });
         sheet.External = Source("purge", "") with { Order = new[] { "V" } };
-        result = ExternalPull.Apply(Doc(sheet), "T", """[{"V":10},{"V":9}]""");
+        result = ExternalPull.Apply(Doc(sheet), "T", "V\n10\n9");
         Check("first pull: columns", string.Join(",", result.Model!.Columns.Select(c => c.Header)), "V,ID");
         Check("first pull: ordered as numbers", Cells(result.Model, "V"), "9/10");
     }
@@ -233,15 +309,15 @@ internal static class ExternalTests
         model.SetValidationDefinitions(new[] { new KeyValuePair<string, string>("Small", "V < 10") });
         var result = ExternalPull.Apply(Doc(model), "T", Feed2);
         Check("validation blocks", result.Model == null && result.Error!.Contains("Small"), true);
-        Check("validation passes", ExternalPull.Apply(Doc(model), "T", """[{"Date":"d3","V":3}]""").Error, null);
+        Check("validation passes", ExternalPull.Apply(Doc(model), "T", "Date,V\nd3,3").Error, null);
 
         model.SetCell(0, 1, "50"); // already failing: not the pull's doing
-        Check("old failures don't block", ExternalPull.Apply(Doc(model), "T", """[{"Date":"d3","V":3}]""").Error, null);
-        Check("a new one does", ExternalPull.Apply(Doc(model), "T", """[{"Date":"d3","V":30}]""").Model == null, true);
+        Check("old failures don't block", ExternalPull.Apply(Doc(model), "T", "Date,V\nd3,3").Error, null);
+        Check("a new one does", ExternalPull.Apply(Doc(model), "T", "Date,V\nd3,30").Model == null, true);
 
         model.SetValidationDefinitions(new[] { new KeyValuePair<string, string>("Bad", "Nothing > 0") });
         Check("a rule that can't be checked blocks",
-            ExternalPull.Apply(Doc(model), "T", """[{"Date":"d3","V":3}]""").Model == null, true);
+            ExternalPull.Apply(Doc(model), "T", "Date,V\nd3,3").Model == null, true);
     }
 
     private static void Ids()
@@ -249,13 +325,13 @@ internal static class ExternalTests
         var model = Table(new[] { "Series", "Date", "ID" }, new[] { "", "", "" });
         model.SetColumnRules(2, null, "=Series || \"|\" || Date");
         model.External = Source("upsert", "Date");
-        var result = ExternalPull.Apply(Doc(model), "T", """[{"Series":"s","Date":"d1"}]""");
+        var result = ExternalPull.Apply(Doc(model), "T", "Series,Date\ns,d1");
         Check("ID formula on import", Cells(result.Model!, "ID"), "s|d1");
-        result = ExternalPull.Apply(Doc(result.Model!), "T", """[{"Series":"s","Date":"d1"},{"Series":"s","Date":"d2"}]""");
+        result = ExternalPull.Apply(Doc(result.Model!), "T", "Series,Date\ns,d1\ns,d2");
         Check("ID formula: kept and added", Cells(result.Model!, "ID"), "s|d1/s|d2");
 
         model.SetColumnRules(2, null, "=Series");
-        var clash = ExternalPull.Apply(Doc(model), "T", """[{"Series":"s","Date":"d1"},{"Series":"s","Date":"d2"}]""");
+        var clash = ExternalPull.Apply(Doc(model), "T", "Series,Date\ns,d1\ns,d2");
         Check("ID formula: repeats refused", clash.Model == null, true);
 
         var typed = Table(new[] { "a", "ID" }, new[] { "x", "" }, new[] { "", "" });
@@ -277,13 +353,10 @@ internal static class ExternalTests
         var model = Table(new[] { "A" }, new[] { "" });
         model.External = new ExternalSource
         {
-            Source = "x", Rows = "data", Where = "period <> \"M13\"", Nulls = new[] { "." },
-            Key = new[] { "Date" }, Order = new[] { "Date" },
-            Columns = new[]
-            {
-                new KeyValuePair<string, string>("Date", "TEXT(DATE(year, MID(period, 2, 2), 1), \"yyyy-mm-dd\")"),
-                new KeyValuePair<string, string>("CPI", "value")
-            }
+            Source = "x", Key = new[] { "Date" }, Order = new[] { "Date" },
+            Transform = "SELECT json_extract(value,'$.year') || '-' || substr(json_extract(value,'$.period'),2) || '-01' AS Date,\n" +
+                        "       nullif(json_extract(value,'$.value'),'.') AS CPI\n" +
+                        "FROM json_each(@body,'$.data') WHERE json_extract(value,'$.period') <> 'M13'"
         };
         var result = ExternalPull.Apply(Doc(model), "T", """
             {"data":[{"year":"2025","period":"M13","value":"9"},
@@ -292,7 +365,6 @@ internal static class ExternalTests
             """);
         Check("shaping: ok", result.Error, null);
         Check("shaping: rows", Cells(result.Model!, "Date", "CPI"), "2025-01-01|319.086/2025-02-01|");
-
         var bare = Table(new[] { "A" });
         bare.SetSharedFunctionDefinitions(new[] { new KeyValuePair<string, string>("Symbol", "() => \"A B\"") });
         bare.External = new ExternalSource { Source = "=\"feeds/\" || URLENCODE(Symbol()) || \".json\"" };
@@ -306,9 +378,8 @@ internal static class ExternalTests
         var model = Table(new[] { "Date" }, new[] { "d" });
         var source = new ExternalSource
         {
-            Source = "https://example.test/a?x=\"1\"&y='2'", Rows = "a.b[0]", Where = "Date <> \"\"", Nulls = new[] { ".", "N/A" },
-            Key = new[] { "Date" }, Order = new[] { "Date" }, Fields = new[] { "Date" },
-            Columns = new[] { new KeyValuePair<string, string>("Date", "value"), new KeyValuePair<string, string>("Another one", "[a.b]") }
+            Source = "https://example.test/a?x=\"1\"&y='2'", Transform = "SELECT \"a\" AS Date\nFROM data",
+            Key = new[] { "Date" }, Order = new[] { "Date" }, Fields = new[] { "Date" }
         };
         model.External = source;
 
@@ -322,6 +393,9 @@ internal static class ExternalTests
         Same("text view", GridTomlSerializer.Deserialize(text).External);
         Same("clone", model.Clone().External);
         Check("export leaves the source out", GridTomlSerializer.Serialize(model, 10, null).Contains("[external]"), false);
+        var old = GridTomlSerializer.ParseExternal(
+            "[external]\nsource = \"a\"\nrows = \"d\"\nwhere = \"1\"\n\n[external.columns]\nX = \"y\"\n");
+        Check("settings no longer used don't stop a file opening", old?.Source, "a");
         Check("a misspelt setting is reported",
             Fails(() => GridTomlSerializer.Deserialize("[external]\nsource = \"a\"\nkye = \"b\"\n")), "refused");
 

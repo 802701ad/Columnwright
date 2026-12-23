@@ -32,14 +32,18 @@ internal static class ExternalPull
 
     /// <summary>The file path or URL to read, working out the formula if the source is one.</summary>
     /// <exception cref="FormatException">The formula fails or gives nothing.</exception>
-    public static string ResolveSource(GridModel model)
+    public static string ResolveSource(GridModel model) =>
+        ResolveSource(model.External!.Source, model.SharedFunctionDefinitions);
+
+    /// <inheritdoc cref="ResolveSource(GridModel)"/>
+    public static string ResolveSource(string written, IReadOnlyList<KeyValuePair<string, string>> functions)
     {
-        string source = model.External!.Source.Trim();
+        string source = written.Trim();
         if (!source.StartsWith('=')) return source;
 
         // A table of its own, so that only the built-in and Library functions are within reach.
         var bare = new GridModel();
-        bare.SetSharedFunctionDefinitions(model.SharedFunctionDefinitions);
+        bare.SetSharedFunctionDefinitions(functions);
         var value = bare.EvaluateOnRows(source)[0];
         if (value.IsError) throw new FormatException($"The source formula gives {value.ToDisplay()}: {value.Detail}");
         string location = value.ToDisplay().Trim();
@@ -234,7 +238,7 @@ internal static class ExternalPull
             from = $"\nSource: {source.RedactedSource()} (read as {source.Format})";
             RowIds.Ensure(target); // rows are told apart by ID when the rules are compared
 
-            var incoming = Shape(FeedReader.Read(text, source), source, target.SharedFunctionDefinitions);
+            var incoming = Preview(text, source);
             var merged = Merge(target, source, incoming);
 
             var after = AiEdits.Copy(before.Select(t => t.Name == tableName ? t with { Model = merged.Model } : t).ToList());
@@ -253,51 +257,16 @@ internal static class ExternalPull
 
     private static string Supplied(IReadOnlyList<string> names) => "\nThe columns there are: " + string.Join(", ", names);
 
-    /// <summary>Applies 'where' and [external.columns] to what was read.</summary>
-    private static Feed Shape(Feed feed, ExternalSource source, IReadOnlyList<KeyValuePair<string, string>> functions)
+    public const string NoRows = "The source gave no rows.";
+
+    /// <summary>The rows a pull would take from <paramref name="text"/>, before they are merged into any table.</summary>
+    /// <exception cref="FormatException">The data or the query is wrong, or there are no rows.</exception>
+    public static Feed Preview(string text, ExternalSource source, CancellationToken cancel = default)
     {
-        if (feed.Rows.Count == 0) throw new FormatException("The source gave no rows.");
-        if (source.Where.Trim().Length == 0 && source.Columns.Count == 0) return feed;
-
-        var fields = new GridModel();
-        fields.BeginUpdate();
-        fields.SetSharedFunctionDefinitions(functions);
-        foreach (string name in feed.Columns) fields.AddColumn(name);
-        foreach (var row in feed.Rows) fields.AddRow(row);
-        fields.EndUpdate();
-
-        var kept = Enumerable.Range(0, feed.Rows.Count).ToList();
-        if (source.Where.Trim().Length > 0)
-        {
-            var values = fields.EvaluateOnRows(source.Where);
-            kept = kept.Where(r =>
-            {
-                if (values[r].TryGetNumber(out double number)) return number != 0;
-                throw new FormatException($"'where' gives {values[r].ToDisplay()} on row {r + 1} of the data: {values[r].Detail}" +
-                    Supplied(feed.Columns));
-            }).ToList();
-            if (kept.Count == 0) throw new FormatException("'where' leaves no rows.");
-        }
-
-        if (source.Columns.Count == 0) return new Feed(feed.Columns, kept.Select(r => feed.Rows[r]).ToList());
-
-        var made = source.Columns.Select(column =>
-        {
-            var values = fields.EvaluateOnRows(column.Value);
-            return kept.Select(r =>
-            {
-                if (values[r].IsError)
-                    throw new FormatException($"Column '{column.Key}' on row {r + 1} of the data: {values[r].ToDisplay()} {values[r].Detail}" +
-                        Supplied(feed.Columns));
-                string value = values[r].ToDisplay();
-                return value.StartsWith('=') ? "=" + value : value;
-            }).ToList();
-        }).ToList();
-
-        return new Feed(source.Columns.Select(c => c.Key).ToList(),
-            Enumerable.Range(0, kept.Count).Select(r => made.Select(column => column[r]).ToArray()).ToList());
+        var feed = FeedReader.Read(text, source, cancel);
+        // Never an empty pull: a server having a bad day mustn't empty a table.
+        return feed.Rows.Count > 0 ? feed : throw new FormatException(NoRows);
     }
-
     private static (GridModel Model, int Added, int Changed, int Removed) Merge(
         GridModel target, ExternalSource source, Feed incoming)
     {

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 namespace Exceler;
 
@@ -69,11 +69,9 @@ internal static class AiGuide
         EXTERNAL TABLES
         A table's [external] says where its rows are pulled from. Edits only set it up; I pull (Data → Pull). Before writing one, ask me for a sample of the data unless you have seen it: don't guess field names. Never ask for my key.
         - source: a URL (plain GET; no headers or POST) or a file path, relative to the workbook's folder; or "=formula" using built-in and Library functions (URLENCODE for URL values).
-        - format: json (default), xml, toml ([[rows]]) or csv (first line names the columns; no layout or rows). layout (json): records = array of objects (default); table = {"columns":[...],"rows":[[...]]}; keyed = object of objects, their names becoming column Key; arrays = one array per column.
-        - rows: path to the data, a.b[0].c (json) or items/item (xml). where: condition on incoming fields. nulls: texts meaning blank.
+        - format: json (default), xml, toml ([[rows]]) or csv (first line names the columns).
+        - transform: one SQLite SELECT that makes the rows; its column names become the table's columns. Required for json and xml; without it csv and toml are imported as they are. JSON is @body (json_each, json_extract); XML is @body turned into JSON (attributes "@name", text "#text", any element with attributes or children is an array); CSV and TOML are a table called data. Make dates yyyy-mm-dd text and blanks or missing-value markers NULL; don't return a column called ID.
         - mode: upsert (default, needs key), add (new keys only) or purge (replace all). key, order: lists of imported column names.
-        - columns: name = formula over incoming fields, and then only these are imported. Without it all fields are imported, nested ones named a.b (written [a.b] in formulas) and one called ID as "Source ID". ID can't be one of them; to build IDs from the data, ask me (Column Settings).
-        - Make dates yyyy-mm-dd: TEXT(DATE(y, m, 1), "yyyy-mm-dd"); from Unix seconds TEXT(t / 86400 + 25569, "yyyy-mm-dd").
         - HIDDEN in a source stands for what may be a key: leave source out of the edit to keep it. In a new source write YOUR_KEY and tell me to replace it.
         """;
 
@@ -112,7 +110,7 @@ internal static class AiGuide
         """;
 
     private const string ExternalOps = """
-        set_external: any of source, format, layout, rows, where, nulls, key, order, mode, [edit.columns]; those left out stay, "" or [] clears | delete_external
+        set_external: any of source, format, transform, key, order, mode; those left out stay, "" or [] clears | delete_external
         """;
 
     private static readonly Lazy<string> Whole = new(() => Build(AiTopics.All));

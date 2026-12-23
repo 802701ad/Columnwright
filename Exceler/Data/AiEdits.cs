@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Data.SQLite;
 using System.Globalization;
 using System.Text;
@@ -507,40 +507,14 @@ internal static class AiEdits
                 throw new EditException($"The source has {ExternalSource.Hidden} in place of a key. Leave source out to keep " +
                     "the current one, or write YOUR_KEY where the key goes.");
 
-            var made = old.Columns;
-            _used.Add("columns");
-            if (_edit.TryGetValue("columns", out var columns))
-            {
-                if (columns is not IDictionary<object, object> map)
-                    throw new EditException("Give the columns under [edit.columns], as Name = \"formula\".");
-                made = map.Select(entry =>
-                {
-                    string column = entry.Key.ToString()!.Trim();
-                    string formula = Scalar(entry.Value, column).Trim();
-                    if (column.Length == 0 || formula.Length == 0)
-                        throw new EditException("Each column needs a name and a formula.");
-                    if (model.CheckColumnFormula(formula.TrimStart('=')) is { } why)
-                        throw new EditException($"Column '{column}': {why}");
-                    return new KeyValuePair<string, string>(column, formula);
-                }).ToList();
-            }
-
-            string where = Setting("where", old.Where);
-            if (where.Length > 0 && model.CheckColumnFormula(where.TrimStart('=')) is { } problem)
-                throw new EditException($"where: {problem}");
-
             var chosen = (old with
             {
                 Source = source,
                 Format = Setting("format", old.Format).ToLowerInvariant(),
-                Layout = Setting("layout", old.Layout).ToLowerInvariant(),
-                Rows = Setting("rows", old.Rows),
-                Where = where,
-                Nulls = List("nulls", old.Nulls),
+                Transform = Setting("transform", old.Transform),
                 Key = List("key", old.Key),
                 Order = List("order", old.Order),
-                Mode = Setting("mode", old.Mode).ToLowerInvariant(),
-                Columns = made
+                Mode = Setting("mode", old.Mode).ToLowerInvariant()
             }).KeepingFields(before);
             if (chosen.Check() is { } error) throw new EditException(error);
 
@@ -553,9 +527,8 @@ internal static class AiEdits
         {
             static IEnumerable<(string Key, string Value)> Settings(ExternalSource s) => new[]
             {
-                ("source", s.Source), ("format", s.Format), ("layout", s.Layout), ("rows", s.Rows), ("where", s.Where),
-                ("nulls", string.Join(", ", s.Nulls)), ("key", string.Join(", ", s.Key)), ("order", string.Join(", ", s.Order)),
-                ("mode", s.Mode), ("columns", string.Join("; ", s.Columns.Select(c => $"{c.Key} = {c.Value}")))
+                ("source", s.Source), ("format", s.Format), ("transform", s.Transform), ("key", string.Join(", ", s.Key)),
+                ("order", string.Join(", ", s.Order)), ("mode", s.Mode)
             };
 
             var old = before == null ? null : Settings(before).ToDictionary(s => s.Key, s => s.Value);

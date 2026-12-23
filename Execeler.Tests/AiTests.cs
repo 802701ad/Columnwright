@@ -1,4 +1,4 @@
-namespace Exceler;
+﻿namespace Exceler;
 
 /// <summary>Tests for the whole-workbook export and for applying an AI assistant's edits.</summary>
 internal static class AiTests
@@ -51,18 +51,13 @@ internal static class AiTests
             op = "set_external"
             table = "Cpi"
             source = "https://example.org/data?key=YOUR_KEY"
-            rows = "Results.data"
-            where = 'period <> "M13"'
+            transform = "SELECT json_extract(value,'$.date') AS Date, json_extract(value,'$.v') AS CPI FROM json_each(@body)"
             key = ["Date"]
-
-            [edit.columns]
-            Date = 'year || "-" || MID(period, 2, 2) || "-01"'
-            CPI = "value"
             """);
         Check("set_external: accepted", string.Join(" ", created.Errors), "");
         var made = Table(created, "Cpi").External!;
-        Check("set_external: defaults", $"{made.Format} {made.Layout} {made.Mode}", "json records upsert");
-        Check("set_external: columns in order", string.Join(",", made.Columns.Select(c => c.Key)), "Date,CPI");
+        Check("set_external: defaults", $"{made.Format} {made.Mode}", "json upsert");
+        Check("set_external: query kept", made.Transform.StartsWith("SELECT"), true);
         Check("set_external: source listed in full", created.Changes.Contains("Cpi: external source = 'https://example.org/data?key=YOUR_KEY'"), true);
 
         const string Secret = "https://me:pw@example.org/v2/0123456789abcdef0123/series?id=CPI&api_key=s3cret";
@@ -91,7 +86,7 @@ internal static class AiTests
         Check("set_external: echoed source keeps the key", Table(echoed, "Products").External!.Source, Secret);
         Check("set_external: hidden refused", Apply(tables, Set("source = \"https://other.org/?k=HIDDEN\"")).Errors.Count, 1);
         Check("set_external: upsert needs key", Apply(tables, Set("key = []")).Errors.Count, 1);
-        Check("set_external: bad formula refused", Apply(tables, Set("where = \"(\"")).Errors.Count, 1);
+        Check("set_external: retired setting refused", Apply(tables, Set("where = \"1\"")).Errors.Count, 1);
         Check("set_external: unknown setting refused", Apply(tables, Set("url = \"x\"")).Errors.Count, 1);
 
         var removed = Apply(tables, "[[edit]]\nop = \"delete_external\"\ntable = \"Products\"");

@@ -89,7 +89,7 @@ The demonstration file has fifteen tables, shown as tabs along the bottom of the
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The program's window is titled "Grid editor", preceded by the file name.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
-- **Formulas panel (right).** The narrow strip opens three tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), and its [validation rules](#13-validations) (**F4**).
+- **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validation rules](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
 
 ---
@@ -909,36 +909,42 @@ Crystal Reports reads SQLite through an ODBC driver, which you install separatel
 
 An **external table** is an ordinary table that also knows where its rows come from. Nothing is read until you ask: **Data → Pull Current Table** or **Pull All**. Opening a file never pulls. A pull window shows what each table is doing, then what came of it, and stays open until you close it. Errors there can be selected and copied; **Copy** (or Ctrl+C with nothing selected) takes the whole report. Each table succeeds or fails on its own. **Cancel** (or Esc) stops the rest and keeps the tables already pulled. The **Request / Response** tab shows what was sent and what came back for the table picked in the list, with likely keys and cookies hidden unless you check **Show keys and cookies**.
 
-**Setting one up:** add a table (or pick one), choose **Table → External Source...**, fill in the source and **OK**, then pull. The same settings appear in the Text view:
+**Setting one up:** add a table (or pick one) and choose **Table → External Source...** (or **Add...** on the **External** tab of the panel on the right). The window goes in four steps, and you can return to any of them:
+
+1. **Source:** give the address or file and the format, then **Get Data**. A failure is explained here, with the request and response.
+2. **Data:** check that what arrived is what you expected.
+3. **Query:** make rows of it with a query, usually one an AI writes for you, and **Preview** them.
+4. **Table:** choose the key columns, mode and order. **OK**.
+
+Then pull.
+
+**The query.** Press **Autogenerate Query**: the query goes into the box and is previewed, and if it fails it is sent back once to be fixed. It is asked to name its results after the table's columns, so a pull fills them; the line under the preview says which results would be new columns. To get something different, say what you want in the box at the top and press it again; **Ctrl+Z** in the query box brings back the old one. It uses the same service as [Write SQL](#working-with-an-ai-assistant), and sends your request, the query so far, the table's column names and types and the data's shape, plus a few sample values only if you check **Include sample values** (queries are much better with them). The source's address isn't sent. To use your own assistant, **Copy Prompt**, then paste its reply into the query box. You can also write or edit the query yourself; **Preview** or **F5** runs it.
+
+It is one SQLite `SELECT`. It sees JSON as `@body`. XML is turned into JSON first: attributes become `"@name"`, text beside them `"#text"`, and any element with attributes or children is an array even when there is only one. CSV and TOML are a table called `data`, and need no query if you want them as they are. The query can only read what it is given, and is stopped after 30 seconds. The same settings appear in the Text view:
 
 ```toml
 [external]
 source = "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0"
 format = "json"
-layout = "records"
-rows = "Results.series[0].data"
-where = 'period <> "M13"'
+transform = <<SQL
+SELECT json_extract(d.value, '$.year') || '-' || substr(json_extract(d.value, '$.period'), 2) || '-01' AS Date,
+       nullif(json_extract(d.value, '$.value'), '-') AS CPI
+FROM json_each(@body, '$.Results.series') AS s, json_each(s.value, '$.data') AS d
+WHERE json_extract(d.value, '$.period') <> 'M13'
+SQL
 key = ["Date"]
 order = ["Date"]
 mode = "upsert"
-
-[external.columns]
-Date = 'TEXT(DATE(year, MID(period, 2, 2), 1), "yyyy-mm-dd")'
-CPI = "value"
 ```
 
 | Setting | Meaning |
 |---|---|
 | `source` | A URL (a plain GET) or a file path. A relative path starts from the database's folder. Starting with `=`, it is a formula using built-in and Library functions, such as `="feeds/" \|\| Symbol() \|\| ".json"`; `URLENCODE` makes a value safe for a URL. |
-| `format` | `json`, `xml`, `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). `layout` and `rows` don't apply to CSV. |
-| `layout` | JSON only: `records` (an array of objects), `table` (`columns` and `rows` arrays), `keyed` (an object whose names become a `Key` column) or `arrays` (one array per column). |
-| `rows` | The path to the data: `a.b[0].c` in JSON, the repeating element (`items/item`) in XML. |
-| `where` | A condition on the incoming fields; other rows are left out. |
-| `nulls` | Texts that mean blank, such as `"."` or `"N/A"`. |
+| `format` | `json`, `xml`, `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). |
+| `transform` | The query that makes the rows; its column names become the table's columns. Required for `json` and `xml`. |
 | `key` | The columns that identify a row. |
 | `order` | Columns to sort the table by after the pull: numbers by value, then text. |
 | `mode` | `upsert`: update rows with the same key, add the rest (needs a key). `add`: add only new keys (without a key, every row). `purge`: replace the rows; where the key matches, the ID and your own columns are kept. |
-| `[external.columns]` | Optional. Each column is a formula over the incoming fields. Without it, every field is imported under its own name; nested ones are named like `quote.close`. |
 | `fields` | Written by Exceler: what the last pull supplied. A pull that lacks one of these is refused. |
 
 **Example: CPI from FRED.** Use FRED's API (it needs a [free key](https://fred.stlouisfed.org/docs/api/api_key.html)); the website's download links don't answer Exceler.
@@ -947,16 +953,13 @@ CPI = "value"
 [external]
 source = "https://api.stlouisfed.org/fred/series/observations?series_id=CPIAUCSL&file_type=json&api_key=YOUR_KEY"
 format = "json"
-rows = "observations"
-nulls = ["."]
+transform = <<SQL
+SELECT json_extract(value, '$.date') AS Date, nullif(json_extract(value, '$.value'), '.') AS CPI
+FROM json_each(@body, '$.observations')
+SQL
 key = ["Date"]
 mode = "upsert"
-
-[external.columns]
-Date = "date"
-CPI = "value"
 ```
-
 **What a pull guarantees**
 
 - **All or nothing per table.** The result is built on a copy and the [validation rules](#13-validations) are checked there. If any rule newly fails, or can't be checked, nothing changes and you are told which. Rows that already failed don't block.
@@ -965,7 +968,7 @@ CPI = "value"
 - Columns you add beside the imported ones (notes, formulas) stay. A column with a column formula can't also be imported.
 - **Ctrl+Z** undoes a pull until you change something else.
 
-**Dates** are stored as `yyyy-mm-dd`, so turn year and month fields, or Unix times (`TEXT(t / 86400 + 25569, "yyyy-mm-dd")`), into that with `TEXT`.
+**Dates** are stored as `yyyy-mm-dd`, so have the query turn year and month fields, or Unix times (`date(t, 'unixepoch')`), into that.
 
 **IDs built from the data.** In **Column Settings...** for the ID column, choose **Start with a value** and give a formula such as `=Series || "|" || Date`. It is worked out once, when the row gets its ID. A pull is refused if it gives two rows the same ID.
 

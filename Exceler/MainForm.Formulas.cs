@@ -1,4 +1,4 @@
-namespace Exceler
+﻿namespace Exceler
 {
     // The panel on the right: what it shows, and what its Add, Edit and Delete do for functions and rules.
     // (Values are in MainForm.Values.cs.)
@@ -12,7 +12,8 @@ namespace Exceler
             var model = CurrentModel;
             if (model == null)
             {
-                _formulasPanel.ShowContents(Array.Empty<ValueResult>(), Array.Empty<KnownFunction>(), Array.Empty<RuleInfo>());
+                _formulasPanel.ShowContents(Array.Empty<ValueResult>(), Array.Empty<KnownFunction>(), Array.Empty<RuleInfo>(),
+                    Array.Empty<(string, string)>());
                 return;
             }
 
@@ -28,7 +29,8 @@ namespace Exceler
                 return new RuleInfo(rule.Key, rule.Value, status, failure?.Describe());
             }).ToList();
 
-            _formulasPanel.ShowContents(model.GetValueResults(), FunctionLibrary.Describe(model, LibraryModel), rules);
+            _formulasPanel.ShowContents(model.GetValueResults(), FunctionLibrary.Describe(model, LibraryModel), rules,
+                model.External?.Describe() ?? Array.Empty<(string, string)>());
         }
 
         private void AddFromPanel(FormulaKind kind)
@@ -38,6 +40,7 @@ namespace Exceler
                 case FormulaKind.Values: AddValue(); break;
                 case FormulaKind.Functions: AddFunction(); break;
                 case FormulaKind.Rules: AddRule(); break;
+                case FormulaKind.External: PromptExternalSource(); break;
             }
         }
 
@@ -48,6 +51,7 @@ namespace Exceler
                 case FormulaKind.Values: EditValue(item.Name); break;
                 case FormulaKind.Functions: EditFunction(item); break;
                 case FormulaKind.Rules: EditRule(item.Name); break;
+                case FormulaKind.External: PromptExternalSource(); break;
             }
         }
 
@@ -58,6 +62,7 @@ namespace Exceler
                 case FormulaKind.Values: DeleteValue(item.Name); break;
                 case FormulaKind.Functions: DeleteFunction(item); break;
                 case FormulaKind.Rules: DeleteRule(item.Name); break;
+                case FormulaKind.External: DeleteExternalSource(); break;
             }
         }
 

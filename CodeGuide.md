@@ -1,4 +1,4 @@
-# Exceler Code Guide
+﻿# Exceler Code Guide
 
 A map of the code for someone who is about to change it. It explains how the pieces fit together, where each responsibility lives, why a few non-obvious decisions were made, and how to extend the program. For what the program does from a user's point of view, see the *User Guide*.
 
@@ -229,9 +229,9 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 `ExternalSource` (`Model/ExternalSource.cs`) holds a table's `[external]` settings; `GridModel.External` carries it, the Text view reads and writes it, and `table_meta` stores that same TOML in section `external`. `MainForm.External.cs` resolves each source, and runs `ExternalPull.RunAsync` (fetch all at once, `Apply` each table as it arrives, after any it links to) on a copy of the workbook, off the UI thread, behind the modal `PullDialog`.
 
-`ExternalPull.Apply` changes nothing. It copies the workbook (`AiEdits.Copy`), reads the text into fields and rows (`Data/FeedReader.cs`), applies `where` and `[external.columns]`, merges into a clone of the table by key, sorts, gives out IDs, then compares validation failures before and after. The window puts the returned models in place through `RunReversibly`, so Ctrl+Z works.
+`ExternalPull.Apply` changes nothing. It copies the workbook (`AiEdits.Copy`), reads the text into fields and rows (`Data/FeedReader.cs`), merges into a clone of the table by key, sorts, gives out IDs, then compares validation failures before and after. The window puts the returned models in place through `RunReversibly`, so Ctrl+Z works.
 
-To add a format or a JSON layout, add it to `ExternalSource.Formats` or `Layouts` and give `FeedReader` a method returning rows of (name, value) pairs. Escaping, blank markers and column naming happen there for all of them. CSV reuses `Model/DelimitedText.cs`, the parser behind file import.
+To add a format, add it to `ExternalSource.Formats` and give `FeedTransform.Body` or `FeedReader` a way to read it. JSON and XML become rows only through the source's query (`transform`), which `Data/FeedTransform.cs` runs in an in-memory SQLite database that may only read; CSV (parsed by `Model/DelimitedText.cs`, as file import does) and TOML are rows already. `ExternalPull.Preview` gives `ExternalSourceDialog` its preview.
 
 ---
 

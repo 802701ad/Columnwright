@@ -1,7 +1,7 @@
-namespace Exceler;
+﻿namespace Exceler;
 
 /// <summary>What the panel lists.</summary>
-internal enum FormulaKind { Values, Functions, Rules }
+internal enum FormulaKind { Values, Functions, Rules, External }
 
 /// <summary>A validation rule as the panel shows it.</summary>
 internal sealed record RuleInfo(string Name, string Formula, string Status, string? Problem);
@@ -11,7 +11,7 @@ internal sealed record PanelItem(FormulaKind Kind, string Name, bool Shared = fa
 
 /// <summary>
 /// The collapsible panel on the right with a tab each for the table's named values, the functions its formulas can
-/// call, and its validation rules. It only shows and asks: the owner supplies the contents and carries out Add, Edit and
+/// call, its validation rules, and the external source it is pulled from. It only shows and asks: the owner supplies the contents and carries out Add, Edit and
 /// Delete.
 /// </summary>
 internal sealed class FormulasPanel : UserControl
@@ -22,8 +22,11 @@ internal sealed class FormulasPanel : UserControl
     private readonly Panel _body = new() { Dock = DockStyle.Fill };
     private readonly Button _expand;
     private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, ShowToolTips = true };
-    private readonly ListView[] _lists = new ListView[3];
+    private readonly ListView[] _lists = new ListView[4];
+    private readonly Button _add;
     private readonly Button _edit;
+    private readonly Button _pull = new() { Text = "Pull", AutoSize = true };
+    private IReadOnlyList<(string Setting, string Value)> _external = Array.Empty<(string, string)>();
     private readonly Button _delete;
     private readonly Button _suggest = new() { Text = "Suggest...", AutoSize = true };
     private readonly ToolTip _toolTip = new();
@@ -38,6 +41,7 @@ internal sealed class FormulasPanel : UserControl
     public event EventHandler<PanelItem>? DeleteRequested;
     public event EventHandler? ExpandedChanged;
     public event EventHandler? SuggestRulesRequested;
+    public event EventHandler? PullRequested;
 
     public FormulasPanel()
     {
@@ -47,8 +51,8 @@ internal sealed class FormulasPanel : UserControl
         _expand.FlatAppearance.BorderSize = 0;
         _expand.Paint += PaintCollapsed;
         _expand.Click += (_, _) => Expanded = true;
-        _expand.AccessibleName = "Show values, functions and rules";
-        _toolTip.SetToolTip(_expand, "Show the table's values, functions and rules (F4)");
+        _expand.AccessibleName = "Show values, functions, rules and the external source";
+        _toolTip.SetToolTip(_expand, "Show the table's values, functions, rules and external source (F4)");
 
         var header = new Panel { Dock = DockStyle.Top, Height = LogicalToDeviceUnits(28) };
         var title = new Label
@@ -73,18 +77,22 @@ internal sealed class FormulasPanel : UserControl
             ("Name", 130, HorizontalAlignment.Left), ("Used in", 75, HorizontalAlignment.Left), ("Definition", 130, HorizontalAlignment.Left));
         AddTab(FormulaKind.Rules, "Rules the table has to meet",
             ("Message", 150, HorizontalAlignment.Left), ("Status", 90, HorizontalAlignment.Left), ("Formula", 130, HorizontalAlignment.Left));
+        AddTab(FormulaKind.External, "Where the table's rows are pulled from",
+            ("Setting", 100, HorizontalAlignment.Left), ("Value", 230, HorizontalAlignment.Left));
         _tabs.SelectedIndexChanged += (_, _) => { FitLastColumn(CurrentList); UpdateButtons(); };
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(2) };
-        var add = new Button { Text = "Add...", AutoSize = true };
+        _add = new Button { Text = "Add...", AutoSize = true };
         _edit = new Button { Text = "Edit...", AutoSize = true };
         _delete = new Button { Text = "Delete", AutoSize = true };
-        add.Click += (_, _) => AddRequested?.Invoke(this, Kind);
+        _add.Click += (_, _) => AddRequested?.Invoke(this, Kind);
         _edit.Click += (_, _) => Raise(EditRequested);
         _delete.Click += (_, _) => Raise(DeleteRequested);
         _suggest.Click += (_, _) => SuggestRulesRequested?.Invoke(this, EventArgs.Empty);
+        _pull.Click += (_, _) => PullRequested?.Invoke(this, EventArgs.Empty);
+        _toolTip.SetToolTip(_pull, "Read the source and update the table");
         _toolTip.SetToolTip(_suggest, "Have an AI suggest rules for this table");
-        buttons.Controls.AddRange(new Control[] { add, _edit, _delete, _suggest });
+        buttons.Controls.AddRange(new Control[] { _add, _edit, _delete, _suggest, _pull });
 
         _body.Controls.Add(_tabs);
         _body.Controls.Add(header);
@@ -116,7 +124,8 @@ internal sealed class FormulasPanel : UserControl
     private ListView CurrentList => _lists[(int)Kind];
 
     /// <summary>Shows these. A list whose contents are what it already shows is left alone, so this can be called freely.</summary>
-    public void ShowContents(IReadOnlyList<ValueResult> values, IReadOnlyList<KnownFunction> functions, IReadOnlyList<RuleInfo> rules)
+    public void ShowContents(IReadOnlyList<ValueResult> values, IReadOnlyList<KnownFunction> functions, IReadOnlyList<RuleInfo> rules,
+        IReadOnlyList<(string Setting, string Value)> external)
     {
         if (!_values.SequenceEqual(values))
         {
@@ -147,6 +156,14 @@ internal sealed class FormulasPanel : UserControl
                 new[] { r.Name, r.Status, OneLine(r.Formula) },
                 Lines(r.Name, r.Formula, r.Problem),
                 r.Problem != null ? Theme.ErrorText : null)));
+        }
+
+        if (!_external.SequenceEqual(external))
+        {
+            _external = external;
+            Fill(FormulaKind.External, external.Select(e => Row(
+                new PanelItem(FormulaKind.External, e.Setting),
+                new[] { e.Setting, OneLine(e.Value) }, e.Value, null)));
         }
 
         UpdateButtons();
@@ -228,8 +245,9 @@ internal sealed class FormulasPanel : UserControl
     /// <summary>Gives the formula whatever width the other columns leave, so there is no sideways scrolling.</summary>
     private void FitLastColumn(ListView list)
     {
-        int rest = list.ClientSize.Width - list.Columns[0].Width - list.Columns[1].Width;
-        list.Columns[2].Width = Math.Max(LogicalToDeviceUnits(90), rest);
+        int last = list.Columns.Count - 1;
+        int rest = list.ClientSize.Width - list.Columns.Cast<ColumnHeader>().Take(last).Sum(c => c.Width);
+        list.Columns[last].Width = Math.Max(LogicalToDeviceUnits(90), rest);
     }
 
     private static PanelItem? Selected(ListView list) =>
@@ -237,12 +255,20 @@ internal sealed class FormulasPanel : UserControl
 
     private void Raise(EventHandler<PanelItem>? handler)
     {
-        if (Selected(CurrentList) is { } item) handler?.Invoke(this, item);
+        // The external source is one thing, so its buttons need no row to be selected.
+        var item = Selected(CurrentList) ?? (Kind == FormulaKind.External && _external.Count > 0
+            ? new PanelItem(FormulaKind.External, string.Empty)
+            : null);
+        if (item != null) handler?.Invoke(this, item);
     }
 
     private void UpdateButtons()
     {
-        _edit.Enabled = _delete.Enabled = Selected(CurrentList) != null;
+        bool external = Kind == FormulaKind.External;
+        _edit.Enabled = _delete.Enabled = external ? _external.Count > 0 : Selected(CurrentList) != null;
+        _add.Enabled = !external || _external.Count == 0; // a table has one source
+        _pull.Visible = external;
+        _pull.Enabled = _external.Count > 0;
         _suggest.Visible = Kind == FormulaKind.Rules;
     }
 
@@ -259,7 +285,7 @@ internal sealed class FormulasPanel : UserControl
 
         // Shared functions are there in every table, so only the table's own are counted.
         string text = $"\u00AB {Count("Values", _values.Count)}  \u00B7  {Count("Functions", _functions.Count(f => !f.Shared))}" +
-            $"  \u00B7  {Count("Rules", _rules.Count)}";
+            $"  \u00B7  {Count("Rules", _rules.Count)}  \u00B7  External{(_external.Count > 0 ? " (set)" : "")}";
         var g = e.Graphics;
         var state = g.Save();
         g.TranslateTransform(_expand.Width, LogicalToDeviceUnits(8));
