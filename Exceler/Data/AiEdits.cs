@@ -286,6 +286,7 @@ internal static class AiEdits
                     CheckTableName(to, index);
                     Changes.Add($"Rename table {name} to {to}");
                     Tables[index] = new TableEntry(to, model);
+                    foreach (var other in Tables) other.Model.RetargetLinks(name, to);
                     RemovedTables = true;
                     break;
                 }
@@ -351,7 +352,11 @@ internal static class AiEdits
                 string old = model.GetSource(row, column);
                 if (old == value) continue;
                 Changes.Add($"{name} row {row + 1}, {model.Columns[column].Header}: {Show(old)} → {Show(value)}");
-                model.SetCell(row, column, value);
+                if (model.IsMutual(column))
+                    foreach (var write in model.PlanLinks(row, column, model.ParseLinks(column, value)))
+                        write.Table.SetCell(write.Row, write.Column, write.Value);
+                else
+                    model.SetCell(row, column, value);
             }
         }
 
@@ -433,6 +438,8 @@ internal static class AiEdits
             {
                 int column = FindColumn(name, model, key.ToString()!);
                 if (column == model.IdColumn) throw new EditException("The ID column can't be changed.");
+                if (model.IsBacklinks(column))
+                    throw new EditException($"'{key}' lists the rows that link here. Set the link on those rows instead.");
                 result.Add((column, Resolve(Scalar(value, key.ToString()!))));
             }
             return result;

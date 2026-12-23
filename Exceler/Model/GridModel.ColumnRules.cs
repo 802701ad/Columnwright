@@ -81,6 +81,8 @@ public sealed partial class GridModel
         if (column == IdColumn && (formula != null || defaultValue != null))
             throw new InvalidOperationException("The ID column can't have a formula or a default value.");
 
+        if (IsSharedList(column)) (formula, defaultValue) = (null, null);
+
         var current = _columns[column];
         if (current.Formula == formula && current.Default == defaultValue && (formula == null || keepExceptions)) return;
 
@@ -144,7 +146,8 @@ public sealed partial class GridModel
     {
         var format = _columns[column].Format;
         if (!FormulaSyntax.IsFormula(text))
-            return format?.ToStored(text, CultureInfo.CurrentCulture) ?? text;
+            return format?.IsLink == true ? ResolveLinkInput(column, text)
+                : format?.ToStored(text, CultureInfo.CurrentCulture) ?? text;
 
         var parsed = _engine.GetFormula(text);
         if (parsed.Root == null) return text; // kept as a formula, so the cell says what is wrong with it

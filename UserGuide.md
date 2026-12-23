@@ -253,6 +253,44 @@ Column names must not be empty and must be unique within the table (capital lett
 
 In the Text view: `Price = { type = "currency", format = "$:2" }`, `Temp = { type = "function", format = "Celsius" }`.
 
+### Names and links between tables
+
+**Name is a reserved column.** It is what a row is called wherever another table links to it, and it has a purple header marked with a diamond. Names don't have to be unique, and can be a column formula such as `First || " " || Last`.
+
+To link a column to a table, open **Column Settings...**, set **Shown as** to **Link to a table**, and pick the table (only tables with a Name column are listed). Each cell then stores the linked row's ID and shows its Name, so renaming the row renames it everywhere.
+
+- **Choosing:** start typing, press F2 or double-click. The list filters as you type, and shows a couple of other columns so that equal names can be told apart. **Enter** chooses, **Tab** chooses and moves on, **Esc** cancels.
+- **Adding:** if nothing matches, choose **+ Add "..." to** the table to create the row without leaving the cell.
+- **Pasting** a name links it only if exactly one row has that name.
+- **Broken links** (no such row or table) are shown in red on a pink background. Deleting a row or table that others link to warns you first.
+- **Formulas** see the ID: use `LookupByID(Customer).City` for the linked row's other columns. `Customer = "Acme"` would compare the ID, not the name.
+- In the Text view: `Customer = { type = "link", table = "Customers" }`, and cells hold IDs.
+
+#### Several rows in one cell
+
+Set **Shown as** to **Link to several rows** for tags, children, members and the like. Linked rows are drawn as chips. The list stays open while you tick and untick, and **Esc** closes it.
+
+- **Double-click a chip** to go to that row. Double-click elsewhere in the cell, press F2 or start typing to change the list.
+- Pasted text is read as names separated by commas. Delete empties the cell.
+
+#### The other end: rows that link here
+
+When you set up a link, **Also list them on ...** (ticked by default) adds a column to the linked table listing the rows that point at each record, such as a customer's orders, or a person's parents when the link is Children. You can add one later: set **Shown as** to **Rows that link here** and pick the link.
+
+- The column is marked with an arrow. You can change it from this end too, and the change is made on the other rows. Where those link to one row only, adding one here **moves** it; the list shows where it is now.
+- It shows each linking row's Name, or if that table has no Name column, the first thing the row holds.
+
+#### Same at both ends
+
+For a link within one table that reads the same in both directions, such as friends or colleagues, tick **Same at both ends**. Adding Bob to Ann's friends shows Ann in Bob's, and removing it from either removes it from both. Nobody can be listed as their own friend.
+
+The friendship is recorded on one of the two rows. So the Text view, the row text editor (Shift+F2) and a saved .xlrz file show it once, while formulas and the grid see it on both.
+
+#### Links in the Text view and formulas
+
+- `Friends = { type = "mutual", table = "People" }`, `Children = { type = "links", table = "People" }` and `Parents = { type = "backlinks", table = "People", column = "Children" }`.
+- Formulas see the linked IDs separated by commas, so `Friends = ""` tests for none. There is no counting or totalling across them yet.
+
 ### Column formulas and default values
 
 **Column Settings...** also says what blank cells and new rows get:

@@ -7,7 +7,7 @@ public sealed partial class GridModel
     /// <summary>A separate table with the same columns, sizes, cell sources, functions, values and rules.</summary>
     internal GridModel Clone()
     {
-        var copy = new GridModel();
+        var copy = new GridModel { TableName = TableName };
         copy.BeginUpdate();
         foreach (var column in _columns)
         {
@@ -51,7 +51,7 @@ public sealed partial class GridModel
     }
 
     /// <summary>False for the ID column: copying an ID would give two rows the same one.</summary>
-    internal bool CanFill(int column) => column != IdColumn;
+    internal bool CanFill(int column) => column != IdColumn && !IsSharedList(column);
 
     /// <summary>
     /// The rows that filling from <paramref name="fromRow"/> through <paramref name="toRow"/> (above or below it) would

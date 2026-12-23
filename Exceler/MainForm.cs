@@ -203,6 +203,7 @@ namespace Exceler
             _grid.EditTextChanged += (_, _) => UpdateStatus();
             _grid.ColumnContextMenuRequested += Grid_ColumnContextMenuRequested;
             _grid.RowsChanged += OnGridRowsChanged;
+            _grid.GoToRequested += GoToRow;
             _grid.EditRowRequested += (_, _) => EditRowAsText();
 
             Disposed += (_, _) =>
@@ -369,8 +370,21 @@ namespace Exceler
                 }
             }
 
+            // An edit waiting in the Text view still has the old name, so it goes in first.
+            if (!CommitActiveViewToModel())
+            {
+                e.Cancel = true;
+                return;
+            }
+            RetargetLinks(_tableTabs.Tabs[e.Index].Name, e.NewName);
+
             MarkDirty();
-            BeginInvoke(RefreshLibrary); // the tab takes its new name after this handler returns
+            BeginInvoke(() => // the tab takes its new name after this handler returns
+            {
+                RefreshLibrary();
+                if (IsTextViewActive) RefreshTextViewFromModel();
+                _grid.Invalidate();
+            });
         }
 
         private void OnTextEditorTextChanged(object? sender, EventArgs e)
@@ -603,6 +617,13 @@ namespace Exceler
                 if (confirm != DialogResult.Yes) return;
             }
 
+            int links = model?.CountLinkColumnsHere() ?? 0;
+            if (links > 0 && MessageBox.Show(this,
+                    $"Other columns link to \"{tab.Name}\" and will be broken. Delete it anyway?",
+                    "Delete table", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return;
+
             if (index == _tableTabs.SelectedIndex)
                 _textDirty = false;
 
@@ -627,6 +648,7 @@ namespace Exceler
 
             model.InsertColumn(insertIndex, choice.Name, GridColumn.DefaultWidthFor(choice.Name));
             ApplyColumnChoice(model, insertIndex, choice);
+            AddOtherEnd(model, choice);
             _grid.SelectColumn(insertIndex);
 
             AfterSchemaEdit();
@@ -655,8 +677,27 @@ namespace Exceler
             if (choice.Default == before.Default) choice = choice with { Default = after.Default };
 
             ApplyColumnChoice(model, columnIndex, choice);
+            AddOtherEnd(model, choice);
             AfterSchemaEdit();
             FocusActiveView();
+        }
+
+        /// <summary>Adds, to the table just linked to, the column listing the rows that link there.</summary>
+        private void AddOtherEnd(GridModel model, ColumnChoice choice)
+        {
+            // Links are by ID, so the rows that can be linked to need theirs.
+            if (choice.Format is { IsLink: true } wanted && model.LinkTargetNamed(wanted.Format) is { } linked)
+                RowIds.Ensure(linked);
+            if (choice.OtherEnd is not { } name || choice.Format is not { IsLink: true } format) return;
+            int link = model.ResolveColumn(choice.Name);
+            var target = model.LinkTarget(link);
+            string via = model.Columns[link].Header; // the insert below moves columns if the table links to itself
+            if (target == null) return;
+
+            int at = target.IdColumn == target.ColumnCount - 1 && target.IdColumn >= 0 ? target.IdColumn : target.ColumnCount;
+            target.InsertColumn(at, name, GridColumn.DefaultWidthFor(name));
+            target.SetColumnFormat(at, ColumnFormat.Backlinks(model.TableName, via));
+            RowIds.Ensure(target); // the links to it are by ID
         }
 
         private static void ApplyColumnChoice(GridModel model, int column, ColumnChoice choice)
@@ -682,6 +723,12 @@ namespace Exceler
             }
 
             string columnName = model.Columns[columnIndex].Header;
+            if (columnIndex == model.NameColumn && model.CountLinkColumnsHere() > 0)
+            {
+                MessageBox.Show(this, "Other columns link to this table, so it needs its Name column.", "Drop column",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             int referencing = model.CountFormulasReferencing(columnIndex);
             int rules = model.CountValidationsReferencing(columnIndex);
             int values = model.CountValuesReferencing(columnIndex);
@@ -760,6 +807,10 @@ namespace Exceler
                     (_, _) => PromptAndInsertColumn(model.ColumnCount, "Add Column")));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Column Settings...", null,
                     (_, _) => PromptColumnSettings(col)));
+                if (e.RowIndex >= 0 && e.RowIndex < model.RowCount)
+                    foreach (var item in model.LinkItems(e.RowIndex, col).Where(i => i.Row >= 0).Take(12))
+                        _gridContextMenu.Items.Add(new ToolStripMenuItem("Go to " + item.Text.Replace("&", "&&"), null,
+                            (_, _) => _grid.Follow(item)));
                 if (e.RowIndex >= 0 && e.RowIndex < model.RowCount && model.IsException(e.RowIndex, col))
                     _gridContextMenu.Items.Add(new ToolStripMenuItem("Use Column Formula", null,
                         (_, _) => { _grid.SelectCell(e.RowIndex, col); _grid.UseColumnFormula(); }));
@@ -833,6 +884,9 @@ namespace Exceler
 
         private static string? ValidateColumnName(GridModel model, string candidate, int existingIndex)
         {
+            if (existingIndex >= 0 && existingIndex == model.NameColumn && !GridModel.IsNameColumn(candidate.Trim()) &&
+                model.CountLinkColumnsHere() > 0)
+                return "Other columns link to this table, so it needs its Name column.";
             if (string.IsNullOrWhiteSpace(candidate))
                 return "Column name cannot be empty.";
             if (ColumnExists(model, candidate, excludeIndex: existingIndex))
@@ -1074,6 +1128,30 @@ namespace Exceler
         /// Lets every open table look up the others' rows, and gives each the functions of the Library table (or none if
         /// there is no such table). Cheap when nothing changed.
         /// </summary>
+        /// <summary>Links go by table name, so they are pointed at the new one.</summary>
+        private void RetargetLinks(string oldName, string newName)
+        {
+            foreach (var table in CollectTables())
+            {
+                table.Model.RetargetLinks(oldName, newName);
+            }
+        }
+
+        private void GoToRow(string table, int row)
+        {
+            for (int i = 0; i < _tableTabs.TabCount; i++)
+                if (string.Equals(_tableTabs.Tabs[i].Name, table, StringComparison.OrdinalIgnoreCase))
+                {
+                    _tableTabs.SelectedIndex = i;
+                    if (_tableTabs.SelectedIndex == i && !IsTextViewActive)
+                    {
+                        _grid.SelectCell(row, Math.Max(0, _grid.Model.NameColumn));
+                        FocusActiveView();
+                    }
+                    return;
+                }
+        }
+
         private void RefreshLibrary()
         {
             var tables = CollectTables();

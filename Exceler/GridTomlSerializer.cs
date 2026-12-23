@@ -126,7 +126,13 @@ public static class GridTomlSerializer
         if (column.Format is { } format)
         {
             Add("type", format.Type);
-            Add("format", format.Format);
+            if (format.IsBacklinks)
+            {
+                Add("table", format.BacklinkParts.Table);
+                Add("column", format.BacklinkParts.Column);
+            }
+            else
+                Add(format.IsLink ? "table" : "format", format.Format);
         }
         // The leading '=' of a column formula goes without saying, as in [values].
         if (column.Formula is { } formula) Add("formula", formula[1..]);
@@ -436,9 +442,11 @@ public static class GridTomlSerializer
                 {
                     string name = entry.Key.TryGetString(out string key) ? key : string.Empty;
                     var settings = entry.Value;
+                    string? of = settings["column"u8].TryGetString(out string column) ? column : null;
                     Add(name,
                         settings["type"u8].TryGetString(out string type) ? type : null,
-                        settings["format"u8].TryGetString(out string format) ? format : null,
+                        settings["format"u8].TryGetString(out string format) ? format
+                            : settings["table"u8].TryGetString(out string table) ? (of == null ? table : table + "\n" + of) : null,
                         settings["formula"u8].TryGetString(out string formula) ? formula : null,
                         settings["default"u8].TryGetString(out string start) ? start : null);
                 }
@@ -452,7 +460,9 @@ public static class GridTomlSerializer
                     string? Setting(string key) =>
                         settings != null && settings.TryGetValue(key, out var value) ? value as string : null;
                     Add(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty,
-                        Setting("type"), Setting("format"), Setting("formula"), Setting("default"));
+                        Setting("type"),
+                        Setting("format") ?? (Setting("column") is { } of ? Setting("table") + "\n" + of : Setting("table")),
+                        Setting("formula"), Setting("default"));
                 }
             }
             return columns;

@@ -35,6 +35,7 @@
     <Compile Include="ValueTests.cs" />
     <Compile Include="RowTests.cs" />
     <Compile Include="ColumnTests.cs" />
+    <Compile Include="LinkTests.cs" />
   </ItemGroup>
 
   <ItemGroup>

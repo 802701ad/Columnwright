@@ -116,8 +116,11 @@ public sealed class GridEditor : Control
     // One undoable step. Either a fill (Filled != null: cells of column Col, in the rows listed, all became Value) or
     // a step on one row: some of its cells changed, or (Inserted / Deleted != null) the whole row was
     // inserted or deleted. Height is the deleted row's fixed height.
+    private readonly record struct RemoteEdit(GridModel Table, int Row, int Col, string Old, string New);
+
     private sealed record Step(int Row, int Col, CellEdit[] Cells, string[]? Inserted, string[]? Deleted = null, int Height = 0,
-        FilledCell[]? Filled = null, string Value = "");
+        FilledCell[]? Filled = null, string Value = "",
+        RemoteEdit[]? Remote = null);
     private readonly Stack<Step> _undo = new();
     private readonly Stack<Step> _redo = new();
 
@@ -307,6 +310,8 @@ public sealed class GridEditor : Control
             _model.SetColumnCells(step.Col, step.Filled.Select(f => (f.Row, f.Old)).ToArray());
         foreach (var cell in step.Cells)
             _model.SetCell(step.Row, cell.Col, cell.Old);
+        foreach (var edit in (step.Remote ?? Array.Empty<RemoteEdit>()).Reverse())
+            edit.Table.SetCell(edit.Row, edit.Col, edit.Old);
         SelectCell(step.Row, step.Col);
         if (step.Deleted != null) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -330,6 +335,8 @@ public sealed class GridEditor : Control
             _model.SetColumnCells(step.Col, step.Filled.Select(f => (f.Row, step.Value)).ToArray());
         foreach (var cell in step.Cells)
             _model.SetCell(step.Row, cell.Col, cell.New);
+        foreach (var edit in step.Remote ?? Array.Empty<RemoteEdit>())
+            edit.Table.SetCell(edit.Row, edit.Col, edit.New);
         SelectCell(step.Row, step.Col);
         if (step.Deleted != null) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -344,6 +351,12 @@ public sealed class GridEditor : Control
         if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
 
         int row = _curRow;
+        int linked = _model.CountLinksTo(row);
+        if (linked > 0 && MessageBox.Show(this,
+                (linked == 1 ? "1 cell links to this row and will be broken." : $"{linked:N0} cells link to this row and will be broken.") +
+                "\n\nDelete it anyway?",
+                "Delete row", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
         if (_model.RowCount == 1)
         {
             SetRow(row, Enumerable.Repeat(string.Empty, _model.ColumnCount).ToArray());
@@ -441,7 +454,8 @@ public sealed class GridEditor : Control
 
         int chars = TextLines.LongestLine(_model.Columns[column].Header);
         for (int r = 0; r < _model.RowCount; r++)
-            chars = Math.Max(chars, TextLines.LongestLine(_model.GetDisplay(r, column)));
+            chars = Math.Max(chars, TextLines.LongestLine(_model.GetDisplay(r, column)) +
+                                    (_model.IsChips(column) ? 2 * _model.LinkItems(r, column).Count : 0));
         chars = Math.Min(chars, 255);
 
         _model.SetColumnWidth(column, chars * _charW + 2 * CellPad + 1);
@@ -827,9 +841,18 @@ public sealed class GridEditor : Control
                 for (int c = c0; c <= c1; c++)
                 {
                     if (_editing && r == _curRow && c == _curCol) continue; // drawn by DrawEditor
+                    if (c == _model.NameColumn)
+                        using (var nameBack = new SolidBrush(Theme.NameBack))
+                            g.FillRectangle(nameBack, _rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1);
                     // A cell that does not follow its column's formula is tinted and cornered, so it can't go unnoticed.
                     if (_model.IsException(r, c))
                         DrawException(g, new Rectangle(_rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1));
+                    if (_model.IsChips(c) && _model.LinkItems(r, c) is { Count: > 0 } items)
+                    {
+                        DrawChips(g, items,
+                            new Rectangle(_rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1), data.Right);
+                        continue;
+                    }
                     string text = _model.GetDisplay(r, c);
                     if (text.Length == 0) continue;
                     int x = _rowHeaderW + _colLeft[c] - sx;
@@ -870,8 +893,12 @@ public sealed class GridEditor : Control
                 }
                 // A column that holds formulas is marked with an f, so calculated columns stand out at a glance.
                 bool marked = w >= FormulaMarkMinWidth && (_model.GetFormulaCount(c) > 0 || _model.Columns[c].Formula != null);
-                DrawHeaderText(g, _model.Columns[c].Header, headerFont, x, marked ? w - FormulaMarkWidth : w, _headerH - 1, data.Right);
-                if (marked) DrawFormulaMark(g, headerFont, x + w - FormulaMarkWidth - 1, _headerH - 1, data.Right);
+                if (c == _model.NameColumn)
+                    DrawNameHeader(g, _model.Columns[c].Header, headerFont, x, w, marked ? w - FormulaMarkWidth : w, _headerH - 1, headerBand);
+                else
+                    DrawHeaderText(g, (_model.IsBacklinks(c) ? "\u2190 " : string.Empty) + _model.Columns[c].Header, headerFont, x, marked ? w - FormulaMarkWidth : w, _headerH - 1, data.Right);
+                if (marked) DrawFormulaMark(g, headerFont, x + w - FormulaMarkWidth - 1, _headerH - 1, data.Right,
+                    c == _model.NameColumn ? Color.White : Theme.FormulaText);
                 if (x + w - 1 < data.Right) g.DrawLine(linePen, x + w - 1, 0, x + w - 1, _headerH - 1);
             }
         }
@@ -964,6 +991,9 @@ public sealed class GridEditor : Control
     /// <summary>Ordinary text, a formula's result, or a formula's error.</summary>
     private Color CellTextColor(int row, int col)
     {
+        if (_model.IsBacklinks(col)) return Theme.LinkText;
+        if (_model.IsLink(col) && _model.GetCellError(row, col) == null)
+            return _model.DescribeLink(row, col).State == LinkState.Broken ? Theme.ErrorText : Theme.LinkText;
         if (!_model.IsFormula(row, col)) return ForeColor;
         return _model.GetCellError(row, col) != null ? Theme.ErrorText : Theme.FormulaText;
     }
@@ -988,11 +1018,26 @@ public sealed class GridEditor : Control
         g.DrawRectangle(rim, handle.X - 1, handle.Y - 1, handle.Width + 1, handle.Height + 1);
     }
 
-    private static void DrawFormulaMark(Graphics g, Font font, int left, int height, int limitRight)
+    private static void DrawFormulaMark(Graphics g, Font font, int left, int height, int limitRight, Color color)
     {
         if (left + FormulaMarkWidth > limitRight) return; // the column is scrolled partly out of view
         TextRenderer.DrawText(g, "\u0192", font, new Rectangle(left, 0, FormulaMarkWidth, height),
-                              Theme.FormulaText, MiddleClipped | TextFormatFlags.HorizontalCenter);
+                              color, MiddleClipped | TextFormatFlags.HorizontalCenter);
+    }
+
+    /// <summary>The reserved Name column has a solid header, so it can't be taken for an ordinary one.</summary>
+    private static void DrawNameHeader(
+        Graphics g, string text, Font font, int cellX, int cellW, int textW, int cellH, Rectangle band)
+    {
+        var box = Rectangle.Intersect(new Rectangle(cellX, 0, cellW - 1, cellH), band);
+        if (box.Width <= 0) return;
+        using (var back = new SolidBrush(Theme.NameHeaderBack)) g.FillRectangle(back, box);
+
+        int left = cellX + CellPad;
+        int right = Math.Min(cellX + textW - CellPad - 1, band.Right);
+        if (right <= left) return;
+        using var bold = new Font(font, FontStyle.Bold);
+        TextRenderer.DrawText(g, "\u25C6 " + text, bold, new Rectangle(left, 0, right - left, cellH), Color.White, MiddleEllipsis);
     }
 
     private static void DrawHeaderText(Graphics g, string text, Font font, int cellX, int cellW, int cellH, int limitRight)
@@ -1126,6 +1171,12 @@ public sealed class GridEditor : Control
         if (e.Handled || _filling || char.IsControl(e.KeyChar)) return;
         if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
 
+        if (!_editing && PicksLink)
+        {
+            OpenPicker(e.KeyChar.ToString());
+            e.Handled = true;
+            return;
+        }
         if (!_editing) BeginEdit(replace: true); // typing over a selected cell replaces its content
         ReplaceRange(SelStart, SelEnd, e.KeyChar.ToString());
         e.Handled = true;
@@ -1174,10 +1225,10 @@ public sealed class GridEditor : Control
                 return true;
 
             case Keys.C when ctrl:
-                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetEffectiveSource(_curRow, _curCol));
+                CopyCell(CopiedText(), CopiedSource());
                 return true;
             case Keys.X when ctrl:
-                CopyCell(_model.GetCell(_curRow, _curCol), _model.GetEffectiveSource(_curRow, _curCol));
+                CopyCell(CopiedText(), CopiedSource());
                 ApplyEdit(_curRow, _curCol, string.Empty);
                 return true;
             case Keys.V when ctrl:
@@ -1398,10 +1449,15 @@ public sealed class GridEditor : Control
         }
 
         SelectCell(row, col);
-        if (e.Clicks >= 2) // double-click: open the cell for editing
+        if (e.Clicks >= 2) // double-click: open the cell for editing, or follow the link clicked on
         {
+            if (ChipAt(row, col, e.Location) is { Row: >= 0 } chip)
+            {
+                BeginInvoke(() => Follow(chip));
+                return;
+            }
             BeginEdit(replace: false);
-            SetCaret(IndexFromPoint(e.Location), false);
+            if (_editing) SetCaret(IndexFromPoint(e.Location), false);
         }
     }
 
@@ -1615,9 +1671,10 @@ public sealed class GridEditor : Control
             int headerCol = HitTestColumnHeader(p);
             if (headerCol >= 0)
             {
-                if (_model.GetFormulaCount(headerCol) > 0 || _model.Columns[headerCol].Formula != null) col = headerCol;
+                if (_model.GetFormulaCount(headerCol) > 0 || _model.Columns[headerCol].Formula != null ||
+                    headerCol == _model.NameColumn || _model.IsLink(headerCol) || _model.IsBacklinks(headerCol)) col = headerCol;
             }
-            else if (HitTestCell(p, out int r, out int c) && (_model.IsFormula(r, c) || _model.IsException(r, c)))
+            else if (HitTestCell(p, out int r, out int c) && (_model.IsFormula(r, c) || _model.IsException(r, c) || _model.IsLink(c) || _model.IsBacklinks(c)))
             {
                 row = r;
                 col = c;
@@ -1666,6 +1723,17 @@ public sealed class GridEditor : Control
         if (_hoverRow < 0) // a column header
         {
             int n = _model.GetFormulaCount(_hoverCol);
+            if (_model.IsBacklinks(_hoverCol))
+            {
+                var (table, column) = _model.Columns[_hoverCol].Format!.BacklinkParts;
+                return $"Rows of {table} whose {column} includes this row. Changing it changes theirs.";
+            }
+            if (_model.IsMutual(_hoverCol))
+                return "The same from both ends: adding someone here adds this row to theirs.";
+            if (_model.IsLink(_hoverCol))
+                return $"Links to {(_model.IsMultiLink(_hoverCol) ? "rows of " : "a row of ")}{_model.Columns[_hoverCol].Format!.Format}, shown by Name.";
+            if (_hoverCol == _model.NameColumn && _model.Columns[_hoverCol].Formula == null)
+                return "Name (reserved): what a row of this table is called where other tables link to it.";
             if (_model.Columns[_hoverCol].Formula is { } columnFormula)
             {
                 int differ = _model.CountExceptions(_hoverCol, null);
@@ -1680,6 +1748,16 @@ public sealed class GridEditor : Control
         }
 
         if (_hoverRow >= _model.RowCount) return null;
+        if (_model.IsChips(_hoverCol) && !_model.IsFormula(_hoverRow, _hoverCol))
+        {
+            if (_model.IsBacklinks(_hoverCol) && _model.FindBacklinks(_hoverRow, _hoverCol).Problem is { } lost) return lost;
+            var items = _model.LinkItems(_hoverRow, _hoverCol);
+            if (items.Count == 0) return null;
+            var lines = items.Take(12).Select(i => i.Problem == null ? i.Text : "Broken link. " + i.Problem).ToList();
+            if (items.Count > lines.Count) lines.Add($"and {items.Count - lines.Count:N0} more");
+            if (items.Any(i => i.Row >= 0)) lines.Add("Double-click a name to go to it.");
+            return string.Join("\n", lines);
+        }
         string? differs = _model.IsException(_hoverRow, _hoverCol)
             ? $"Differs from the column formula:  {Shorten(_model.Columns[_hoverCol].Formula!)}"
             : null;
@@ -1730,6 +1808,11 @@ public sealed class GridEditor : Control
         if (_editing || _model.RowCount == 0 || _model.ColumnCount == 0) return;
 
         ResetHover();
+        if (PicksLink)
+        {
+            OpenPicker(string.Empty);
+            return;
+        }
         _text = replace ? string.Empty : _model.GetEffectiveSource(_curRow, _curCol); // a formula is edited as typed, not as its result
         _caret = _anchor = _text.Length;
         _editScroll = 0;
@@ -1755,9 +1838,135 @@ public sealed class GridEditor : Control
         EditingChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Link cells are chosen from a list; one that holds a formula is edited as text like any other.</summary>
+    private bool PicksLink =>
+        _curRow < _model.RowCount && _curCol < _model.ColumnCount && _model.IsChips(_curCol) &&
+        !_model.IsFormula(_curRow, _curCol) && _model.ListedTable(_curCol) != null;
+
+    private void OpenPicker(string typed)
+    {
+        var model = _model;
+        int row = _curRow, col = _curCol;
+        EnsureCellVisible(row, col);
+        var choices = model.LinkChoices(col, row);
+        var cell = CellRect(row, col);
+        bool several = model.TakesSeveral(col);
+        var picker = new LinkPicker(model.ListedTable(col)!.TableName, choices,
+            model.LinkItems(row, col).Select(i => i.Id), several,
+            model.CanAddLinked(col) ? name => model.AddLinkedRow(col, name) : null,
+            typed, cell.Width);
+        picker.Chosen += (id, wanted) =>
+        {
+            if (model != _model || row >= model.RowCount) return;
+            var ids = several ? model.LinkItems(row, col).Select(i => i.Id).ToList() : new List<string>();
+            ids.RemoveAll(i => string.Equals(i, id, StringComparison.OrdinalIgnoreCase));
+            if (wanted && id.Length > 0) ids.Add(id);
+            ApplyLinks(row, col, ids);
+        };
+        picker.MoveOn += () => SelectCell(row, col + 1);
+        picker.Closed += (_, _) => BeginInvoke(() =>
+        {
+            picker.Dispose();
+            Focus();
+        });
+        picker.Show(this, new Point(cell.Left, cell.Bottom));
+    }
+
+    /// <summary>Makes a link cell list these rows, as one undoable step even where that changes other rows.</summary>
+    private void ApplyLinks(int row, int col, IReadOnlyList<string> ids)
+    {
+        bool unused = _model.IsBlankRow(row);
+        var done = new List<RemoteEdit>();
+        foreach (var write in _model.PlanLinks(row, col, ids))
+        {
+            string old = write.Table.GetSource(write.Row, write.Column);
+            write.Table.SetCell(write.Row, write.Column, write.Value);
+            string now = write.Table.GetSource(write.Row, write.Column);
+            if (now != old) done.Add(new RemoteEdit(write.Table, write.Row, write.Column, old, now));
+        }
+        if (unused && !_model.IsBlankRow(row))
+            done.AddRange(_model.ApplyDefaults(row).Select(d => new RemoteEdit(_model, row, d.Column, string.Empty, d.Value)));
+        if (done.Count == 0) return;
+
+        _redo.Clear();
+        _undo.Push(new Step(row, col, Array.Empty<CellEdit>(), null, Remote: done.ToArray()));
+        Invalidate();
+    }
+
+    /// <summary>Raised to show a row of another table (or this one).</summary>
+    public event Action<string, int>? GoToRequested;
+
+    /// <summary>Goes to a row that a link cell lists.</summary>
+    internal void Follow(LinkItem item)
+    {
+        if (item.Table is { } table && item.Row >= 0) GoToRequested?.Invoke(table.TableName, item.Row);
+    }
+
+    // ── chips ───────────────────────────────────────────────────────────
+
+    private const int ChipPad = 4, ChipGap = 3;
+
+    /// <summary>Where the chips of a link cell go, on one line, and how many did not fit.</summary>
+    private List<(Rectangle Box, LinkItem Item)> LayOutChips(List<LinkItem> items, Rectangle cell, out int hidden)
+    {
+        var chips = new List<(Rectangle, LinkItem)>();
+        int x = cell.X + 3, right = cell.Right - 3;
+        for (int i = 0; i < items.Count; i++)
+        {
+            int width = items[i].Text.Length * _charW + 2 * ChipPad;
+            // Room is kept to say how many more there are.
+            int reserve = i < items.Count - 1 ? 4 * _charW : 0;
+            if (x + width > right - reserve)
+            {
+                if (i > 0) break;
+                width = Math.Max(0, right - reserve - x);
+            }
+            chips.Add((new Rectangle(x, cell.Y + 2, width, Math.Min(_lineH, cell.Height - 3)), items[i]));
+            x += width + ChipGap;
+        }
+        hidden = items.Count - chips.Count;
+        return chips;
+    }
+
+    private void DrawChips(Graphics g, List<LinkItem> items, Rectangle cell, int limitRight)
+    {
+        var chips = LayOutChips(items, cell, out int hidden);
+        using var back = new SolidBrush(Theme.ChipBack);
+        using var brokenBack = new SolidBrush(Theme.BrokenLinkBack);
+        foreach (var (box, item) in chips)
+        {
+            int width = Math.Min(box.Width, limitRight - box.X);
+            if (width <= 0) return;
+            bool broken = item.Problem != null;
+            g.FillRectangle(broken ? brokenBack : back, box.X, box.Y, width, box.Height);
+            TextRenderer.DrawText(g, item.Text, Font,
+                new Rectangle(box.X + ChipPad, box.Y, Math.Max(0, width - 2 * ChipPad), box.Height),
+                broken ? Theme.ErrorText : Theme.LinkText, TopEllipsis);
+        }
+        if (hidden == 0 || chips.Count == 0) return;
+        int x = chips[^1].Box.Right + ChipGap;
+        if (x + 2 * _charW < limitRight)
+            TextRenderer.DrawText(g, "+" + hidden, Font, new Rectangle(x, cell.Y + 2, limitRight - x, _lineH),
+                Theme.LinkText, TopClipped);
+    }
+
+    /// <summary>The chip under a point of the given cell, if any.</summary>
+    private LinkItem? ChipAt(int row, int col, Point point)
+    {
+        if (!_model.IsChips(col)) return null;
+        foreach (var (box, item) in LayOutChips(_model.LinkItems(row, col), CellRect(row, col), out _))
+            if (box.Contains(point)) return item;
+        return null;
+    }
+
     /// <summary>Writes a value to the model and records it for undo.</summary>
     private void ApplyEdit(int row, int col, string text)
     {
+        if (_model.IsBacklinks(col) || _model.IsMutual(col))
+        {
+            if (!FormulaSyntax.IsFormula(text)) ApplyLinks(row, col, _model.ParseLinks(col, text));
+            return;
+        }
         string old = _model.GetSource(row, col);
         if (old == text) return;
 
@@ -1767,6 +1976,7 @@ public sealed class GridEditor : Control
             text = format.ToStored(text, System.Globalization.CultureInfo.CurrentCulture);
             if (old == text) return;
         }
+        text = _model.ResolveLinkInput(col, text); // a name typed or pasted into a link column becomes its ID
         text = _model.NormalizeCell(row, col, text); // the column's own formula is stored as blank
         if (old == text) return;
 
@@ -1919,8 +2129,20 @@ public sealed class GridEditor : Control
     /// Copies a cell. Other programs receive what the cell shows; pasting into a cell of this grid receives its
     /// source, so a formula copied to another row is still a formula (it refers to columns of its own row).
     /// </summary>
+    private string CopiedSource() =>
+        _model.IsBacklinks(_curCol) || _model.IsMutual(_curCol)
+            ? _model.GetCell(_curRow, _curCol)
+            : _model.GetEffectiveSource(_curRow, _curCol);
+
+    /// <summary>What other programs get: the cell's value, except that a link gives the name rather than the ID.</summary>
+    private string CopiedText() =>
+        _model.IsLink(_curCol) || _model.IsBacklinks(_curCol)
+            ? _model.GetDisplay(_curRow, _curCol)
+            : _model.GetCell(_curRow, _curCol);
+
     private static void CopyCell(string display, string source)
     {
+        if (source.Length == 0) source = display; // a list of linking rows has no source
         if (source.Length == 0) return; // nothing to copy from an empty cell
         SetClipboard(display.Length > 0 ? display : source);
         _copiedSource = source;

@@ -196,8 +196,11 @@ public sealed partial class GridModel
             }
         }
 
+        string oldHeader = _columns[column].Header;
         _columns[column] = _columns[column] with { Header = header };
         _exactNames = _foldedNames = null;
+        foreach (var table in Links.Tables)
+            table.RenameBacklinkColumn(TableName, oldHeader, header);
         RecountAll();
 
         int firstChangedRow = RefreshFormulaRows();
@@ -234,7 +237,7 @@ public sealed partial class GridModel
         _results.Insert(index, null);
         _rowLines.Insert(index, 1);
         for (int c = 0; c < row.Count; c++)
-            row[c] = NormalizeCell(index, c, row[c]);
+            row[c] = IsBacklinks(c) ? string.Empty : NormalizeCell(index, c, row[c]);
         Count(index);
         Touch(); // a new row changes every total, rank and neighbour
         // In the middle of a table with formulas, the rows that moved may now show other results.
@@ -254,6 +257,19 @@ public sealed partial class GridModel
     {
         if (_columns[column].Format == format) return;
         _columns[column] = _columns[column] with { Format = format };
+        if (format?.IsBacklinks == true)
+        {
+            // Nothing is stored in such a column.
+            _columns[column] = _columns[column] with { Formula = null, Default = null };
+            foreach (var cells in _rows) cells[column] = string.Empty;
+            RecountAll();
+        }
+        else if (format?.IsMutual == true)
+        {
+            _columns[column] = _columns[column] with { Formula = null, Default = null };
+            RecountAll();
+        }
+        RefreshFormulaRows();
         RaiseStructureChanged(true, int.MaxValue);
     }
 
@@ -277,6 +293,7 @@ public sealed partial class GridModel
     /// <summary>What the cell shows: a literal's text (minus the escaping '=' of "=="), or a formula's result.</summary>
     public string GetCell(int row, int column)
     {
+        if (IsSharedList(column)) return SharedValue(row, column);
         string source = GetEffectiveSource(row, column);
         if (!FormulaSyntax.IsFormula(source))
             return FormulaSyntax.LiteralDisplay(source);
@@ -289,10 +306,13 @@ public sealed partial class GridModel
     /// </summary>
     public string GetDisplay(int row, int column, CultureInfo? culture = null)
     {
+        if (IsBacklinks(column)) return BacklinkText(row, column);
         string text = GetCell(row, column);
         if (_columns[column].Format is not { } format) return text;
 
         culture ??= CultureInfo.CurrentCulture;
+        if (format.IsLink)
+            return DescribeLink(row, column).Text;
         if (format.IsFunction)
             return text.Length == 0 || GetCellError(row, column) != null ? text : ApplyDisplayFunction(format.Format, text).Display;
         return IsFormula(row, column) && ResultsFor(row).Cells[column].Number is { } number
@@ -367,6 +387,7 @@ public sealed partial class GridModel
     {
         value = TextLines.NormalizeNewlines(value ?? string.Empty);
         var cells = _rows[row];
+        if (IsBacklinks(column)) return; // it shows what other rows hold
         value = NormalizeCell(row, column, value);
         if (cells[column] == value) return;
 
@@ -483,6 +504,7 @@ public sealed partial class GridModel
         if (column < 0)
             return FormulaValue.Error(FormulaErrors.Name, $"{table.DescribeUnknownColumn(columnName)} in the table that row is in");
 
+        if (table.IsSharedList(column)) return FormulaValue.ParseLiteral(table.SharedValue(target.Row, column));
         string source = table.GetEffectiveSource(target.Row, column);
         if (!FormulaSyntax.IsFormula(source))
             return FormulaValue.ParseLiteral(FormulaSyntax.LiteralDisplay(source));
@@ -908,6 +930,17 @@ public sealed partial class GridModel
         /// <summary>The value of a cell of this row: a literal is read as it is, a formula is evaluated.</summary>
         public FormulaValue Cell(int column)
         {
+            if (_model.IsSharedList(column))
+            {
+                // Depends on another table, so the row is recalculated when anything changes.
+                if (!_model._usedLookups)
+                {
+                    _model._usedLookups = true;
+                    _model._seenVersion = _model.Links.Version;
+                }
+                return FormulaValue.ParseLiteral(_model.SharedValue(_row, column));
+            }
+
             string source = _model.GetEffectiveSource(_row, column);
             if (!FormulaSyntax.IsFormula(source))
                 return FormulaValue.ParseLiteral(FormulaSyntax.LiteralDisplay(source));

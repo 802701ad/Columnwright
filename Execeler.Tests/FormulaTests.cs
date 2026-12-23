@@ -55,6 +55,7 @@ public static class FormulaTests
         AiTests.Run(Check);
         RowTests.Run(Check);
         ColumnTests.Run(Check);
+        LinkTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }

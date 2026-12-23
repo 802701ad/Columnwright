@@ -47,7 +47,10 @@ internal static class FunctionLibrary
         var library = all.FirstOrDefault(t => IsLibrary(t.Name));
         var definitions = library == null ? Array.Empty<KeyValuePair<string, string>>() : Read(library.Model);
         foreach (var table in all)
+        {
+            table.Model.TableName = table.Name; // links between tables go by name
             table.Model.SetSharedFunctionDefinitions(definitions);
+        }
     }
 
     private static int FindColumn(GridModel model, string header)

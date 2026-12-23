@@ -40,6 +40,40 @@ public sealed record ColumnFormat(string Type, string Format)
 
     public const string CurrencyType = "currency";
     public const string FunctionType = "function";
+    public const string LinkType = "link";
+    public const string BacklinksType = "backlinks";
+
+    /// <summary>A column listing the rows of a table that link here through one of its columns.</summary>
+    public static ColumnFormat Backlinks(string table, string column) => new(BacklinksType, table + "\n" + column);
+
+    public bool IsBacklinks => string.Equals(Type, BacklinksType, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The table and link column of a backlinks column.</summary>
+    public (string Table, string Column) BacklinkParts
+    {
+        get
+        {
+            int split = Format.IndexOf('\n');
+            return split < 0 ? (Format, string.Empty) : (Format[..split], Format[(split + 1)..]);
+        }
+    }
+
+    public const string MultiLinkType = "links";
+    public const string MutualType = "mutual";
+
+    /// <summary>
+    /// A column whose cells hold the ID of a row of <paramref name="table"/>, or with <paramref name="several"/> a list of
+    /// them. <paramref name="mutual"/> is for links within a table that are the same from both ends. See
+    /// GridModel.Links.cs and GridModel.LinkLists.cs.
+    /// </summary>
+    public static ColumnFormat Link(string table, bool several = false, bool mutual = false) =>
+        new(mutual ? MutualType : several ? MultiLinkType : LinkType, table);
+
+    public bool IsLink => string.Equals(Type, LinkType, StringComparison.OrdinalIgnoreCase) || IsMultiLink;
+
+    public bool IsMultiLink => string.Equals(Type, MultiLinkType, StringComparison.OrdinalIgnoreCase) || IsMutual;
+
+    public bool IsMutual => string.Equals(Type, MutualType, StringComparison.OrdinalIgnoreCase);
 
     public static ColumnFormat Currency(string symbol, int decimals = 2) =>
         new(CurrencyType, symbol + ":" + decimals.ToString(CultureInfo.InvariantCulture));

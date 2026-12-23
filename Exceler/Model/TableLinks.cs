@@ -24,7 +24,36 @@ internal sealed class TableLinks
     /// <summary>True while a looked-up cell is being calculated.</summary>
     public bool IsLookingUp => _active.Count > 0;
 
+    public IReadOnlyList<GridModel> Tables => _tables;
+
     public void Changed() => Version++;
+
+    private readonly Dictionary<(GridModel, int), Dictionary<string, List<int>>> _reverse = new();
+    private int _reverseVersion;
+
+    /// <summary>The rows of <paramref name="table"/> whose <paramref name="column"/> holds the ID.</summary>
+    public IReadOnlyList<int> RowsLinking(GridModel table, int column, string id)
+    {
+        if (_reverseVersion != Version)
+        {
+            _reverse.Clear();
+            _reverseVersion = Version;
+        }
+        if (!_reverse.TryGetValue((table, column), out var index))
+        {
+            // Entered before it is filled, so that a link column calculated from this list finds it empty and stops.
+            _reverse[(table, column)] = index = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            for (int row = 0; row < table.RowCount; row++)
+            {
+                foreach (string value in GridModel.SplitLinks(table.RecordedLinks(row, column)))
+                {
+                    if (!index.TryGetValue(value, out var rows)) index[value] = rows = new List<int>();
+                    if (rows.Count == 0 || rows[^1] != row) rows.Add(row);
+                }
+            }
+        }
+        return index.TryGetValue(id, out var found) ? found : Array.Empty<int>();
+    }
 
     /// <summary>Makes these the tables that see each other. Does nothing if they already are.</summary>
     public void SetTables(IReadOnlyList<GridModel> tables)

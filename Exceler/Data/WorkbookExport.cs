@@ -59,7 +59,21 @@ internal static class WorkbookExport
     /// <summary>What a reader of the text can't work out for itself: a formula's error, or what a query answered.</summary>
     private static string? Note(GridModel model, int row, int column)
     {
-        if (!model.IsFormula(row, column)) return null;
+        if (model.IsBacklinks(column))
+        {
+            string linked = model.BacklinkText(row, column);
+            return linked.Length == 0 ? null : $"{model.Columns[column].Header}: {linked}";
+        }
+        if (!model.IsFormula(row, column))
+        {
+            var link = model.DescribeLink(row, column);
+            return link.State switch
+            {
+                LinkState.Ok => $"{model.Columns[column].Header} is {link.Text.Replace('\n', ' ')}",
+                LinkState.Broken => $"broken link in {model.Columns[column].Header}: {link.Problem!.Replace('\n', ' ')}",
+                _ => null
+            };
+        }
 
         string header = model.Columns[column].Header;
         if (model.GetCellError(row, column) is { } error)

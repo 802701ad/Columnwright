@@ -31,6 +31,18 @@ internal static class Theme
 
     public static readonly Color ExceptionMark = Color.FromArgb(214, 124, 0);
 
+    /// <summary>The header and cells of the reserved Name column.</summary>
+    public static readonly Color NameHeaderBack = Color.FromArgb(94, 53, 177);
+
+    public static readonly Color NameBack = Color.FromArgb(243, 238, 252);
+
+    /// <summary>A link to a row of another table, and the background of one that leads nowhere.</summary>
+    public static readonly Color LinkText = Color.FromArgb(0, 118, 110);
+
+    public static readonly Color ChipBack = Color.FromArgb(218, 241, 238);
+
+    public static readonly Color BrokenLinkBack = Color.FromArgb(253, 226, 226);
+
     /// <summary>The validation banner, and the row numbers of rows that break a rule.</summary>
     public static readonly Color ValidationBack = Color.FromArgb(196, 0, 0);
 
