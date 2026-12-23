@@ -215,7 +215,7 @@ internal sealed class ColumnDialog : Form
         _start.Checked = current.Default != null;
         _blank.Checked = !_follow.Checked && !_start.Checked;
         _text.Text = ForTextBox(_follow.Checked ? formulaText : defaultText);
-        _follow.Enabled = _start.Enabled = !isId;
+        _follow.Enabled = !isId; // an ID may start with a formula, but not follow one
 
         bool loading = false;
 
@@ -227,7 +227,8 @@ internal sealed class ColumnDialog : Form
             _table.Visible = _format.SelectedIndex is 7 or 9;
             _incoming.Visible = _format.SelectedIndex == 8;
             bool listOnly = _format.SelectedIndex == 8 || (_format.SelectedIndex == 9 && _mutual.Checked && _mutual.Visible);
-            _follow.Enabled = _start.Enabled = !isId && !listOnly;
+            _follow.Enabled = !isId && !listOnly;
+            _start.Enabled = !listOnly;
             if (listOnly) _blank.Checked = true;
             OfferOtherEnd(reset: false);
             reserved.Visible = GridModel.IsNameColumn(_name.Text.Trim());
@@ -300,8 +301,9 @@ internal sealed class ColumnDialog : Form
         {
             string? error = checkName(_name.Text);
             if (error == null && _follow.Checked) error = model.CheckColumnFormula(_text.Text.Trim().TrimStart('='));
-            if (error == null && RowIds.IsIdColumn(_name.Text) && !_blank.Checked)
-                error = "The ID column can't have a formula or a default value.";
+            if (error == null && RowIds.IsIdColumn(_name.Text) &&
+                (_follow.Checked || (_start.Checked && !_text.Text.TrimStart().StartsWith('='))))
+                error = "The ID column can start with a formula such as =Series || \"|\" || Date, but can't follow one or start with fixed text.";
             if (error == null && _format.SelectedIndex == 4 && _custom.Text.Trim().Length == 0)
                 error = "Enter the custom date format.";
             if (error == null && _format.SelectedIndex == 5 && _symbol.Text.Trim().Length == 0)

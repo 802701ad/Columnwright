@@ -132,6 +132,7 @@ internal static class FunctionCatalog
         Add("Text", "EXACT", new[] { P("text1"), P("text2") }, "1 when the two texts are identical, capitals included.", "=EXACT(\"a\", \"A\")");
         Add("Text", "CHAR", new[] { P("code") }, "The character with the given code.", "=CHAR(65)");
         Add("Text", "CODE", new[] { P("text") }, "The code of the first character.", "=CODE(\"A\")");
+        Add("Text", "URLENCODE", new[] { P("text") }, "The text made safe to put in a web address.", "=URLENCODE(\"a b&c\")");
         Add("Text", "TEXT", new[] { P("value"), P("format") },
             "Shows a number or date in the given format.", "=TEXT(1234.5, \"#,##0.00\")");
         Add("Text", "TEXTJOIN", new[] { P("delimiter"), P("ignore_empty"), Many("value") },

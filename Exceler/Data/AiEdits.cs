@@ -125,7 +125,7 @@ internal static class AiEdits
     }
 
     /// <summary>Copies of the tables that see each other (and the library), apart from the originals.</summary>
-    private static List<TableEntry> Copy(IReadOnlyList<TableEntry> tables)
+    internal static List<TableEntry> Copy(IReadOnlyList<TableEntry> tables)
     {
         var copies = tables.Select(t => new TableEntry(t.Name, t.Model.Clone())).ToList();
         new TableLinks().SetTables(copies.Select(t => t.Model).ToList());
@@ -337,6 +337,12 @@ internal static class AiEdits
                     model.SetValidationDefinitions(Without(name, model.ValidationDefinitions, "validation", rule));
                     break;
                 }
+                case "set_external": SetExternal(name, model); break;
+                case "delete_external":
+                    if (model.External == null) throw new EditException($"Table '{name}' has no external source.");
+                    model.External = null;
+                    Changes.Add($"{name}: remove the external source (the rows stay)");
+                    break;
                 default:
                     throw new EditException("Unknown operation.");
             }
@@ -352,11 +358,9 @@ internal static class AiEdits
                 string old = model.GetSource(row, column);
                 if (old == value) continue;
                 Changes.Add($"{name} row {row + 1}, {model.Columns[column].Header}: {Show(old)} → {Show(value)}");
-                if (model.IsMutual(column))
-                    foreach (var write in model.PlanLinks(row, column, model.ParseLinks(column, value)))
-                        write.Table.SetCell(write.Row, write.Column, write.Value);
-                else
-                    model.SetCell(row, column, value);
+                // Only what this row records is replaced, which is what the export showed; for a mutual column, what
+                // other rows record about this one is left alone.
+                model.SetCell(row, column, value);
             }
         }
 
@@ -440,7 +444,8 @@ internal static class AiEdits
                 if (column == model.IdColumn) throw new EditException("The ID column can't be changed.");
                 if (model.IsBacklinks(column))
                     throw new EditException($"'{key}' lists the rows that link here. Set the link on those rows instead.");
-                result.Add((column, Resolve(Scalar(value, key.ToString()!))));
+                // A link cell holds IDs, but a name that matches exactly one row is accepted too.
+                result.Add((column, model.ResolveLinkInput(column, Resolve(Scalar(value, key.ToString()!)))));
             }
             return result;
         }
@@ -469,6 +474,96 @@ internal static class AiEdits
             if (other >= 0 && other != existing) throw new EditException($"A column named '{name}' already exists.");
             if (model.HasValue(name)) throw new EditException($"A value is already named '{name}'.");
             if (existing >= 0 && existing == model.IdColumn) throw new EditException("The ID column can't be renamed.");
+        }
+
+        // ── external sources ────────────────────────────────────────────
+
+        /// <summary>Settings that are not given stay as they are; an empty one is cleared. Nothing is pulled.</summary>
+        private void SetExternal(string name, GridModel model)
+        {
+            ExternalSource? before = model.External;
+            var old = before ?? new ExternalSource();
+
+            string Setting(string key, string current)
+            {
+                _used.Add(key);
+                return _edit.TryGetValue(key, out var value) ? Scalar(value, key).Trim() : current;
+            }
+
+            IReadOnlyList<string> List(string key, IReadOnlyList<string> current)
+            {
+                _used.Add(key);
+                if (!_edit.TryGetValue(key, out var value)) return current;
+                if (value is object[] items) return items.Select(item => Scalar(item, key)).ToList();
+                string one = Scalar(value, key);
+                return one.Length == 0 ? Array.Empty<string>() : new[] { one };
+            }
+
+            string source = Setting("source", old.Source);
+            // Sent back as the export showed it: the real one is kept.
+            if (before != null && source == before.RedactedSource().Trim())
+                source = before.Source;
+            else if (_edit.ContainsKey("source") && source.Contains(ExternalSource.Hidden, StringComparison.Ordinal))
+                throw new EditException($"The source has {ExternalSource.Hidden} in place of a key. Leave source out to keep " +
+                    "the current one, or write YOUR_KEY where the key goes.");
+
+            var made = old.Columns;
+            _used.Add("columns");
+            if (_edit.TryGetValue("columns", out var columns))
+            {
+                if (columns is not IDictionary<object, object> map)
+                    throw new EditException("Give the columns under [edit.columns], as Name = \"formula\".");
+                made = map.Select(entry =>
+                {
+                    string column = entry.Key.ToString()!.Trim();
+                    string formula = Scalar(entry.Value, column).Trim();
+                    if (column.Length == 0 || formula.Length == 0)
+                        throw new EditException("Each column needs a name and a formula.");
+                    if (model.CheckColumnFormula(formula.TrimStart('=')) is { } why)
+                        throw new EditException($"Column '{column}': {why}");
+                    return new KeyValuePair<string, string>(column, formula);
+                }).ToList();
+            }
+
+            string where = Setting("where", old.Where);
+            if (where.Length > 0 && model.CheckColumnFormula(where.TrimStart('=')) is { } problem)
+                throw new EditException($"where: {problem}");
+
+            var chosen = (old with
+            {
+                Source = source,
+                Format = Setting("format", old.Format).ToLowerInvariant(),
+                Layout = Setting("layout", old.Layout).ToLowerInvariant(),
+                Rows = Setting("rows", old.Rows),
+                Where = where,
+                Nulls = List("nulls", old.Nulls),
+                Key = List("key", old.Key),
+                Order = List("order", old.Order),
+                Mode = Setting("mode", old.Mode).ToLowerInvariant(),
+                Columns = made
+            }).KeepingFields(before);
+            if (chosen.Check() is { } error) throw new EditException(error);
+
+            model.External = chosen;
+            Describe(name, before, chosen);
+        }
+
+        /// <summary>One line for each setting that changes, in full: a source must be seen whole to be approved.</summary>
+        private void Describe(string name, ExternalSource? before, ExternalSource after)
+        {
+            static IEnumerable<(string Key, string Value)> Settings(ExternalSource s) => new[]
+            {
+                ("source", s.Source), ("format", s.Format), ("layout", s.Layout), ("rows", s.Rows), ("where", s.Where),
+                ("nulls", string.Join(", ", s.Nulls)), ("key", string.Join(", ", s.Key)), ("order", string.Join(", ", s.Order)),
+                ("mode", s.Mode), ("columns", string.Join("; ", s.Columns.Select(c => $"{c.Key} = {c.Value}")))
+            };
+
+            var old = before == null ? null : Settings(before).ToDictionary(s => s.Key, s => s.Value);
+            foreach (var (key, value) in Settings(after))
+            {
+                if (old == null ? value.Length == 0 : old[key] == value) continue;
+                Changes.Add($"{name}: external {key} = '{value.Replace('\n', ' ')}'");
+            }
         }
 
         // ── tables ──────────────────────────────────────────────────────

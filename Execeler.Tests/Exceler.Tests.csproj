@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     Tests for the formula engine, the function catalog, the sample tables and the table model. These files have no UI or database dependencies,
@@ -29,9 +29,17 @@
     <Compile Include="..\Exceler\Data\AiGuide.cs" Link="Data\AiGuide.cs" />
     <Compile Include="..\Exceler\Data\ValueDatabase.cs" Link="Data\ValueDatabase.cs" />
     <Compile Include="..\Exceler\Data\Reports.cs" Link="Data\Reports.cs" />
+    <Compile Include="..\Exceler\Data\DataDictionary.cs" Link="Data\DataDictionary.cs" />
+    <Compile Include="..\Exceler\Data\SqlAssistant.cs" Link="Data\SqlAssistant.cs" />
+    <Compile Include="..\Exceler\Data\RuleAssistant.cs" Link="Data\RuleAssistant.cs" />
+    <Compile Include="..\Exceler\Data\FeedReader.cs" Link="Data\FeedReader.cs" />
+    <Compile Include="..\Exceler\Data\ExternalPull.cs" Link="Data\ExternalPull.cs" />
+    <Compile Include="ExternalTests.cs" />
     <Compile Include="..\Exceler\GridTomlSerializer.cs" Link="GridTomlSerializer.cs" />
     <Compile Include="ReportTests.cs" />
     <Compile Include="AiTests.cs" />
+    <Compile Include="SqlAssistantTests.cs" />
+    <Compile Include="RuleAssistantTests.cs" />
     <Compile Include="FormulaTests.cs" />
     <Compile Include="SqlTests.cs" />
     <Compile Include="PersistenceTests.cs" />

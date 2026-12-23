@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.SQLite;
-using System.Globalization;
 using System.Text;
 
 namespace Exceler;
@@ -14,13 +13,18 @@ internal sealed class SqlQueryDialog : Form
     private readonly Font _sqlFont = Theme.CreateMonoFont();
 
     private const string StarterQuery = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;";
-    private const int SampleValueCount = 3;
-    private const int SampleValueMaxLength = 40;
 
     // Set to false if the snapshot holds data you don't want pasted into an LLM.
     private static readonly bool IncludeSampleValues = true;
 
-    private sealed record ColumnInfo(string Name, string Type, bool NotNull, bool PrimaryKey);
+    private readonly TextBox _question = new()
+    {
+        Dock = DockStyle.Fill,
+        PlaceholderText = "Ask a question about your data, such as: total sales by customer"
+    };
+    private readonly CheckBox _sendSamples = new() { Text = "Send sample &values too", AutoSize = true };
+    private readonly Button _askButton = new() { Text = "&Write SQL", AutoSize = true, MinimumSize = new Size(90, 28) };
+    private CancellationTokenSource? _asking;
 
     public SqlQueryDialog(SQLiteConnection connection, Func<IWin32Window, string, bool> saveAsReport)
     {
@@ -109,17 +113,21 @@ internal sealed class SqlQueryDialog : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 5,
             Padding = new Padding(8)
         };
+        // without this the column grows to fit the note above the editor on one line, past the window's edge
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
-        layout.Controls.Add(new Label { Text = "SQL statements", AutoSize = true, Dock = DockStyle.Fill }, 0, 0);
-        layout.Controls.Add(_sqlEditor, 0, 1);
-        layout.Controls.Add(commandBar, 0, 2);
-        layout.Controls.Add(_results, 0, 3);
+        layout.Controls.Add(CreateAskRow(), 0, 0);
+        layout.Controls.Add(new Label { Text = "SQL statements", AutoSize = true, Dock = DockStyle.Fill }, 0, 1);
+        layout.Controls.Add(_sqlEditor, 0, 2);
+        layout.Controls.Add(commandBar, 0, 3);
+        layout.Controls.Add(_results, 0, 4);
         Controls.Add(layout);
 
         AcceptButton = executeButton;
@@ -130,11 +138,18 @@ internal sealed class SqlQueryDialog : Form
             _sqlEditor.SelectAll();
             ExecuteSql();
         };
+        FormClosed += (_, _) => _asking?.Cancel();
         Disposed += (_, _) => _sqlFont.Dispose();
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        // Enter in the question box asks, rather than pressing the Run button.
+        if (keyData == Keys.Enter && _question.Focused)
+        {
+            if (_asking == null) _askButton.PerformClick();
+            return true;
+        }
         if (keyData == Keys.F5 || keyData == (Keys.Control | Keys.Enter))
         {
             ExecuteSql();
@@ -221,7 +236,11 @@ internal sealed class SqlQueryDialog : Form
     {
         try
         {
-            return BuildDataDictionary(connection) + StarterQuery;
+            var text = new StringBuilder(DataDictionary.Build(connection, IncludeSampleValues));
+            text.AppendLine("-- QUESTION: <replace this with what you want to find out>");
+            text.AppendLine();
+            text.AppendLine(Reports.StarterMarker);
+            return text.Append(StarterQuery).ToString();
         }
         catch (SQLiteException)
         {
@@ -229,148 +248,115 @@ internal sealed class SqlQueryDialog : Form
         }
     }
 
-    private static string BuildDataDictionary(SQLiteConnection connection)
+    // The row above the editor that has a query written from a question, without copying and pasting.
+    private Control CreateAskRow()
     {
-        var objects = new List<(string Name, string Type)>();
-        using (var command = connection.CreateCommand())
+        var (settings, error) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
+
+        var row = new TableLayoutPanel
         {
-            command.CommandText =
-                @"SELECT name, type FROM sqlite_master
-                  WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
-                  ORDER BY name;";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-                objects.Add((reader.GetString(0), reader.GetString(1)));
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 3,
+            RowCount = 2,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _question.Enabled = _askButton.Enabled = _sendSamples.Enabled = settings != null;
+        _askButton.Click += async (_, _) =>
+        {
+            if (_asking != null) _asking.Cancel();
+            else if (settings != null) await AskAsync(settings);
+        };
+
+        string warning = settings?.MayLog == true
+            ? "Its free models may log them: don't send personal or confidential data. "
+            : "";
+        var note = new Label
+        {
+            Text = error ?? $"Sends your question and your table and column names to {new Uri(settings!.Url).Host}. " +
+                            warning + "Check the SQL it writes before you run it.",
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            ForeColor = Theme.MutedText
+        };
+        row.Controls.Add(_question, 0, 0);
+        row.Controls.Add(_sendSamples, 1, 0);
+        row.Controls.Add(_askButton, 2, 0);
+        row.Controls.Add(note, 0, 1);
+        row.SetColumnSpan(note, 3);
+        return row;
+    }
+
+    private async Task AskAsync(SqlAssistantSettings settings)
+    {
+        string question = _question.Text.ReplaceLineEndings(" ").Trim();
+        if (question.Length == 0)
+        {
+            ShowStatus("Type a question first.", failed: true);
+            return;
         }
 
-        var text = new StringBuilder();
-        text.AppendLine("-- DATA DICTIONARY for a SQLite database.");
-        text.AppendLine("-- To get a query from an LLM: paste this whole block, fill in the QUESTION line, and ask for one SQLite query (SQL only).");
-        text.AppendLine("-- Rules: use only the tables and columns listed here; double-quote every identifier; values after 'e.g.' are samples, not a full list.");
-        text.AppendLine("--");
-
-        foreach (var (name, type) in objects)
+        string dictionary;
+        try
         {
-            var columns = ReadColumns(connection, name);
-            if (columns.Count == 0) continue;
+            dictionary = DataDictionary.Build(_connection, _sendSamples.Checked);
+        }
+        catch (SQLiteException ex)
+        {
+            ShowStatus($"SQL error: {ex.Message}", failed: true);
+            return;
+        }
 
-            text.AppendLine($"-- {type.ToUpperInvariant()} {Quote(name)} ({CountRows(connection, name):N0} rows)");
-
-            int nameWidth = columns.Max(c => Quote(c.Name).Length);
-            int typeWidth = columns.Max(c => DisplayType(c).Length);
-            foreach (var column in columns)
+        using var asking = new CancellationTokenSource();
+        _asking = asking;
+        _askButton.Text = "Cancel";
+        ShowStatus("Asking for a query...", failed: false);
+        try
+        {
+            var answer = await SqlAssistant.AskAsync(settings, dictionary, question, asking.Token);
+            if (IsDisposed || asking.IsCancellationRequested) return;
+            if (answer.Sql == null)
             {
-                var notes = new List<string>();
-                if (column.PrimaryKey) notes.Add("primary key");
-                if (column.NotNull) notes.Add("not null");
-
-                string line = $"--   {Quote(column.Name).PadRight(nameWidth)}  {DisplayType(column).PadRight(typeWidth)}";
-                if (notes.Count > 0)
-                    line += "  " + string.Join(", ", notes);
-
-                if (IncludeSampleValues)
-                {
-                    var samples = ReadSamples(connection, name, column.Name);
-                    if (samples.Count > 0)
-                        line += "  e.g. " + string.Join(", ", samples);
-                }
-
-                text.AppendLine(line.TrimEnd());
+                ShowStatus(answer.Error!, failed: true);
+                MessageBox.Show(this, answer.Error, "Write SQL", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
 
-            foreach (string foreignKey in ReadForeignKeys(connection, name))
-                text.AppendLine($"--   foreign key: {foreignKey}");
-
-            text.AppendLine("--");
+            PutQuery($"-- {question}\r\n{answer.Sql}");
+            ShowStatus("Check the query, then press F5 to run it.", failed: false);
         }
-
-        text.AppendLine("-- QUESTION: <replace this with what you want to find out>");
-        text.AppendLine();
-        text.AppendLine(Reports.StarterMarker);
-        return text.ToString();
-    }
-
-    private static List<ColumnInfo> ReadColumns(SQLiteConnection connection, string table)
-    {
-        var columns = new List<ColumnInfo>();
-        using var command = connection.CreateCommand();
-        command.CommandText = $"PRAGMA table_info({Quote(table)});";
-        using var reader = command.ExecuteReader();
-        int nameOrdinal = reader.GetOrdinal("name");
-        int typeOrdinal = reader.GetOrdinal("type");
-        int notNullOrdinal = reader.GetOrdinal("notnull");
-        int pkOrdinal = reader.GetOrdinal("pk");
-        while (reader.Read())
+        catch (OperationCanceledException)
         {
-            columns.Add(new ColumnInfo(
-                reader.GetString(nameOrdinal),
-                reader.IsDBNull(typeOrdinal) ? "" : reader.GetString(typeOrdinal),
-                reader.GetInt32(notNullOrdinal) != 0,
-                reader.GetInt32(pkOrdinal) > 0));
+            if (!IsDisposed) ShowStatus("Cancelled.", failed: false);
         }
-        return columns;
-    }
-
-    private static List<string> ReadForeignKeys(SQLiteConnection connection, string table)
-    {
-        var keys = new List<string>();
-        using var command = connection.CreateCommand();
-        command.CommandText = $"PRAGMA foreign_key_list({Quote(table)});";
-        using var reader = command.ExecuteReader();
-        int targetTable = reader.GetOrdinal("table");
-        int fromColumn = reader.GetOrdinal("from");
-        int toColumn = reader.GetOrdinal("to");
-        while (reader.Read())
+        finally
         {
-            string reference = Quote(reader.GetString(targetTable));
-            if (!reader.IsDBNull(toColumn))
-                reference += "." + Quote(reader.GetString(toColumn));
-            keys.Add($"{Quote(reader.GetString(fromColumn))} -> {reference}");
-        }
-        return keys;
-    }
-
-    private static long CountRows(SQLiteConnection connection, string table)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT COUNT(*) FROM {Quote(table)};";
-        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-    }
-
-    private static List<string> ReadSamples(SQLiteConnection connection, string table, string column)
-    {
-        var samples = new List<string>();
-        using var command = connection.CreateCommand();
-        command.CommandText =
-            $"SELECT DISTINCT {Quote(column)} FROM {Quote(table)} WHERE {Quote(column)} IS NOT NULL LIMIT {SampleValueCount};";
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-            samples.Add(FormatSample(reader.GetValue(0)));
-        return samples;
-    }
-
-    private static string FormatSample(object value)
-    {
-        switch (value)
-        {
-            case string s:
-                s = s.Replace('\r', ' ').Replace('\n', ' ');
-                if (s.Length > SampleValueMaxLength)
-                    s = s[..SampleValueMaxLength] + "...";
-                return "'" + s.Replace("'", "''") + "'";
-            case byte[]:
-                return "<blob>";
-            default:
-                return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+            _asking = null;
+            if (!IsDisposed) _askButton.Text = "&Write SQL";
         }
     }
 
-    private static string DisplayType(ColumnInfo column) =>
-        string.IsNullOrWhiteSpace(column.Type) ? "ANY" : column.Type.ToUpperInvariant();
+    // Replaces the query below the data dictionary, as typing would, so that Ctrl+Z brings the old one back.
+    private void PutQuery(string query)
+    {
+        int marker = _sqlEditor.Text.LastIndexOf(Reports.StarterMarker, StringComparison.Ordinal);
+        int start = marker < 0 ? 0 : marker + Reports.StarterMarker.Length;
 
-    private static string Quote(string identifier) =>
-        "\"" + identifier.Replace("\"", "\"\"") + "\"";
+        _sqlEditor.Focus();
+        _sqlEditor.Select(start, _sqlEditor.TextLength - start);
+        _sqlEditor.Paste((marker < 0 ? "" : "\r\n") + query); // unlike setting SelectedText, this can be undone
+        _sqlEditor.Select(_sqlEditor.TextLength, 0);
+        _sqlEditor.ScrollToCaret();
+    }
 
+    private void ShowStatus(string text, bool failed)
+    {
+        _status.ForeColor = failed ? Color.FromArgb(185, 35, 35) : Theme.MutedText;
+        _status.Text = text;
+    }
     private TabPage CreateSnapshotPage()
     {
         var page = new TabPage("Saved database");

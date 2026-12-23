@@ -205,6 +205,10 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 `OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables as `ValueDatabase.Fill` writes them (formulas replaced by results, all-number columns typed `INTEGER` or `REAL`). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
 
+**Write SQL** (`Data/SqlAssistant.cs`) posts `DataDictionary.Build` and the question to an OpenAI-compatible endpoint without a key, and puts the reply in the editor unrun. Sample values are left out unless the box is checked. The address and model come from `SqlAssistantSettings` (defaults, or `%APPDATA%\Exceler\ai.json`), never from the open database, so that someone else's file can't redirect the data.
+
+**Suggest rules** (`Data/RuleAssistant.cs`, `SuggestRulesDialog.cs`) is a conversation over the same `SqlAssistant.ChatAsync`. The reply is JSON holding the whole list; each rule is tried on a copy of the workbook, unusable ones are sent back (at most twice), and only ticked rules reach the model.
+
 **Reports** (`Data/Reports.cs`, `ReportsDialog.cs`, `MainForm.Reports.cs`) are the rows of an ordinary table named `Reports`, so they need no storage of their own. `Reports.Split` cuts a script into titled statements and `Reports.Run` runs them in order on a fresh snapshot, with `ATTACH` and `DETACH` refused. **Export for Reporting** is `ValueDatabase.Export`: the same tables written to a file.
 
 ---
@@ -218,6 +222,16 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 1. Clear the answers and calculate everything, which collects the waiting queries.
 2. Load the **calculated values** into a `:memory:` database (`ValueDatabase.Fill`: all-numeric columns are `INTEGER` or `REAL`), with an authorizer that allows only reading.
 3. Run the waiting queries of the lowest step, store their answers, and repeat from 1 until none are waiting. Queries that depend on other answers appear in a later round.
+
+---
+
+### Pull an external table
+
+`ExternalSource` (`Model/ExternalSource.cs`) holds a table's `[external]` settings; `GridModel.External` carries it, the Text view reads and writes it, and `table_meta` stores that same TOML in section `external`. `MainForm.External.cs` resolves each source, fetches them all with the window disabled, and calls `ExternalPull.Apply` for each table.
+
+`ExternalPull.Apply` changes nothing. It copies the workbook (`AiEdits.Copy`), reads the text into fields and rows (`Data/FeedReader.cs`), applies `where` and `[external.columns]`, merges into a clone of the table by key, sorts, gives out IDs, then compares validation failures before and after. The window puts the returned models in place through `RunReversibly`, so Ctrl+Z works.
+
+To add a format or a JSON layout, add it to `ExternalSource.Formats` or `Layouts` and give `FeedReader` a method returning rows of (name, value) pairs. Escaping, blank markers and column naming happen there for all of them.
 
 ---
 
@@ -346,7 +360,7 @@ Owns the parse cache (keyed by exact source text, capped at 50,000 entries, so t
 
 ### Core functions, dates and TEXT
 
-`BuiltIns` is a `partial` class: the registry and the first 28 functions are in `BuiltIns.cs`, and the 33 added ones are grouped by theme in `BuiltIns.Logic.cs` (IFS, SWITCH, CHOOSE, ISTEXT), `.Numbers.cs` (ROUNDUP/DOWN, EXP, LN, SIN, COS, ATAN2, COUNT, COUNTA, PRODUCT, MEDIAN, STDEV, VAR), `.Text.cs` (FIND, SUBSTITUTE, REPT, PROPER, EXACT, CHAR, CODE, TEXT, TEXTJOIN) and `.Dates.cs` (DATE, DATEVALUE, YEAR, MONTH, DAY, WEEKDAY, TODAY). Rounding in a direction goes through `decimal`, so `ROUNDUP(2.3, 1)` is 2.3 and not 2.4.
+`BuiltIns` is a `partial` class: the registry and the first 28 functions are in `BuiltIns.cs`, and the 34 added ones are grouped by theme in `BuiltIns.Logic.cs` (IFS, SWITCH, CHOOSE, ISTEXT), `.Numbers.cs` (ROUNDUP/DOWN, EXP, LN, SIN, COS, ATAN2, COUNT, COUNTA, PRODUCT, MEDIAN, STDEV, VAR), `.Text.cs` (FIND, SUBSTITUTE, REPT, PROPER, EXACT, CHAR, CODE, TEXT, TEXTJOIN, URLENCODE) and `.Dates.cs` (DATE, DATEVALUE, YEAR, MONTH, DAY, WEEKDAY, TODAY). Rounding in a direction goes through `decimal`, so `ROUNDUP(2.3, 1)` is 2.3 and not 2.4.
 
 * **Dates** are Excel serial numbers (days since 1899-12-30, from 1900-03-01 on). `FormulaDates.TryRead` accepts a number or ISO text (the arithmetic and comparison operators read ISO text the same way; functions that total a column don't); `DATE` normalises months and days that overflow (day 0 is the end of the previous month) and counts years 0-1899 from 1900, as Excel does.
 * **`TEXT`** is `FormulaFormat.Text`: sections split on `;`, a number format with one block of digit places (`0 # , .`, `%`, quoted and escaped literals), or a date format (`yyyy mm dd hh ss AM/PM`, where `m` is minutes next to hours or seconds). Numbers use decimal rounding; values beyond decimal range keep 15 significant digits.
@@ -479,9 +493,11 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 ### AI export and edits: `Data/WorkbookExport.cs` + `Data/AiEdits.cs`
 
 * **Export** is one text: `Data/AiGuide.cs` (language and formats; the function list comes from `FunctionCatalog`), then each table as its Text view under a `#=== table: name ===` line, with errors, `SQL()` answers, values and failing rules as comments, then the request. Unused rows at the bottom of a sheet are left out.
+* `AiTopics` marks the optional parts of the guide (the check boxes in `AskAiDialog`); `AiGuide.Build` names what it left out.
 * **Import** reads `[[edit]]` entries (TOML, heredocs allowed) and applies them to clones (`GridModel.Clone`, in `Model/GridModel.Editing.cs`) that have their own `TableLinks`. Any bad edit rejects the batch. It then runs the queries on copies of before and after, and reports the errors that are new.
 * `MainForm.Ai.cs`, `AskAiDialog.cs` and `AiEditsDialog.cs` are the UI: the checked result's tables replace the open ones.
 * The operations are listed in `AiGuide`; keep it in step with `AiEdits`.
+* `[external]` is exported with `ExternalSource.RedactedSource()`, never the raw source. `set_external` changes only the settings it is given, and a source sent back in its redacted form keeps the real one.
 
 ---
 
@@ -515,7 +531,7 @@ An owner-drawn, Excel-style tab strip: select, add (`+`), delete (✕ / middle-c
 ### Dialogs
 
 * `InputDialog.ShowPrompt(owner, title, prompt, initial, validate)` – a prompt with a validation callback that shows the message inline.
-* `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Saved database* tab. Its starter text is a **data dictionary** of the snapshot (tables, columns, sample values) written as SQL comments, handy to paste into an AI assistant.
+* `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Saved database* tab. Its starter text is a **data dictionary** of the snapshot (tables, columns, sample values; `Data/DataDictionary.cs`) written as SQL comments, handy to paste into an AI assistant. The row above the editor asks `SqlAssistant` for a query.
 
 ### `Theme` and `ToolbarIcons`
 

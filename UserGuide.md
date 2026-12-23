@@ -18,6 +18,7 @@ This guide is organised by task. If you just want to see what it can do, start w
 10. [Analytic functions: looking at other rows](#10-analytic-functions-looking-at-other-rows)
 11. [Custom functions and the library](#11-custom-functions-and-the-library)
 12. [Running SQL](#12-running-sql)
+    - [External tables](#external-tables-pulling-from-a-file-or-a-url)
 13. [Validations](#13-validations)
 14. [Values: totals and other table-wide results](#14-values-totals-and-other-table-wide-results)
 15. [Keyboard and mouse cheat sheet](#15-keyboard-and-mouse-cheat-sheet)
@@ -123,7 +124,7 @@ Dates are kept as the file writes them. Pasting into a [date column](#column-for
 
 You can hand the whole workbook to an AI assistant and apply the changes it suggests.
 
-1. Choose **Data → Ask AI...**, type your request, and choose **Copy** (Ctrl+Enter).
+1. Choose **Data → Ask AI...**, type your request, and choose **Copy** (Ctrl+Enter). The check boxes say which parts of the reference go with it; all start checked. Unchecking one saves a little space, and the assistant is told it was left out so it can ask. Your rows are sent either way. Unchecking **External tables** also leaves out their current settings. **Export Workbook for AI...** always sends everything.
 2. Paste into a chat and send. (To upload a file instead, use **Export Workbook for AI...** and type your request in the chat.)
 3. Copy the reply's code block, then choose **Data → Apply AI Edits...**. Edits on the clipboard are filled in and checked for you; otherwise paste the reply (or **Load File...**) and choose **Check**.
 4. Read the list of changes and any new problems, then **Apply**, or **Cancel** to leave the workbook as it is. To have the assistant fix something, add a note, choose **Copy Report**, and paste it into the same chat.
@@ -134,6 +135,7 @@ The export holds every table, with formulas as typed, formula errors, `SQL()` an
 
 - The edits can change several tables at once: cells, rows, columns, tables, functions, values and validations. If any one edit is wrong, none are applied.
 - Nothing is saved until you save. Undo does not cover applied edits; to discard them, close without saving.
+- The assistant can set up [external tables](#external-tables-pulling-from-a-file-or-a-url). Give it a short sample of the data. Read each `external` line in the list of changes before you apply; nothing is fetched until you pull. The export shows existing sources with likely keys replaced by `HIDDEN`: URL user names and passwords, query values, and long mixed letter-and-digit runs. A short key in a URL's path, or one kept in a Library function or a cell, is not hidden.
 - The assistant can read links and set which rows a link cell points to. It can't create link columns; set those up in **Column Settings...**.
 - Edits find rows by their [ID](#the-id-column). Save after exporting, so a file that didn't have IDs yet keeps the same ones.
 - If the edits delete or rename a table, use **Save As** to a new file.
@@ -544,7 +546,7 @@ An error in one cell **spreads** to every formula that uses it, so look for the 
 
 ## 9. Function reference
 
-Exceler has **85 built-in functions**: 63 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the demonstration file. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
+Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the demonstration file. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
 
 ### Logic
 
@@ -613,6 +615,7 @@ Exceler has **85 built-in functions**: 63 ordinary ones and 22 analytic ones. Th
 | `CHAR(code)` | The character with the given code (65 is A, 10 is a line break). | `=CHAR(65)` |
 | `CODE(text)` | The code of the first character of the text. | `=CODE("A")` |
 | `TEXT(value, format)` | Shows a number or date in the given format: 0.00, #,##0, 0%, yyyy-mm-dd, dddd d mmmm... | `=TEXT(1234.567, "#,##0.00")` |
+| `URLENCODE(text)` | The text made safe to put in a web address. | `=URLENCODE("a b&c")` |
 | `VALUE(text)` | Converts text that looks like a number into a number. | `=VALUE("12.5") + 1` |
 
 ### Date
@@ -848,6 +851,15 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 - When the window opens it runs its starter query straight away, so you immediately see your table names.
 - The editor starts with a **data dictionary** of your tables, columns and a few sample values, written as comments, followed by a starter query. Everything is selected when the window opens, so Ctrl+C copies the dictionary. This is handy for **asking an AI assistant to write a query**: paste the dictionary, fill in the `QUESTION:` line, and ask for a single SQLite query.
 
+**Writing a query from a question**
+
+Type a question in the box at the top, such as *total sales by customer*, and press **Enter** or **Write SQL**. The query appears below the data dictionary. **Check it, then press F5** to run it; it is never run for you, and Ctrl+Z takes it out again.
+
+- **What is sent:** your question, and the data dictionary: table, view and column names, column types, keys and row counts. Values from your tables are sent only if you check **Send sample values too**, which often gets a better query.
+- **Where it goes:** to the free models of [Kilo Gateway](https://kilo.ai/docs/gateway), which need no account or key. **They may log what you send and use it to improve their services, so don't use this with personal or confidential data.** By using them you agree to [Kilo's terms](https://kilo.ai/terms), which require you to be at least 18, or the age of majority where you live if that is higher. The window names the address it sends to.
+- **Limits:** use without an account is tightly limited and may be refused for days; the message says how long. It is a free service that may change or stop; you can always copy the dictionary into your own assistant instead.
+- **Another service:** create `%APPDATA%\Exceler\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
+
 **Example** (on the demonstration file): total amount by region.
 
 ```sql
@@ -893,13 +905,79 @@ Crystal Reports reads SQLite through an ODBC driver, which you install separatel
 
 ---
 
+## External tables: pulling from a file or a URL
+
+An **external table** is an ordinary table that also knows where its rows come from. Nothing is read until you ask: **Data → Pull Current Table** or **Pull All**. Opening a file never pulls.
+
+**Setting one up:** add a table (or pick one), choose **Table → External Source...**, fill in the source and **OK**, then pull. The same settings appear in the Text view:
+
+```toml
+[external]
+source = "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0"
+format = "json"
+layout = "records"
+rows = "Results.series[0].data"
+where = 'period <> "M13"'
+key = ["Date"]
+order = ["Date"]
+mode = "upsert"
+
+[external.columns]
+Date = 'TEXT(DATE(year, MID(period, 2, 2), 1), "yyyy-mm-dd")'
+CPI = "value"
+```
+
+| Setting | Meaning |
+|---|---|
+| `source` | A URL (a plain GET) or a file path. A relative path starts from the database's folder. Starting with `=`, it is a formula using built-in and Library functions, such as `="feeds/" \|\| Symbol() \|\| ".json"`; `URLENCODE` makes a value safe for a URL. |
+| `format` | `json`, `xml` or `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored). |
+| `layout` | JSON only: `records` (an array of objects), `table` (`columns` and `rows` arrays), `keyed` (an object whose names become a `Key` column) or `arrays` (one array per column). |
+| `rows` | The path to the data: `a.b[0].c` in JSON, the repeating element (`items/item`) in XML. |
+| `where` | A condition on the incoming fields; other rows are left out. |
+| `nulls` | Texts that mean blank, such as `"."` or `"N/A"`. |
+| `key` | The columns that identify a row. |
+| `order` | Columns to sort the table by after the pull: numbers by value, then text. |
+| `mode` | `upsert`: update rows with the same key, add the rest (needs a key). `add`: add only new keys (without a key, every row). `purge`: replace the rows; where the key matches, the ID and your own columns are kept. |
+| `[external.columns]` | Optional. Each column is a formula over the incoming fields. Without it, every field is imported under its own name; nested ones are named like `quote.close`. |
+| `fields` | Written by Exceler: what the last pull supplied. A pull that lacks one of these is refused. |
+
+**What a pull guarantees**
+
+- **All or nothing per table.** The result is built on a copy and the [validation rules](#13-validations) are checked there. If any rule newly fails, or can't be checked, nothing changes and you are told which. Rows that already failed don't block.
+- **Nothing is run.** Incoming text starting with `=` stays text.
+- **An empty result is an error**, so `purge` can't empty a table because a server had a bad day. A blank or repeated key is also an error.
+- Columns you add beside the imported ones (notes, formulas) stay. A column with a column formula can't also be imported.
+- **Ctrl+Z** undoes a pull until you change something else.
+
+**Dates** are stored as `yyyy-mm-dd`, so turn year and month fields, or Unix times (`TEXT(t / 86400 + 25569, "yyyy-mm-dd")`), into that with `TEXT`.
+
+**IDs built from the data.** In **Column Settings...** for the ID column, choose **Start with a value** and give a formula such as `=Series || "|" || Date`. It is worked out once, when the row gets its ID. A pull is refused if it gives two rows the same ID.
+
+**Safety.** The source is saved in the file, including any API key in a URL (the AI export [hides what looks like a key](#working-with-an-ai-assistant)). Before pulling in a file someone else made, look at its sources: a pull contacts that address or reads that path, and a network share path makes Windows sign in to that server.
+
+---
+
 ## 13. Validations
 
 A **validation** is a rule that a table has to meet. While any rule is not met, a big red banner is shown over that table.
 
 Add, change and delete rules on the **Rules** tab of the panel on the right (**F4**), or with **Table → Add Rule...**. The tab shows whether each rule is met, and if not, on which rows. Undo does not cover changes made there.
 
- Each line is `"what the banner should say" = "formula"`:
+**Suggested rules**
+
+**Suggest...** on the Rules tab (or **Table → Suggest Rules...**) has an AI propose rules for the table. Type anything it should know, such as *these are customer invoices*, and choose **Suggest**.
+
+- No rules are suggested for calculated columns (a column formula, or a column whose filled cells are all formulas), including comparisons between one and a typed column. You can still write those yourself.
+- Each rule is tried on your table as it is. The list shows whether it is met or how many rows fail it; select it to see the formula, the reason and the failing rows. A failing row means either a mistake in your data or a wrong rule.
+- Check the rules you want and choose **Add checked**. Nothing is added until you do.
+- To change a rule, select it, say what is wrong (*blank is fine until it ships*) and choose **Send**. The box also takes answers to the assistant's questions; with no rule selected, it is a general remark.
+- Rules that don't parse or name unknown columns are sent back to be corrected, up to twice, so one suggestion can use up to three requests.
+- **What is sent:** the table's column names, column settings (types, formulas, defaults), custom functions, values and existing rules, the names of other tables and their columns, and what you type. Cell values are sent only with **Send sample values too**; failing rows are never sent.
+- It uses the same service as [Write SQL](#looking-run-sql), with the same limits, warning about logging and [terms](https://kilo.ai/terms). You can instead ask your own assistant with **Data → Ask AI...**.
+
+**Writing rules yourself**
+
+In the Text view, each line is `"what the banner should say" = "formula"`:
 
 ```toml
 [validations]

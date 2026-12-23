@@ -197,6 +197,7 @@ namespace Exceler
             _formulasPanel.AddRequested += (_, kind) => AddFromPanel(kind);
             _formulasPanel.EditRequested += (_, item) => EditFromPanel(item);
             _formulasPanel.DeleteRequested += (_, item) => DeleteFromPanel(item);
+            _formulasPanel.SuggestRulesRequested += (_, _) => SuggestRules();
 
             _grid.CurrentCellChanged += (_, _) => UpdateStatus();
             _grid.EditingChanged += (_, _) => UpdateStatus();
@@ -295,7 +296,7 @@ namespace Exceler
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!ConfirmDiscardOrSave())
+            if (_pulling || !ConfirmDiscardOrSave())
             {
                 e.Cancel = true;
                 return;

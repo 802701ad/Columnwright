@@ -24,6 +24,7 @@ internal static class SqliteTableStore
     private const string ValidationsSection = "validations";
     private const string ValuesSection = "values";
     private const string ColumnsSection = "columns";
+    private const string ExternalSection = "external";
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
@@ -54,6 +55,7 @@ internal static class SqliteTableStore
         var validations = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var values = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var columns = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var external = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         if (GetMetaTableState(connection, null) == MetaTableState.Ours)
         {
             tableNames.RemoveAll(name => string.Equals(name, MetaTableName, StringComparison.OrdinalIgnoreCase));
@@ -61,6 +63,7 @@ internal static class SqliteTableStore
             ReadSection(connection, ValidationsSection, validations);
             ReadSection(connection, ValuesSection, values);
             ReadSection(connection, ColumnsSection, columns);
+            ReadSection(connection, ExternalSection, external);
         }
 
         foreach (string tableName in tableNames)
@@ -73,6 +76,8 @@ internal static class SqliteTableStore
                 model.SetValidationDefinitions(rules);
             if (columns.TryGetValue(tableName, out var formats))
                 ApplyColumnFormats(model, formats);
+            if (external.TryGetValue(tableName, out var source))
+                model.External = GridTomlSerializer.ParseExternal(source[0].Value);
             tables.Add(new TableEntry(tableName, model));
         }
 
@@ -87,7 +92,8 @@ internal static class SqliteTableStore
                 {
                     if (GridTomlSerializer.ParseColumnSettings(text) is not { } settings) continue;
                     model.SetColumnFormat(column, settings.Format);
-                    if (column != model.IdColumn)
+                    if (column != model.IdColumn ||
+                        (settings.Formula == null && (settings.Default == null || FormulaSyntax.IsFormula(settings.Default))))
                         model.SetColumnRules(column, settings.Formula, settings.Default);
                 }
     }
@@ -297,7 +303,7 @@ internal static class SqliteTableStore
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
         bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
-            t.Model.ValueDefinitions.Count > 0 || t.Model.Columns.Any(GridTomlSerializer.HasSettings));
+            t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.Columns.Any(GridTomlSerializer.HasSettings));
         string meta = QuoteIdentifier(MetaTableName);
 
         switch (GetMetaTableState(connection, transaction))
@@ -331,6 +337,9 @@ internal static class SqliteTableStore
                 .Where(GridTomlSerializer.HasSettings)
                 .Select(c => new KeyValuePair<string, string>(c.Header, GridTomlSerializer.SerializeColumnSettings(c)))
                 .ToList());
+            WriteSection(connection, transaction, tableName, ExternalSection, model.External is { } source
+                ? new[] { new KeyValuePair<string, string>("config", source.ToToml()) }
+                : Array.Empty<KeyValuePair<string, string>>());
         }
 
         using var cleanup = connection.CreateCommand();

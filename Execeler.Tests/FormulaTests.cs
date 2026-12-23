@@ -58,7 +58,10 @@ public static class FormulaTests
         ColumnTests.Run(Check);
         LinkTests.Run(Check);
         RelationalTests.Run(Check);
+        ExternalTests.Run(Check);
         ReportTests.Run(Check);
+        SqlAssistantTests.Run(Check);
+        RuleAssistantTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }
@@ -1080,7 +1083,7 @@ public static class FormulaTests
         var documented = FunctionCatalog.All.Select(f => f.Name).OrderBy(n => n).ToList();
         Check("every function is documented", string.Join(",", coded.Except(documented)), "");
         Check("every documented function exists", string.Join(",", documented.Except(coded)), "");
-        Check("function count", documented.Count, 85);
+        Check("function count", documented.Count, 86);
 
         // parameters agree with the argument counts the code enforces
         var wrong = new List<string>();

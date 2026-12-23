@@ -7,7 +7,7 @@ public sealed partial class GridModel
     /// <summary>A separate table with the same columns, sizes, cell sources, functions, values and rules.</summary>
     internal GridModel Clone()
     {
-        var copy = new GridModel { TableName = TableName };
+        var copy = new GridModel { TableName = TableName, External = External };
         copy.BeginUpdate();
         foreach (var column in _columns)
         {

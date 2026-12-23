@@ -17,13 +17,14 @@ internal static class WorkbookExport
 
     private const string NewLine = "\r\n";
 
-    public static string Build(IReadOnlyList<TableEntry> tables, int maxRows = int.MaxValue, string request = "")
+    public static string Build(IReadOnlyList<TableEntry> tables, int maxRows = int.MaxValue, string request = "",
+        AiTopics topics = AiTopics.All)
     {
-        var sb = new StringBuilder(AiGuide.Text);
+        var sb = new StringBuilder(AiGuide.Build(topics));
         sb.Append(NewLine).Append(NewLine).Append("# Tables: ").Append(string.Join(", ", tables.Select(t => t.Name))).Append(NewLine);
 
         foreach (var (name, model) in tables)
-            AppendTable(sb, name, model, maxRows);
+            AppendTable(sb, name, model, maxRows, topics);
 
         sb.Append(NewLine).Append("My request:").Append(NewLine);
         if (request.Trim().Length > 0)
@@ -31,7 +32,7 @@ internal static class WorkbookExport
         return sb.ToString();
     }
 
-    private static void AppendTable(StringBuilder sb, string name, GridModel model, int maxRows)
+    private static void AppendTable(StringBuilder sb, string name, GridModel model, int maxRows, AiTopics topics)
     {
         void Comment(string text) => sb.Append("# ").Append(OneLine(text)).Append(NewLine);
 
@@ -50,6 +51,10 @@ internal static class WorkbookExport
             Comment($"value {value.Name} currently gives {(value.Error == null ? value.Display : value.Display + " " + value.Error)}");
         foreach (var failure in model.GetValidationReport().Failures)
             Comment("failing validation: " + failure.Describe());
+
+        // Written here rather than by Serialize, which would give the source as it is, keys and all.
+        if (topics.HasFlag(AiTopics.External) && model.External is { } external)
+            sb.Append((external with { Source = external.RedactedSource() }).ToToml(NewLine)).Append(NewLine);
 
         string body = GridTomlSerializer.Serialize(model, limit, (row, column) => Note(model, row, column));
         if (body.Length > 0)

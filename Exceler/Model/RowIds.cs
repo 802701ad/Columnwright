@@ -30,7 +30,16 @@ public static class RowIds
         model.BeginUpdate();
         if (added)
             model.AddColumn(ColumnName, ColumnWidth);
-        bool filled = model.FillBlankCells(column, NewId);
+        // A starting formula on the ID column builds the ID from the row's data, once. Unused rows are then left
+        // without one, so that they get theirs when they have something to build it from.
+        string? formula = model.Columns[column].Default;
+        bool filled = model.FillBlankCells(column, row =>
+        {
+            if (formula == null) return NewId();
+            if (model.IsBlankRow(row)) return null;
+            string id = model.EvaluateDefault(row, column, formula);
+            return id.Length == 0 || id == formula ? NewId() : id; // it gave nothing, or an error
+        });
         model.EndUpdate();
         return added || filled;
     }

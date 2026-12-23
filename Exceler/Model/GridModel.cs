@@ -403,16 +403,17 @@ public sealed partial class GridModel
     /// Gives every blank cell of a column its own literal value from <paramref name="value"/>. Listeners are told once,
     /// not cell by cell, so this stays quick on large tables. Returns true if any cell was blank.
     /// </summary>
-    internal bool FillBlankCells(int column, Func<string> value)
+    internal bool FillBlankCells(int column, Func<int, string?> value)
     {
         int first = int.MaxValue;
         for (int r = 0; r < _rows.Count; r++)
         {
             var cells = _rows[r];
             if (!string.IsNullOrWhiteSpace(cells[column])) continue;
+            if (value(r) is not { } text) continue; // worked out before the row's formulas are taken out of the counts
 
             Uncount(r);
-            cells[column] = value();
+            cells[column] = text;
             Count(r);
             first = Math.Min(first, r);
         }

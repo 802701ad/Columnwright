@@ -16,6 +16,86 @@ internal static class AiTests
         ReplyShapes();
         Samples();
         ColumnRules();
+        ExternalSources();
+        Topics();
+    }
+
+    private static void Topics()
+    {
+        var tables = Workbook();
+        tables[0].Model.External = new ExternalSource { Source = "feed.json", Key = new[] { "Name" } };
+
+        Check("topics: all is the whole guide", AiGuide.Build(AiTopics.All), AiGuide.Text);
+        Check("topics: nothing left out when all", AiGuide.Text.Contains("Left out") || AiGuide.Text.Contains("{sql}") || AiGuide.Text.Contains("{linktype}"), false);
+
+        string none = WorkbookExport.Build(tables, topics: AiTopics.None);
+        Check("topics: sections gone", new[] { "LINKS\r\n", "REPORTS\r\n", "EXTERNAL TABLES", "set_external:", "COLUMN_SUM(", "SELECT ... WHERE", "see LINKS" }
+            .Count(none.Contains), 0);
+        Check("topics: omissions named", none.Contains("Left out of this reference") && none.Contains("external tables ("), true);
+        Check("topics: settings not sent", none.Contains("feed.json"), false);
+        Check("topics: data still sent", none.Contains("Widget"), true);
+
+        string one = WorkbookExport.Build(tables, topics: AiTopics.External);
+        Check("topics: chosen one kept", one.Contains("EXTERNAL TABLES") && one.Contains("set_external:") && one.Contains("feed.json"), true);
+    }
+
+    private static void ExternalSources()
+    {
+        var created = Apply(Workbook(), """
+            [[edit]]
+            op = "add_table"
+            table = "Cpi"
+            columns = ["Date", "CPI"]
+
+            [[edit]]
+            op = "set_external"
+            table = "Cpi"
+            source = "https://example.org/data?key=YOUR_KEY"
+            rows = "Results.data"
+            where = 'period <> "M13"'
+            key = ["Date"]
+
+            [edit.columns]
+            Date = 'year || "-" || MID(period, 2, 2) || "-01"'
+            CPI = "value"
+            """);
+        Check("set_external: accepted", string.Join(" ", created.Errors), "");
+        var made = Table(created, "Cpi").External!;
+        Check("set_external: defaults", $"{made.Format} {made.Layout} {made.Mode}", "json records upsert");
+        Check("set_external: columns in order", string.Join(",", made.Columns.Select(c => c.Key)), "Date,CPI");
+        Check("set_external: source listed in full", created.Changes.Contains("Cpi: external source = 'https://example.org/data?key=YOUR_KEY'"), true);
+
+        const string Secret = "https://me:pw@example.org/v2/0123456789abcdef0123/series?id=CPI&api_key=s3cret";
+        var tables = Workbook();
+        tables[0].Model.External = new ExternalSource { Source = Secret, Key = new[] { "Name" }, Fields = new[] { "Name" } };
+        string text = WorkbookExport.Build(tables);
+        Check("export: external settings", text.Contains("[external]"), true);
+        Check("export: keys hidden", text.Contains("https://HIDDEN@example.org/v2/HIDDEN/series?id=HIDDEN&api_key=HIDDEN"), true);
+        Check("export: no secret", text.Contains("s3cret") || text.Contains("0123456789abcdef") || text.Contains("me:pw"), false);
+        Check("redact: formula",
+            new ExternalSource { Source = "=\"https://x.org/a?key=\" || \"ab12\" || \"&s=\" || URLENCODE(Symbol())" }.RedactedSource(),
+            "=\"https://x.org/a?key=\" || \"HIDDEN\" || \"&s=\" || URLENCODE(Symbol())");
+        Check("redact: file path", new ExternalSource { Source = "feeds/0123456789abcdef0123.json" }.RedactedSource(),
+            "feeds/0123456789abcdef0123.json");
+
+        string Set(string settings) => "[[edit]]\nop = \"set_external\"\ntable = \"Products\"\n" + settings;
+
+        var kept = Apply(tables, Set("mode = \"add\""));
+        var after = Table(kept, "Products").External!;
+        Check("set_external: left out stays", after.Source, Secret);
+        Check("set_external: fields stay", string.Join(",", after.Fields), "Name");
+        Check("set_external: only what changed is listed", string.Join("|", kept.Changes), "Products: external mode = 'add'");
+        Check("set_external: original untouched", tables[0].Model.External!.Mode, "upsert");
+
+        var echoed = Apply(tables, Set($"source = '{tables[0].Model.External!.RedactedSource()}'"));
+        Check("set_external: echoed source keeps the key", Table(echoed, "Products").External!.Source, Secret);
+        Check("set_external: hidden refused", Apply(tables, Set("source = \"https://other.org/?k=HIDDEN\"")).Errors.Count, 1);
+        Check("set_external: upsert needs key", Apply(tables, Set("key = []")).Errors.Count, 1);
+        Check("set_external: bad formula refused", Apply(tables, Set("where = \"(\"")).Errors.Count, 1);
+        Check("set_external: unknown setting refused", Apply(tables, Set("url = \"x\"")).Errors.Count, 1);
+
+        var removed = Apply(tables, "[[edit]]\nop = \"delete_external\"\ntable = \"Products\"");
+        Check("delete_external", Table(removed, "Products").External == null, true);
     }
 
     private static void ColumnRules()

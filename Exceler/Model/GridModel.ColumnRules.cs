@@ -78,8 +78,9 @@ public sealed partial class GridModel
         formula = NormalizeColumnFormula(formula);
         defaultValue = string.IsNullOrEmpty(defaultValue) ? null : TextLines.NormalizeNewlines(defaultValue);
         if (formula != null) defaultValue = null; // a blank cell follows the formula, so there is nothing to default
-        if (column == IdColumn && (formula != null || defaultValue != null))
-            throw new InvalidOperationException("The ID column can't have a formula or a default value.");
+        if (column == IdColumn && (formula != null || (defaultValue != null && !FormulaSyntax.IsFormula(defaultValue))))
+            throw new InvalidOperationException(
+                "The ID column can start with a formula (worked out once), but can't follow one or start with fixed text.");
 
         if (IsSharedList(column)) (formula, defaultValue) = (null, null);
 
@@ -132,7 +133,8 @@ public sealed partial class GridModel
         var applied = new List<(int, string)>();
         for (int c = 0; c < _columns.Count; c++)
         {
-            if (_columns[c].Default is not { } text || _rows[row][c].Length > 0) continue;
+            // An ID's formula waits until IDs are given out, when the row's other cells have been filled in.
+            if (c == IdColumn || _columns[c].Default is not { } text || _rows[row][c].Length > 0) continue;
             string value = EvaluateDefault(row, c, text);
             if (value.Length == 0) continue;
             SetCell(row, c, value);

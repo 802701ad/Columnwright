@@ -23,6 +23,9 @@ internal static partial class BuiltIns
             return ev.TryText(a[1], out string format, out var e) ? FormulaFormat.Text(value, format) : e;
         });
         Add("TEXTJOIN", 3, -1, TextJoin);
+        Add("URLENCODE", 1, 1, (ev, a) => ev.TryText(a[0], out string s, out var e)
+            ? FormulaValue.FromText(Uri.EscapeDataString(s))
+            : e);
     }
 
     /// <summary>FIND(find, within, [start]): the position (the first character is 1) of find, matching case. #VALUE! if absent.</summary>

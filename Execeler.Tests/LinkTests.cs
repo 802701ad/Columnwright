@@ -13,6 +13,28 @@ internal static class LinkTests
         AiRename();
         OtherEnd();
         Several();
+        AiLinks();
+    }
+
+    private static void AiLinks()
+    {
+        var people = new GridModel();
+        foreach (string c in new[] { "Name", "Friends", "ID" }) people.AddColumn(c);
+        people.AddRow("Ann", "b", "a");
+        people.AddRow("Bob", "", "b");
+        people.AddRow("Cat", "", "c");
+        var tables = new List<TableEntry> { new("People", people) };
+        new TableLinks().SetTables(tables.Select(t => t.Model).ToList());
+        FunctionLibrary.Apply(tables);
+        people.SetColumnFormat(1, ColumnFormat.Link("People", mutual: true));
+
+        // Bob's own cell is empty in the export: Ann records the friendship. Adding Cat must not end it.
+        var result = AiEdits.Run(tables,
+            "[[edit]]\nop = \"set\"\ntable = \"People\"\nid = \"b\"\n[edit.cells]\nFriends = \"Cat\"\n# end of edits\n");
+        Check("link ai: mutual accepted", string.Join(" ", result.Errors), "");
+        var after = result.Tables![0].Model;
+        Check("link ai: keeps what other rows record", after.GetDisplay(1, 1), "Cat, Ann");
+        Check("link ai: a name becomes its ID", after.GetSource(1, 1), "c");
     }
 
     private static void Write(GridModel model, int row, int column, params string[] ids)

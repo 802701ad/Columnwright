@@ -13,7 +13,7 @@ namespace Exceler
 
             using var dialog = new AskAiDialog();
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            if (BuildAiExport(dialog.Request) is not { } text) return;
+            if (BuildAiExport(dialog.Request, dialog.Topics) is not { } text) return;
             try
             {
                 Clipboard.SetText(text);
@@ -54,7 +54,7 @@ namespace Exceler
         }
 
         /// <summary>The workbook as text, or null if there is nothing to export or the user cancels.</summary>
-        private string? BuildAiExport(string request = "")
+        private string? BuildAiExport(string request = "", AiTopics topics = AiTopics.All)
         {
             if (!_hasOpenDocument || !CommitActiveViewToModel()) return null;
 
@@ -62,7 +62,7 @@ namespace Exceler
             EnsureRowIds(tables); // edits name rows by ID
             ExecuteSqlQuietly(tables);
 
-            string text = WorkbookExport.Build(tables, request: request);
+            string text = WorkbookExport.Build(tables, request: request, topics: topics);
             if (text.Length <= WorkbookExport.LargeExport) return text;
 
             var answer = MessageBox.Show(this,
@@ -72,7 +72,7 @@ namespace Exceler
                 "Large workbook", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
             return answer switch
             {
-                DialogResult.Yes => WorkbookExport.Build(tables, WorkbookExport.SampleRows, request),
+                DialogResult.Yes => WorkbookExport.Build(tables, WorkbookExport.SampleRows, request, topics),
                 DialogResult.No => text,
                 _ => null
             };

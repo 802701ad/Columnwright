@@ -204,8 +204,22 @@ namespace Exceler
             _formulasPanel.Select(new PanelItem(FormulaKind.Rules, answer.Name));
         }
 
-        private void DeleteRule(string name)
+        private void SuggestRules()
         {
+            if (!TryCommitAndGetActiveModel(out var model)) return;
+            var tables = CollectTables();
+            using var dialog = new SuggestRulesDialog(tables, tables.First(t => t.Model == model).Name);
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            var chosen = dialog.Chosen;
+            foreach (var rule in chosen)
+                model.DefineValidation(rule.Name, rule.Formula);
+            AfterSchemaEdit();
+            if (chosen.Count > 0)
+                _formulasPanel.Select(new PanelItem(FormulaKind.Rules, chosen[0].Name));
+        }
+
+        private void DeleteRule(string name)        {
             if (!TryCommitAndGetActiveModel(out var model)) return;
             if (MessageBox.Show(this, $"Delete the rule \"{name}\"?", "Delete rule", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;

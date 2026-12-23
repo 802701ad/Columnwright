@@ -35,6 +35,7 @@ public static class GridTomlSerializer
 {
     [ThreadStatic] private static IReadOnlyList<KeyValuePair<string, string>>? _borrowedFunctions;
     [ThreadStatic] private static bool _lenientDefinitions;
+    [ThreadStatic] private static bool _rowsOnly;
 
     static GridTomlSerializer()
     {
@@ -42,13 +43,18 @@ public static class GridTomlSerializer
             TomlValueFormatterResolver.Register(new GridModelTomlFormatter());
     }
 
-    public static string Serialize(GridModel model) => Serialize(model, rowLimit: int.MaxValue, note: null);
+    public static string Serialize(GridModel model) => Serialize(model, int.MaxValue, note: null, external: true);
 
     /// <summary>
     /// As <see cref="Serialize(GridModel)"/>, writing at most <paramref name="rowLimit"/> rows. Where
     /// <paramref name="note"/> gives text for a cell, it is written as a comment line above that cell.
     /// </summary>
-    internal static string Serialize(GridModel model, int rowLimit, Func<int, int, string?>? note)
+    /// <remarks>
+    /// The <c>[external]</c> section is written only with <paramref name="external"/>: a source URL may carry an API key,
+    /// which must not leave with an export for an AI assistant. (<see cref="WorkbookExport"/> writes its own, with keys
+    /// hidden.)
+    /// </remarks>
+    internal static string Serialize(GridModel model, int rowLimit, Func<int, int, string?>? note, bool external = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         int rowCount = Math.Min(model.RowCount, rowLimit);
@@ -75,6 +81,7 @@ public static class GridTomlSerializer
         AppendSection("functions", model.FunctionDefinitions);
         AppendSection("values", model.ValueDefinitions);
         AppendSection("validations", model.ValidationDefinitions);
+        if (external && model.External is { } source) sb.Append(source.ToToml(NewLine)).Append(NewLine);
         if (rowCount == 0 && sb.Length > 0) sb.Length -= NewLine.Length; // no rows: no blank line at the end
 
         void AppendSection(string section, IReadOnlyList<KeyValuePair<string, string>> entries)
@@ -155,6 +162,33 @@ public static class GridTomlSerializer
         }
     }
 
+    /// <summary>The <c>[[rows]]</c> of a data file, ignoring any other section it has.</summary>
+    internal static GridModel ReadRowsOnly(string tomlText)
+    {
+        _rowsOnly = true;
+        try
+        {
+            return Deserialize(tomlText, null, null, strictDefinitions: false);
+        }
+        finally
+        {
+            _rowsOnly = false;
+        }
+    }
+
+    /// <summary>Reads the text of <see cref="ExternalSource.ToToml"/>; null if it can't be read.</summary>
+    internal static ExternalSource? ParseExternal(string text)
+    {
+        try
+        {
+            return Deserialize(text, null, null, strictDefinitions: false).External;
+        }
+        catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>One row as <c>column = value</c> lines, as inside a <c>[[rows]]</c> block of the Text view.</summary>
     internal static string SerializeRow(IReadOnlyList<string> headers, IReadOnlyList<string> values)
     {
@@ -184,7 +218,7 @@ public static class GridTomlSerializer
             throw new FormatException(ShiftLineNumbers(FormatErrorMessage(ex), -1), ex);
         }
 
-        if (parsed.RowCount != 1 || parsed.FunctionDefinitions.Count > 0 ||
+        if (parsed.RowCount != 1 || parsed.External != null || parsed.FunctionDefinitions.Count > 0 ||
             parsed.ValueDefinitions.Count > 0 || parsed.ValidationDefinitions.Count > 0 ||
             parsed.Columns.Any(HasSettings))
             throw new FormatException("Enter the cells of one row only, as lines of the form: column = \"value\"");
@@ -271,9 +305,10 @@ public static class GridTomlSerializer
             var colList = new List<string>();
             var colSet = new HashSet<string>(StringComparer.Ordinal);
             var rowMaps = new List<Dictionary<string, string>>();
-            var functionDefinitions = ReadSection(rootNode, "functions", "function", "x => x * 2");
-            var validations = ReadSection(rootNode, "validations", "validation", "Qty >= 0");
-            var namedValues = ReadSection(rootNode, "values", "value", "COLUMN_SUM(Amount)");
+            bool rowsOnly = _rowsOnly;
+            var functionDefinitions = rowsOnly ? new() : ReadSection(rootNode, "functions", "function", "x => x * 2");
+            var validations = rowsOnly ? new() : ReadSection(rootNode, "validations", "validation", "Qty >= 0");
+            var namedValues = rowsOnly ? new() : ReadSection(rootNode, "values", "value", "COLUMN_SUM(Amount)");
 
             // First pass over records: collect all implicit columns and cell values.
             var rowsNode = rootNode["rows"u8];
@@ -308,15 +343,18 @@ public static class GridTomlSerializer
             foreach (var col in colList)
                 model.AddColumn(col, GridColumn.DefaultWidthFor(col));
 
-            foreach (var (name, format, formula, start) in ReadColumnSettings(rootNode))
+            if (!rowsOnly) model.External = ReadExternal(rootNode);
+
+            foreach (var (name, format, formula, start) in rowsOnly ? new() : ReadColumnSettings(rootNode))
             {
                 int column = colList.IndexOf(name);
                 if (column >= 0)
                 {
                     model.SetColumnFormat(column, format);
-                    bool isId = RowIds.IsIdColumn(name) && (formula != null || start != null);
+                    bool isId = RowIds.IsIdColumn(name) &&
+                                (formula != null || (start != null && !FormulaSyntax.IsFormula(start)));
                     if (isId && !_lenientDefinitions)
-                        throw new FormatException("The ID column can't have a formula or a default value.");
+                        throw new FormatException("The ID column can start with a formula, but can't follow one or start with fixed text.");
                     if (!isId) model.SetColumnRules(column, formula, start);
                     if (formula != null && !_lenientDefinitions && model.CheckColumnFormula(formula) is { } problem)
                         throw new FormatException($"The formula of column '{name}': {problem}");
@@ -413,6 +451,57 @@ public static class GridTomlSerializer
             }
 
             return entries;
+        }
+
+        /// <summary>Reads the optional [external] section, with its [external.columns].</summary>
+        private static ExternalSource? ReadExternal(TomlDocumentNode rootNode)
+        {
+            var node = rootNode["external"u8];
+            if (!node.HasValue) return null;
+            if (!node.HasNodeOnly) throw new FormatException("'external' must be a TOML table ([external]).");
+
+            string[] known = { "source", "format", "layout", "rows", "where", "nulls", "key", "order", "mode", "fields", "columns" };
+            foreach (var entry in node)
+            {
+                string name = entry.Key.TryGetString(out string k) ? k : string.Empty;
+                if (!known.Contains(name) && !_lenientDefinitions)
+                    throw new FormatException($"[external] has no setting called '{name}'.");
+            }
+
+            string Text(string key, string otherwise) =>
+                node[Encoding.UTF8.GetBytes(key)] is var n && n.HasValue
+                    ? n.TryGetString(out string value) ? value : throw new FormatException($"[external] {key} must be a string.")
+                    : otherwise;
+
+            // A list, or one string on its own.
+            IReadOnlyList<string> List(string key)
+            {
+                var n = node[Encoding.UTF8.GetBytes(key)];
+                if (!n.HasValue) return Array.Empty<string>();
+                if (n.TryGetArray(out var array))
+                    return array.Select(v => v.TryGetString(out string s)
+                        ? s
+                        : throw new FormatException($"[external] {key} must be a list of strings.")).ToList();
+                return new[] { Text(key, string.Empty) };
+            }
+
+            var source = new ExternalSource
+            {
+                Source = Text("source", string.Empty),
+                Format = Text("format", "json").ToLowerInvariant(),
+                Layout = Text("layout", "records").ToLowerInvariant(),
+                Rows = Text("rows", string.Empty),
+                Where = Text("where", string.Empty),
+                Nulls = List("nulls"),
+                Key = List("key"),
+                Order = List("order"),
+                Mode = Text("mode", "upsert").ToLowerInvariant(),
+                Fields = List("fields"),
+                Columns = ReadSection(node, "columns", "column", "value")
+            };
+            if (!_lenientDefinitions && source.Check() is { } problem)
+                throw new FormatException("[external]: " + problem);
+            return source;
         }
 
         /// <summary>Reads the optional [columns] section: each key is a column, each value

@@ -25,6 +25,7 @@ internal sealed class FormulasPanel : UserControl
     private readonly ListView[] _lists = new ListView[3];
     private readonly Button _edit;
     private readonly Button _delete;
+    private readonly Button _suggest = new() { Text = "Suggest...", AutoSize = true };
     private readonly ToolTip _toolTip = new();
     private IReadOnlyList<ValueResult> _values = Array.Empty<ValueResult>();
     private IReadOnlyList<KnownFunction> _functions = Array.Empty<KnownFunction>();
@@ -36,6 +37,7 @@ internal sealed class FormulasPanel : UserControl
     public event EventHandler<PanelItem>? EditRequested;
     public event EventHandler<PanelItem>? DeleteRequested;
     public event EventHandler? ExpandedChanged;
+    public event EventHandler? SuggestRulesRequested;
 
     public FormulasPanel()
     {
@@ -80,7 +82,9 @@ internal sealed class FormulasPanel : UserControl
         add.Click += (_, _) => AddRequested?.Invoke(this, Kind);
         _edit.Click += (_, _) => Raise(EditRequested);
         _delete.Click += (_, _) => Raise(DeleteRequested);
-        buttons.Controls.AddRange(new Control[] { add, _edit, _delete });
+        _suggest.Click += (_, _) => SuggestRulesRequested?.Invoke(this, EventArgs.Empty);
+        _toolTip.SetToolTip(_suggest, "Have an AI suggest rules for this table");
+        buttons.Controls.AddRange(new Control[] { add, _edit, _delete, _suggest });
 
         _body.Controls.Add(_tabs);
         _body.Controls.Add(header);
@@ -236,7 +240,11 @@ internal sealed class FormulasPanel : UserControl
         if (Selected(CurrentList) is { } item) handler?.Invoke(this, item);
     }
 
-    private void UpdateButtons() => _edit.Enabled = _delete.Enabled = Selected(CurrentList) != null;
+    private void UpdateButtons()
+    {
+        _edit.Enabled = _delete.Enabled = Selected(CurrentList) != null;
+        _suggest.Visible = Kind == FormulaKind.Rules;
+    }
 
     private void ApplyExpanded()
     {
