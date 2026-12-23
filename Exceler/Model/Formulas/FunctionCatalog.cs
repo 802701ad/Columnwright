@@ -152,7 +152,7 @@ internal static class FunctionCatalog
 
         // ── database ──
         Add("Database", "SQL", new[] { P("query"), new ParameterInfo("value", Optional: true, Repeats: true) },
-            "The answer of a SELECT over your tables, with a ? for each value; run by Data > Execute SQL, lower STEP first.",
+            "The answer of a SELECT over your tables, with a ? for each value; run by Data > Run SQL, lower STEP first.",
             "=SQL(\"SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?\", \"W-1\" STEP 1)");
 
         // ── analytic: they look at other rows, and can restart per group with BY ──

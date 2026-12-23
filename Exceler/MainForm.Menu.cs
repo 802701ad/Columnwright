@@ -16,6 +16,7 @@ namespace Exceler
                 Item("&New", NewDocument, "Ctrl+N"),
                 Item("New from Sa&mples", NewFromSamples),
                 Item("&Open...", OpenDocument, "Ctrl+O"),
+                _recentMenu,
                 Item("&Import CSV...", ImportCsv),
                 new ToolStripSeparator(),
                 Item("&Save", () => SaveDocument(), "Ctrl+S", Open),
@@ -23,6 +24,13 @@ namespace Exceler
                 new ToolStripSeparator(),
                 Item("&Close", () => CloseDocument(), "Ctrl+W", Open),
                 Item("E&xit", Close, "Alt+F4"));
+
+            // Read again at each opening: another window may have added to the list.
+            file.DropDownOpening += (_, _) =>
+            {
+                RefreshRecentMenu();
+                _recentMenu.Enabled = _recentMenu.HasDropDownItems;
+            };
 
             var edit = DropDown("&Edit",
                 Item("&Undo", () => EditCommand(Keys.Control | Keys.Z, _textEditor.Undo), "Ctrl+Z", HasColumn),
@@ -64,7 +72,7 @@ namespace Exceler
                 Item("&Pull Current Table", PullCurrentTable, enabled: () => HasTable() && CurrentModel!.External != null),
                 Item("Pull A&ll", PullAll, enabled: Open),
                 new ToolStripSeparator(),
-                Item("&Execute SQL", ExecuteSql, "F9", Open),
+                Item("Run &SQL", ExecuteSql, "F9", Open),
                 Item("&Query with SQL...", OpenSqlDialog, enabled: Open),
                 Item("&Reports...", OpenReports, enabled: Open),
                 Item("Export &for Reporting...", ExportForReporting, enabled: Open),

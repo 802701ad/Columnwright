@@ -26,7 +26,7 @@ internal static class Reports
     public const string DescriptionColumn = "Description";
     public const string SqlColumn = "SQL";
 
-    /// <summary>The line in the Run SQL window's starter text after which the user's own query begins.</summary>
+    /// <summary>The line in the Query with SQL window's starter text after which the user's own query begins.</summary>
     public const string StarterMarker = "-- Starter query (replace with the LLM's answer):";
 
     public static bool IsReports(string tableName) =>
@@ -87,7 +87,7 @@ internal static class Reports
         return model;
     }
 
-    /// <summary>The query in the Run SQL window's text, without the data dictionary it starts with.</summary>
+    /// <summary>The query in the Query with SQL window's text, without the data dictionary it starts with.</summary>
     public static string WithoutDictionary(string text)
     {
         int marker = text.LastIndexOf(StarterMarker, StringComparison.Ordinal);

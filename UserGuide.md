@@ -1,6 +1,6 @@
 ﻿# Exceler User Guide
 
-Exceler is a table editor for SQLite database files, with spreadsheet-style formulas: Excel, and then some. You open a database, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the demonstration file, built entirely from the program's core functions.
+Exceler is a table editor for SQLite database files, with spreadsheet-style formulas: Excel, and then some. You open a database, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the sample tables, built entirely from the program's core functions.
 
 This guide is organised by task. If you just want to see what it can do, start with [Quick start](#1-quick-start) and read the example sheets.
 
@@ -29,9 +29,9 @@ This guide is organised by task. If you just want to see what it can do, start w
 
 ## 1. Quick start
 
-The first time Exceler starts, it creates a demonstration database called `file.sqlite` in the same folder as the program, and opens it. From then on it opens that same file at every start. Because it is the open file, **Save writes back into it**.
+Exceler works like any other document program. It starts with a new, empty, untitled file; **Open** opens an existing one, and a file named on the command line (`Exceler.exe budget.xlrs`, or a file dropped on the program's icon) is opened at start.
 
-The demonstration file has fifteen tables, shown as tabs along the bottom of the window:
+For a tour, choose **File → New from Samples**. It makes a new, unsaved file with fourteen example tables, shown as tabs along the bottom of the window:
 
 | Table | What it shows |
 |---|---|
@@ -45,7 +45,6 @@ The demonstration file has fifteen tables, shown as tabs along the bottom of the
 | **Stock**, **Sales**, **Reorders**, **Queries** | `SQL()` formulas, which show the answer to a query when you press F9 ([Running SQL](#12-running-sql)). The first three also have [validation rules](#13-validations): type `-1` into OnHand on **Stock** to see the red banner. |
 | **Reports** | Two [saved reports](#saved-reports), run from **Data → Reports...**. |
 | **Function reference** | Every built-in function with its usage, a description and a working example. |
-| **SampleData** | A large table (5,000 rows, 18 columns) to scroll around in. It contains no formulas. |
 
 **Take a two-minute tour:**
 
@@ -56,9 +55,9 @@ The demonstration file has fifteen tables, shown as tabs along the bottom of the
 5. Open **Library**, change a definition (say `Clamp`), then look at **Using the library**: every table that uses the function has changed.
 6. Open the **Text** view (the second tab at the top) on **Custom functions** to see its `[functions]` section.
 7. Open **Invoice** and press **F4** to see its values. Change a Qty and watch the totals follow.
-8. Open **Stock** and press **F9** (Data → Execute SQL). The `#SQL?` cells fill in with what the other tables say.
+8. Open **Stock** and press **F9** (Data → Run SQL). The `#SQL?` cells fill in with what the other tables say.
 
-> **To get a fresh copy of the demonstration data,** close Exceler and delete `file.sqlite` from the program's folder. The next start creates it again. (**File → New from Samples** gives you the example tables, without `SampleData`, as a new unsaved file and leaves `file.sqlite` alone.) Any changes you made to that file are lost, so use *Save As* first if you want to keep it.
+> The examples are only a starting point: change anything, and use **Save** to keep your copy. **New from Samples** always gives you a fresh one.
 
 ---
 
@@ -66,8 +65,7 @@ The demonstration file has fifteen tables, shown as tabs along the bottom of the
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│ File  Edit  Table  Data  View                                                      │  menu bar
-│ New  Open  Save  Save As  Close  Execute SQL  Run SQL               file.sqlite*    │  toolbar
+│ File  Edit  Table  Data  View  Help     ▶ Run SQL (F9)                             │  menu bar
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ [ Grid ]  [ Text ]                                                                 │  view tabs
 │ ┌────┬──────────┬──────────┬─────────────┐                                         │
@@ -83,11 +81,11 @@ The demonstration file has fifteen tables, shown as tabs along the bottom of the
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Menu bar.** **File** (including *New from Samples*), **Edit** (undo, redo, cut, copy, paste, clear), **Table** (tables and columns), **Data** (Execute SQL, query with SQL) and **View** (Grid, Text).
-- **Toolbar.** New, Open, Save, Save As, Close, Execute SQL and Run SQL. On the right is the name of the open file; an asterisk (`*`) means there are unsaved changes. The same name and asterisk appear in the window title.
+- **Menu bar.** **File** (including *New from Samples*), **Edit** (undo, redo, cut, copy, paste, clear), **Table** (tables and columns), **Data** (Run SQL, query with SQL) and **View** (Grid, Text).
+- **Run SQL button.** At the end of the menu bar. It runs the `SQL()` formulas, as **F9** does, and is greyed out when the file has none.
 - **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
-- **Window title.** The program's window is titled "Grid editor", preceded by the file name.
+- **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
 - **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validation rules](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
@@ -102,6 +100,7 @@ An Exceler "file" is a SQLite database. Each **table** in the database is one sh
 |---|---|---|
 | Start a new, empty file | **New** | Ctrl+N |
 | Open a database | **Open** (`.sqlite`, `.db`, `.sqlite3`, or any file) | Ctrl+O |
+| Reopen a recent file | **File → Open Recent** (the last nine opened or saved) | |
 | Save to the current file | **Save** | Ctrl+S |
 | Save under another name | **Save As** | Ctrl+Shift+S |
 | Close the file | **Close** | Ctrl+W |
@@ -291,7 +290,7 @@ In the Text view: `Price = { type = "currency", format = "$:2" }`, `Temp = { typ
 - **Exceptions.** Typing into a formula column overrides the formula for that cell only. The cell is tinted and has a marked corner, and the header tip says how many there are. **Delete** or **Use Column Formula** makes it follow again. To force an empty cell, enter `=""`.
 - **Adding a formula to a filled column** blanks the cells that already hold exactly that formula, so they follow it. Others are kept as exceptions unless you untick **Keep them as exceptions**.
 - **Removing a formula** writes it into the cells that were following it, unless you untick that option.
-- **In files,** a following cell is saved empty, so other programs reading the database see no value there. Run SQL and `SQL()` see the results.
+- **In files,** a following cell is saved empty, so other programs reading the database see no value there. Query with SQL and `SQL()` see the results.
 
 ### Names and links between tables
 
@@ -356,7 +355,7 @@ The friendship is recorded on one of the two rows. So the Text view, the row tex
 #### Links in the Text view and formulas
 
 - `Friends = { type = "mutual", table = "People" }`, `Children = { type = "links", table = "People" }` and `Parents = { type = "backlinks", table = "People", column = "Children" }`.
-- Formulas, `SQL()` and Run SQL see the linked IDs separated by commas, so `Friends = ""` tests for none. `CountByID(list)` counts them and `SumByID(list).Column` totals a column of theirs; `LookupByID` takes one ID only.
+- Formulas, `SQL()` and Query with SQL see the linked IDs separated by commas, so `Friends = ""` tests for none. `CountByID(list)` counts them and `SumByID(list).Column` totals a column of theirs; `LookupByID` takes one ID only.
 
 ---
 
@@ -546,7 +545,7 @@ An error in one cell **spreads** to every formula that uses it, so look for the 
 
 ## 9. Function reference
 
-Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the demonstration file. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
+Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the sample tables. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
 
 ### Logic
 
@@ -634,7 +633,7 @@ Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. Th
 
 | Function | What it does | Example |
 |---|---|---|
-| `SQL(query [, value, ...] [STEP n])` | The answer of a `SELECT` over your tables, filled in by Execute SQL. See [Running SQL](#12-running-sql). | `=SQL("SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?", Sku)` |
+| `SQL(query [, value, ...] [STEP n])` | The answer of a `SELECT` over your tables, filled in by Run SQL. See [Running SQL](#12-running-sql). | `=SQL("SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?", Sku)` |
 
 ### Linked rows
 
@@ -736,7 +735,7 @@ A table named **Library** defines functions for *every* table in the file. Each 
 | **Definition** (required) | `parameters => expression`, for example `x, low, high => MIN(MAX(x, low), high)` |
 | anything else | for the reader: a category, a description, an example, a live result |
 
-The demonstration file's Library has 71 functions, all built from the core ones:
+The sample Library has 71 functions, all built from the core ones:
 
 | Group | Functions |
 |---|---|
@@ -775,7 +774,7 @@ A definition that contains double quotes is written in *single* quotes, as `Tier
 - **Only the parameters are visible.** The body can use its parameters, built-in functions and other custom functions (library or own), but **not columns**. Pass columns in as arguments.
 - **No recursion.** A function can't call itself, directly or through others.
 
-**Building on other functions** is the point. These are all in the demonstration library:
+**Building on other functions** is the point. These are all in the sample library:
 
 ```
 Between   = x, low, high => AND(x >= low, x <= high)
@@ -814,7 +813,7 @@ What follows from that:
 
 ## 12. Running SQL
 
-There are two ways, and both only **look**: neither changes your tables. `SQL()` puts an answer in a cell; **Run SQL** shows results in a window.
+There are two ways, and both only **look**: neither changes your tables. `SQL()` puts an answer in a cell; **Query with SQL** shows results in a window.
 
 ### Queries in cells: SQL()
 
@@ -822,7 +821,7 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 =SQL("SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?", Sku)
 ```
 
-`SQL()` is a formula like any other: the cell stores the formula and shows the answer. The one difference is that queries wait until you choose **Data → Execute SQL** (toolbar, or **F9**), which runs them all in every table. Until then the cell shows `#SQL?`, and so does any formula that uses it.
+`SQL()` is a formula like any other: the cell stores the formula and shows the answer. The one difference is that queries wait until you choose **Data → Run SQL** (**F9**, or the **▶ Run SQL** button on the menu bar), which runs them all in every table. Until then the cell shows `#SQL?`, and so does any formula that uses it.
 
 - **One value.** A query must give one column and at most one row; total the rows or end with `LIMIT 1`. If it finds nothing, the cell is blank. The answer can be calculated with: `=OnHand - SQL(...)`.
 - **Values.** Each `?` takes the next value after the query. They are passed to SQL as values, so quotes in your data are harmless. A blank is passed as `NULL`.
@@ -833,9 +832,9 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 - **Numbers.** A column whose values are all plain numbers compares as numbers. Any other column, including codes such as `007`, compares as text.
 - Quote names that are SQL words or contain spaces: `[Order]`, `"Unit price"`. Inside a formula's text, write a double quote twice.
 
-### Looking: Run SQL
+### Looking: Query with SQL
 
-**Run SQL** (toolbar, or Data → Query with SQL) opens a window where you can query your tables with SQL.
+**Data → Query with SQL...** opens a window where you can query your tables with SQL.
 
 - It works on an **in-memory snapshot** of the state that saving would produce, so it **includes your unsaved changes**. Nothing you run there changes your file or your grid; even `UPDATE` or `DELETE` only affects the throwaway snapshot.
 - In the snapshot, **formula cells hold their calculated results**, so you can query and total them. (The saved file itself holds the formulas.)
@@ -860,7 +859,7 @@ Type a question in the box at the top, such as *total sales by customer*, and pr
 - **Limits:** use without an account is tightly limited and may be refused for days; the message says how long. It is a free service that may change or stop; you can always copy the dictionary into your own assistant instead.
 - **Another service:** create `%APPDATA%\Exceler\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
 
-**Example** (on the demonstration file): total amount by region.
+**Example** (on the sample tables): total amount by region.
 
 ```sql
 SELECT "Region", SUM(CAST("Amount" AS REAL)) AS total
@@ -873,7 +872,7 @@ ORDER BY total DESC;
 
 A **report** is a query you keep: one or more SQL statements that run in order, each result in its own tab. Choose **Data → Reports...**, pick a report on the left, and it runs. **F5** runs it again.
 
-Reports are the rows of a table named **Reports**, shared by the whole file and saved with it. It has the columns **Name**, **Description** (optional) and **SQL**. Make one with **Save as Report...** in the Run SQL window, or type into the table; edit a report there too (**Shift+Enter** starts a new line in a cell). Rows without both a name and SQL are ignored.
+Reports are the rows of a table named **Reports**, shared by the whole file and saved with it. It has the columns **Name**, **Description** (optional) and **SQL**. Make one with **Save as Report...** in the Query with SQL window, or type into the table; edit a report there too (**Shift+Enter** starts a new line in a cell). Rows without both a name and SQL are ignored.
 
 ```sql
 -- Detail
@@ -891,7 +890,7 @@ SELECT Region, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY R
 
 **Saving the results.** **Save Tab as CSV...** writes the tab you are looking at, for a spreadsheet. **Save Report as HTML...** writes every result to one page that you can print from a browser.
 
-The demonstration tables (**File → New from Samples**) include two reports.
+The sample tables (**File → New from Samples**) include two reports.
 
 ### Other report writers: Export for Reporting
 
@@ -992,7 +991,7 @@ Add, change and delete rules on the **Rules** tab of the panel on the right (**F
 - To change a rule, select it, say what is wrong (*blank is fine until it ships*) and choose **Send**. The box also takes answers to the assistant's questions; with no rule selected, it is a general remark.
 - Rules that don't parse or name unknown columns are sent back to be corrected, up to twice, so one suggestion can use up to three requests.
 - **What is sent:** the table's column names, column settings (types, formulas, defaults), custom functions, values and existing rules, the names of other tables and their columns, and what you type. Cell values are sent only with **Send sample values too**; failing rows are never sent.
-- It uses the same service as [Write SQL](#looking-run-sql), with the same limits, warning about logging and [terms](https://kilo.ai/terms). You can instead ask your own assistant with **Data → Ask AI...**.
+- It uses the same service as [Write SQL](#looking-query-with-sql), with the same limits, warning about logging and [terms](https://kilo.ai/terms). You can instead ask your own assistant with **Data → Ask AI...**.
 
 **Writing rules yourself**
 
@@ -1038,7 +1037,7 @@ Rest the mouse on a value to see its formula, its result and any error. While yo
 2. Choose **Add...**, name it `Tax rate` and give it `0.23`.
 3. Add `Amount due` with the formula `[Total Amount] * (1 + [Tax rate])`.
 
-The **Invoice** table of the demonstration file is a larger worked example.
+The **Invoice** table of the sample tables is a larger worked example.
 
 ### What a value can hold
 
@@ -1087,7 +1086,7 @@ Undo does not cover changes made in the panel.
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
 | F4 | Show or hide the panel of values, functions and rules |
-| F9 | Execute SQL |
+| F9 | Run SQL |
 
 ### In the grid (not editing)
 
@@ -1169,9 +1168,8 @@ Undo does not cover changes made in the panel.
 | A table isn't offered to link to | It needs a column called **Name**. |
 | A value says a name is a column | A value has no current row. Total the column, as in `COLUMN_SUM(Amount)`. |
 | A value is greyed out | A column has the same name, and formulas get the column. Rename one of them. |
-| I don't see the Invoice sample | Your demonstration file was made before it was added. Use **File → New from Samples**. |
+| I don't see the Invoice sample | Your file was made before it was added. Use **File → New from Samples**. |
 | My deleted table came back | See [Files](#3-files): saving over an existing file doesn't remove tables. Use Save As. |
-| I want the demonstration data back | Close the program, delete `file.sqlite` from its folder, and start again. |
 | SQL says "no such column" | Quote the names, and remember formula columns exist in the snapshot as their results. Table names with spaces need quotes. |
 | A date shows as a number such as 45660 | Dates are numbers. Show one with `TEXT(x, "yyyy-mm-dd")` or the library's `IsoDate(x)`. |
 | `#N/A` | `IFS` found no true condition, or `SWITCH` found no match. Add a catch-all pair or a default. |

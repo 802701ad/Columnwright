@@ -128,7 +128,7 @@ namespace Exceler
             }
             catch (SQLiteException ex)
             {
-                MessageBox.Show(this, $"Could not run the queries:\n{ex.Message}", "Execute SQL",
+                MessageBox.Show(this, $"Could not run the queries:\n{ex.Message}", "Run SQL",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             if (IsTextViewActive)

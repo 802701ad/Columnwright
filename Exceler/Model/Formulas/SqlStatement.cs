@@ -108,7 +108,7 @@ internal sealed class SqlResults
 
         Waiting.TryAdd(key, statement);
         return FormulaValue.Error(FormulaErrors.SqlWaiting,
-            $"Not run yet: choose Data > Execute SQL (F9). {statement.Preview}");
+            $"Not run yet: choose Data > Run SQL (F9). {statement.Preview}");
     }
 
     public void Answer(SqlStatement statement, FormulaValue value) => _answers[statement.Key] = value;

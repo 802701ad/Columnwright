@@ -49,11 +49,11 @@ Three ideas explain most of the design:
 ```
 Exceler/                          the application project
 ├── Program.cs                     entry point
-├── MainForm.cs                    the window: toolbar, tabs, status bar, file lifecycle        (~1,060 lines)
+├── MainForm.cs                    the window: menu, tabs,   status bar, file lifecycle        (~1,060 lines)
 ├── MainForm.Menu.cs               the menu bar
 ├── GridEditor.cs                  owner-drawn grid control: painting, selection, editing, tips (~1,575)
 ├── SheetTabBar.cs                 the table tabs along the bottom                               (~770)
-├── SqlQueryDialog.cs              "Run SQL" window                                              (~420)
+├── SqlQueryDialog.cs              "Query with SQL" window                                          (~420)
 ├── InputDialog.cs                 small prompt dialog with validation
 ├── MainForm.Rows.cs               inserting rows, and editing a row as text
 ├── RowTextDialog.cs               the one-row text editor
@@ -94,7 +94,6 @@ Exceler/                          the application project
 │   ├── SqlExecution.cs            answers the SQL() queries, step by step
 │   ├── TableEntry.cs              record: table name + GridModel
 │   ├── FunctionLibrary.cs         the shared "Library" table: rows -> functions for every table
-│   ├── SampleDatabase.cs          creates the demo file.sqlite on first start
 │   └── SampleTables.cs            the example tables, and the 71-function sample library
 │
 └── UI/
@@ -102,7 +101,6 @@ Exceler/                          the application project
     ├── ValidationBanner.cs        the red banner over a table that fails its rules
     ├── FormulasPanel.cs           the collapsible panel of values, functions and rules
     │                              (with ../DefinitionDialog.cs, ../MainForm.Formulas.cs, ../MainForm.Values.cs)
-    └── ToolbarIcons.cs            toolbar icons drawn in code
 
 Exceler.Tests/                    beside the app project, not inside it
 ├── Exceler.Tests.csproj          compiles Model/** and two Data files straight from the app
@@ -165,7 +163,7 @@ Exceler.Tests/                    beside the app project, not inside it
 
 ### Startup
 
-`MainForm` constructor → builds the toolbar, tabs and status bar → looks for `file.sqlite` next to the executable. If it is missing, `SampleDatabase.Create` writes it (the example tables via `SqliteTableStore.Save`, then the large `SampleData` table with plain SQL). Then `LoadDatabaseFile` → `SqliteTableStore.Load` → `SetTables`, which attaches each model and creates the tabs.
+`Program.Main` passes the first command-line argument to the `MainForm` constructor, which builds the menu, tabs and status bar. With a path, `TryOpenFile` → `LoadDatabaseFile` → `SqliteTableStore.Load` (or `TomlArchiveStore.Load`) → `SetTables`, which attaches each model and creates the tabs. Each file opened or saved is noted by `RecentFiles` (`%APPDATA%\Exceler\recent.txt`), which fills **File → Open Recent** (`MainForm.Recent.cs`). With no path, or if that file cannot be opened, `NewDocument` shows a blank untitled file.
 
 ### Editing a cell
 
@@ -201,7 +199,7 @@ paint                             GridEditor.OnPaint → GridModel.GetCell → (
 
 Switching to *Text* commits any cell edit and fills the text box with `GridTomlSerializer.Serialize(model)`. Typing sets `_textDirty`. Leaving the view (to Grid, to another table, or by saving, adding a column, running SQL...) goes through `SyncTextToModelIfDirty`, which calls `GridTomlSerializer.Deserialize(text, previousModel)`, swaps the new model into the tab's `Tag`, re-attaches events, and gives the grid the new model. A parse failure shows a message and keeps the user in the Text view. Column widths are carried over from the previous model by header name.
 
-### Run SQL
+### Query with SQL
 
 `OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables as `ValueDatabase.Fill` writes them (formulas replaced by results, all-number columns typed `INTEGER` or `REAL`). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
 
@@ -213,7 +211,7 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 ---
 
-### Execute SQL
+### Run SQL
 
 `SQL()` is an ordinary function that never runs anything while calculating. `FormulaEvaluator.EvalSql` builds a `SqlStatement` and hands it to an `ISqlHost` (the row scope), which asks `TableLinks.Sql` (`SqlResults`): either the stored answer comes back as a normal value, or the query is noted as waiting and the result is `#SQL?`. Answers are keyed by step, text and typed parameter values, live only in memory, and are cleared when another document is loaded. `STEP` is parsed like `BY`, only inside `SQL(` (`FormulaSyntax.IsStepKeyword`).
 
@@ -505,7 +503,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 
 ### `MainForm`
 
-The coordinator. It owns the toolbar, a `TabControl` for the *Grid / Text* views, the `SheetTabBar`, the status bar, and the file lifecycle (`_currentFilePath`, `_isDirty`, `_textDirty`). Notable pieces:
+The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* views, the `SheetTabBar`, the status bar, and the file lifecycle (`_currentFilePath`, `_isDirty`, `_textDirty`). Notable pieces:
 
 * `CurrentModel` is the selected table tab's `Tag`. Models are attached to `MainForm` through `AttachModel` / `DetachModel` (subscribing `CellChanged` to mark the document dirty and refresh the status).
 * `CommitActiveViewToModel`, `TryCommitAndGetActiveModel` and `SyncTextToModelIfDirty` make sure whichever view is active is flushed to the model before operations that need it (save, add column, run SQL).
@@ -533,9 +531,9 @@ An owner-drawn, Excel-style tab strip: select, add (`+`), delete (✕ / middle-c
 * `InputDialog.ShowPrompt(owner, title, prompt, initial, validate)` – a prompt with a validation callback that shows the message inline.
 * `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Saved database* tab. Its starter text is a **data dictionary** of the snapshot (tables, columns, sample values; `Data/DataDictionary.cs`) written as SQL comments, handy to paste into an AI assistant. The row above the editor asks `SqlAssistant` for a query.
 
-### `Theme` and `ToolbarIcons`
+### `Theme`
 
-Colours, the monospace font, and toolbar icons drawn with GDI+ so there are no image assets.
+Colours and the monospace font.
 
 ---
 
@@ -591,9 +589,9 @@ For something like `[settings]`, mirror what `[functions]` does: read it in `Gri
 
 `MainForm.Grid_ColumnContextMenuRequested` builds the menu; add a `ToolStripMenuItem` that calls a model method and then `AfterSchemaEdit()`.
 
-### Add a toolbar button
+### Add a menu command
 
-Add an icon in `ToolbarIcons`, create it with `CreateToolbarButton` in the `MainForm` constructor, add it to `_toolbar.Items`, and enable or disable it in `UpdateFileUiState`.
+Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an `enabled` test if it does not always apply. A shortcut is shown there but handled in `ProcessCmdKey` or the grid. There is no toolbar; the one button on the menu bar is **Run SQL**, enabled in `UpdateStatus` while `GridModel.UsesSql` is true of some table.
 
 ### Ideas that fit the existing structure
 

@@ -427,7 +427,7 @@ internal static class SampleTables
         return model;
     }
 
-    // ── Stock, Sales, Reorders, Queries: SQL() asks questions of the tables when you choose Execute SQL ──
+    // ── Stock, Sales, Reorders, Queries: SQL() asks questions of the tables when you choose Run SQL ──
 
     private static GridModel Stock()
     {
@@ -435,7 +435,7 @@ internal static class SampleTables
 
         string[] notes =
         {
-            "Data > Execute SQL (F9) runs the SQL() formulas. Until then they show #SQL?.",
+            "Data > Run SQL (F9) runs the SQL() formulas. Until then they show #SQL?.",
             "Sold asks the Sales table: =SQL(\"SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?\", Sku). The ? takes this row's Sku.",
             "Available and Reorder are ordinary formulas that use the answers.",
             "A query only shows its answer; it never changes a table. Run it again after editing.",

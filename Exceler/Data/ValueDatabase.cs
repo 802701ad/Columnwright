@@ -6,7 +6,7 @@ namespace Exceler;
 
 /// <summary>
 /// Writes what the tables <em>show</em> (formulas already calculated) into a database, with numbers stored as numbers.
-/// The one place that does this, so that <c>SQL()</c>, Run SQL, reports and the reporting export all see the same data.
+/// The one place that does this, so that <c>SQL()</c>, Query with SQL, reports and the reporting export all see the same data.
 /// </summary>
 internal static class ValueDatabase
 {

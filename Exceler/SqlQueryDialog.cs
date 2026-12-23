@@ -30,7 +30,7 @@ internal sealed class SqlQueryDialog : Form
     {
         _connection = connection;
 
-        Text = "Run SQL against saved snapshot";
+        Text = "Query with SQL (saved snapshot)";
         FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;

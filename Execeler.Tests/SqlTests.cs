@@ -11,6 +11,22 @@ internal static class SqlTests
         Cells();
         Sample();
         Rules();
+        Uses();
+    }
+
+    private static void Uses()
+    {
+        var model = Sheet(new[] { "A" }, new[] { "SQL(\"SELECT 1\") as plain text" });
+        Check("uses SQL: not for plain text", model.UsesSql, false);
+
+        model.SetCell(0, 0, "=sql (\"SELECT 1\")");
+        Check("uses SQL: a cell formula", model.UsesSql, true);
+
+        model.SetCell(0, 0, "=1");
+        Check("uses SQL: not once it is gone", model.UsesSql, false);
+
+        model.SetColumnRules(0, "=SQL(\"SELECT 2\")", null);
+        Check("uses SQL: a column formula", model.UsesSql, true);
     }
 
     private static GridModel Sheet(string[] columns, params string[][] rows)

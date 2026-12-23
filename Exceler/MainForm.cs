@@ -6,7 +6,7 @@ namespace Exceler
 {
     public partial class MainForm : Form
     {
-        private const string BaseTitle = "Grid editor";
+        private const string BaseTitle = "Exceler";
         private const string DefaultHint = "Type / F2 / double-click: edit   Enter, Tab: commit   Esc: cancel   Ctrl+Z / Ctrl+Y: undo / redo   Shift+wheel: scroll sideways   =expr: formula";
         private const string TextHint = "Edit TOML directly; switch to Grid or Save to apply changes";
         private const string OpenFileFilter =
@@ -30,16 +30,7 @@ namespace Exceler
         private TabPage tabPageText;
         private readonly TextBox _textEditor;
         private readonly Font _textEditorFont = Theme.CreateMonoFont();
-        private readonly ToolStrip _toolbar;
-        private readonly ToolStripButton _newButton;
-        private readonly ToolStripButton _openButton;
-        private readonly ToolStripButton _saveButton;
-        private readonly ToolStripButton _saveAsButton;
-        private readonly ToolStripButton _closeButton;
-        private readonly ToolStripButton _executeButton;
-        private readonly ToolStripButton _sqlButton;
-        private readonly ToolStripLabel _fileLabel;
-        private readonly List<Image> _toolbarIcons = new();
+        private readonly ToolStripMenuItem _runSqlButton;
         private readonly ContextMenuStrip _gridContextMenu = new();
 
         private readonly ToolStripStatusLabel _position = new();
@@ -74,55 +65,11 @@ namespace Exceler
 
         private bool IsTextViewActive => PerspectiveTabs.SelectedTab == tabPageText;
 
-        public MainForm()
+        public MainForm(string? filePath = null)
         {
             Text = BaseTitle;
             ClientSize = new Size(960, 600);
             StartPosition = FormStartPosition.CenterScreen;
-
-            _newButton = CreateToolbarButton("New", "New file (Ctrl+N)", ToolbarIcons.CreateNew(), (_, _) => NewDocument());
-            _openButton = CreateToolbarButton("Open", "Open file (Ctrl+O)", ToolbarIcons.CreateOpen(), (_, _) => OpenDocument());
-            _saveButton = CreateToolbarButton("Save", "Save file (Ctrl+S)", ToolbarIcons.CreateSave(), (_, _) => SaveDocument());
-            _saveAsButton = CreateToolbarButton("Save As", "Save file as... (Ctrl+Shift+S)", ToolbarIcons.CreateSaveAs(), (_, _) => SaveDocumentAs());
-            _closeButton = CreateToolbarButton("Close", "Close file (Ctrl+W)", ToolbarIcons.CreateClose(), (_, _) => CloseDocument());
-            _executeButton = new ToolStripButton("Execute SQL", null, (_, _) => ExecuteSql())
-            {
-                DisplayStyle = ToolStripItemDisplayStyle.Text,
-                ToolTipText = "Run the queries of the SQL() formulas, in STEP order (F9)",
-                Margin = new Padding(1, 1, 2, 1)
-            };
-            _sqlButton = new ToolStripButton("Run SQL", null, (_, _) => OpenSqlDialog())
-            {
-                DisplayStyle = ToolStripItemDisplayStyle.Text,
-                ToolTipText = "Run SQL against a saved-state memory snapshot",
-                Margin = new Padding(1, 1, 2, 1)
-            };
-            _fileLabel = new ToolStripLabel
-            {
-                Alignment = ToolStripItemAlignment.Right,
-                ForeColor = SystemColors.GrayText,
-                AutoToolTip = false
-            };
-
-            _toolbar = new ToolStrip
-            {
-                Dock = DockStyle.Top,
-                GripStyle = ToolStripGripStyle.Hidden,
-                Padding = new Padding(4, 2, 6, 2)
-            };
-            _toolbar.Items.AddRange(new ToolStripItem[]
-            {
-                _newButton,
-                _openButton,
-                _saveButton,
-                _saveAsButton,
-                new ToolStripSeparator(),
-                _closeButton,
-                new ToolStripSeparator(),
-                _executeButton,
-                _sqlButton,
-                _fileLabel
-            });
 
             _textEditor = new TextBox
             {
@@ -185,10 +132,12 @@ namespace Exceler
             Controls.Add(PerspectiveTabs);
             Controls.Add(_formulasSplitter); // left of the formulas panel
             Controls.Add(_formulasPanel);
-            Controls.Add(_validationBanner); // under the toolbar, above both views of the table
-            Controls.Add(_toolbar);
+            Controls.Add(_validationBanner); // under the menu, above both views of the table
             MainMenuStrip = CreateMenu();
-            Controls.Add(MainMenuStrip); // added after the toolbar, so it sits above it
+            // The one command worth a click of its own, on the menu bar so that it takes no row from the table.
+            _runSqlButton = new ToolStripMenuItem("\u25B6 Run SQL (F9)", null, (_, _) => ExecuteSql()) { Enabled = false };
+            MainMenuStrip.Items.Add(_runSqlButton);
+            Controls.Add(MainMenuStrip);
             Controls.Add(_tableTabs);
             Controls.Add(status);
 
@@ -216,31 +165,11 @@ namespace Exceler
                 _textEditorFont.Dispose();
                 _helpBoldFont?.Dispose();
                 _gridContextMenu.Dispose();
-                foreach (var icon in _toolbarIcons)
-                    icon.Dispose();
-                _toolbarIcons.Clear();
             };
 
-            string databasePath = Path.Combine(AppContext.BaseDirectory, "file.xlrs");
-            try
-            {
-                if (!File.Exists(databasePath))
-                {
-                    string legacyPath = Path.Combine(AppContext.BaseDirectory, "file.sqlite");
-                    if (File.Exists(legacyPath))
-                        databasePath = legacyPath;
-                    else
-                        SampleDatabase.Create(databasePath);
-                }
-
-                LoadDatabaseFile(databasePath);
-            }
-            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidDataException or FormatException or CsTomlSerializeException)
-            {
-                SetClosedState();
-                MessageBox.Show(this, $"Could not initialize or read the database:\n{ex.Message}", "Database error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            // Like any document program: the file it was asked to open, otherwise a new untitled one.
+            if (filePath == null || !TryOpenFile(filePath))
+                NewDocument();
 
             UpdateFileUiState();
             UpdateStatus();
@@ -303,19 +232,6 @@ namespace Exceler
                 return;
             }
             base.OnFormClosing(e);
-        }
-
-        private ToolStripButton CreateToolbarButton(string text, string toolTip, Image icon, EventHandler onClick)
-        {
-            _toolbarIcons.Add(icon);
-            var button = new ToolStripButton(text, icon, onClick)
-            {
-                DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
-                TextImageRelation = TextImageRelation.ImageBeforeText,
-                ToolTipText = toolTip,
-                Margin = new Padding(1, 1, 2, 1)
-            };
-            return button;
         }
 
         private void PerspectiveTabs_Selecting(object? sender, TabControlCancelEventArgs e)
@@ -423,15 +339,29 @@ namespace Exceler
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
             if (!ConfirmDiscardOrSave()) return;
 
+            if (TryOpenFile(dialog.FileName))
+                FocusActiveView();
+        }
+
+        /// <summary>Opens a file as the current document; says why and returns false when it can't be read.</summary>
+        private bool TryOpenFile(string path)
+        {
             try
             {
-                LoadDatabaseFile(dialog.FileName);
-                FocusActiveView();
+                // A missing file would otherwise be created empty by SQLite.
+                string fullPath = Path.GetFullPath(path);
+                if (!File.Exists(fullPath))
+                    throw new FileNotFoundException($"The file \"{fullPath}\" does not exist.");
+
+                LoadDatabaseFile(fullPath);
+                RememberFile(fullPath);
+                return true;
             }
-            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidDataException or FormatException or CsTomlSerializeException)
+            catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidDataException or FormatException or CsTomlSerializeException or ArgumentException or NotSupportedException)
             {
                 MessageBox.Show(this, $"Could not open the file:\n{ex.Message}", "Open error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
             }
         }
 
@@ -974,7 +904,7 @@ namespace Exceler
             }
             catch (SQLiteException ex)
             {
-                MessageBox.Show(this, $"Could not run the queries:\n{ex.Message}", "Execute SQL",
+                MessageBox.Show(this, $"Could not run the queries:\n{ex.Message}", "Run SQL",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
@@ -988,7 +918,7 @@ namespace Exceler
             UpdateStatus();
 
             if (result.Queries == 0)
-                MessageBox.Show(this, "There are no SQL() formulas to run.", "Execute SQL",
+                MessageBox.Show(this, "There are no SQL() formulas to run.", "Run SQL",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             else
                 _hint.Text = result.Describe();
@@ -1008,6 +938,7 @@ namespace Exceler
                 _currentFilePath = targetPath;
                 _isDirty = false;
                 _restore = null;
+                RememberFile(targetPath);
                 UpdateFileUiState();
                 return true;
             }
@@ -1198,7 +1129,7 @@ namespace Exceler
                 if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
                     return dir;
             }
-            return AppContext.BaseDirectory;
+            return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         }
 
         private void ShowSelectedTable()
@@ -1214,39 +1145,21 @@ namespace Exceler
 
         private void UpdateFileUiState()
         {
-            _saveButton.Enabled = _hasOpenDocument;
-            _saveAsButton.Enabled = _hasOpenDocument;
-            _closeButton.Enabled = _hasOpenDocument;
-            _sqlButton.Enabled = _hasOpenDocument;
-            _executeButton.Enabled = _hasOpenDocument;
             _tableTabs.AllowCreate = _hasOpenDocument;
             _formulasPanel.Enabled = _hasOpenDocument && CurrentModel != null;
 
             string dirtyMark = _isDirty ? "*" : "";
             if (!_hasOpenDocument)
-            {
                 Text = BaseTitle;
-                _fileLabel.Text = "No file open";
-                _fileLabel.ToolTipText = string.Empty;
-            }
-            else if (_currentFilePath == null)
-            {
-                Text = $"Untitled{dirtyMark} - {BaseTitle}";
-                _fileLabel.Text = $"Untitled{dirtyMark}";
-                _fileLabel.ToolTipText = "Unsaved new file";
-            }
             else
-            {
-                string fileName = Path.GetFileName(_currentFilePath);
-                Text = $"{fileName}{dirtyMark} - {BaseTitle}";
-                _fileLabel.Text = $"{fileName}{dirtyMark}";
-                _fileLabel.ToolTipText = _currentFilePath;
-            }
+                Text = $"{(_currentFilePath == null ? "Untitled" : Path.GetFileName(_currentFilePath))}{dirtyMark} - {BaseTitle}";
         }
 
         private void UpdateStatus()
         {
             UpdateStatusText();
+            // Greyed out while there is nothing for it to run. Each model caches its answer until it changes.
+            _runSqlButton.Enabled = _hasOpenDocument && CollectTables().Any(t => t.Model.UsesSql);
             // Checking is cached by the model, so this costs nothing until something changes.
             _validationBanner.Show(CurrentModel?.GetValidationReport() ?? ValidationReport.Passed);
 
@@ -1282,7 +1195,7 @@ namespace Exceler
             if (!_hasOpenDocument)
             {
                 _position.Text = "No file open";
-                _hint.Text = "Click New or Open to get started.";
+                _hint.Text = "Choose New or Open on the File menu to get started.";
                 return;
             }
 
