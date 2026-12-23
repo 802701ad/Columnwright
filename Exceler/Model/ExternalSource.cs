@@ -9,7 +9,7 @@ namespace Exceler;
 /// </summary>
 internal sealed record ExternalSource
 {
-    public static readonly string[] Formats = { "json", "xml", "toml" };
+    public static readonly string[] Formats = { "json", "xml", "toml", "csv" };
     public static readonly string[] Layouts = { "records", "table", "keyed", "arrays" };
     public static readonly string[] Modes = { "upsert", "add", "purge" };
 
@@ -17,7 +17,7 @@ internal sealed record ExternalSource
     public string Source { get; init; } = string.Empty;
     public string Format { get; init; } = "json";
 
-    /// <summary>How JSON data is arranged; not used for XML or TOML.</summary>
+    /// <summary>How JSON data is arranged; not used for XML, TOML or CSV.</summary>
     public string Layout { get; init; } = "records";
 
     /// <summary>The path to the data: "Results.series[0].data" in JSON, the repeating element in XML.</summary>

@@ -1,7 +1,8 @@
-using System.Data.SQLite;
+﻿using System.Data.SQLite;
 using System.Globalization;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Exceler;
 
@@ -11,12 +12,18 @@ namespace Exceler;
 /// </summary>
 internal sealed record PullResult(string Table, GridModel? Model, int Added, int Changed, int Removed, string? Error)
 {
+    /// <summary>What was asked for and received, if the pull got that far.</summary>
+    public Exchange? Exchange { get; init; }
+
     public static PullResult Refused(string table, string error) => new(table, null, 0, 0, 0, error);
 
     public string Describe() => Error == null
         ? $"{Table}: {Added:N0} added, {Changed:N0} changed, {Removed:N0} removed"
         : $"{Table}: not pulled. {Error}";
 }
+
+/// <summary>What a table being pulled is doing now.</summary>
+internal sealed record PullStatus(string Table, string Text, PullResult? Result = null);
 
 /// <summary>Pulls a table's rows from its <see cref="ExternalSource"/>.</summary>
 internal static class ExternalPull
@@ -41,8 +48,11 @@ internal static class ExternalPull
 
     /// <summary>
     /// The text at a URL (a plain GET) or in a file. A relative path starts from <paramref name="databaseFolder"/>.
+    /// With <paramref name="ansiFallback"/> (for CSV), text of no stated character set that isn't UTF-8 is read as
+    /// Windows-1252, as an imported file is.
     /// </summary>
-    public static async Task<string> FetchAsync(string location, string? databaseFolder)
+    public static async Task<string> FetchAsync(string location, string? databaseFolder, bool ansiFallback = false,
+        CancellationToken cancel = default, Exchange? record = null)
     {
         if (location.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             location.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
@@ -53,15 +63,34 @@ internal static class ExternalPull
             {
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = MaxBytes };
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("Exceler/1.0");
-                using var response = await client.GetAsync(location).ConfigureAwait(false);
+                using var request = new HttpRequestMessage(HttpMethod.Get, location);
+                foreach (var header in client.DefaultRequestHeaders) request.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                record?.Request(request);
+                using var response = await client.SendAsync(request, cancel).ConfigureAwait(false);
+                record?.Response(response);
                 if (!response.IsSuccessStatusCode)
-                    throw new IOException($"{shown} answered {(int)response.StatusCode} {response.ReasonPhrase}.");
-                var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                return Decode(bytes, response.Content.Headers.ContentType?.CharSet);
+                {
+                    // Services usually say what was wrong in the body, such as a missing or bad key.
+                    string body = Decode(await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false), null, false);
+                    record?.Body(body);
+                    throw new IOException($"{shown} answered {(int)response.StatusCode} {response.ReasonPhrase}." +
+                        Explanation(body, location));
+                }
+                var bytes = await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
+                string text = Decode(bytes, response.Content.Headers.ContentType?.CharSet, ansiFallback);
+                record?.Body(text);
+                return text;
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException)
             {
-                string why = ex is TaskCanceledException ? "it took too long to answer" : ex.Message;
+                cancel.ThrowIfCancellationRequested(); // stopped by the user, not timed out
+                string why = ex is TaskCanceledException
+                    ? "no answer within 30 seconds. Some websites don't answer programs, only browsers: use the site's " +
+                      "data API if it has one, or download the file and give its path as the source."
+                    : ex.InnerException is { } inner && !ex.Message.Contains(inner.Message, StringComparison.Ordinal)
+                        ? $"{ex.Message} {inner.Message}"
+                        : ex.Message;
+                record?.Failed($"No complete response: {why}");
                 throw new IOException($"Could not read {shown}: {why}", ex);
             }
         }
@@ -73,21 +102,119 @@ internal static class ExternalPull
             location = Path.Combine(databaseFolder, location);
         }
         var file = new FileInfo(Path.GetFullPath(location));
+        record?.File(file.FullName);
         if (!file.Exists) throw new IOException($"There is no file {file.FullName}.");
         if (file.Length > MaxBytes) throw new IOException($"{file.FullName} is larger than 50 MB.");
-        return Decode(await File.ReadAllBytesAsync(file.FullName).ConfigureAwait(false), null);
+        string contents = Decode(await File.ReadAllBytesAsync(file.FullName, cancel).ConfigureAwait(false), null, ansiFallback);
+        record?.Body(contents);
+        return contents;
+    }
+
+    /// <summary>
+    /// Pulls the named tables, each on its own: one that fails or is cancelled leaves the others as they are. Sources are
+    /// read at once and each is merged as it arrives, except that a table waits for those it links to, so that their new
+    /// rows can be linked. Cancelling keeps what was already merged. <paramref name="tables"/> is not changed.
+    /// </summary>
+    /// <returns>A result for every name, in the order given.</returns>
+    public static async Task<List<PullResult>> RunAsync(IReadOnlyList<TableEntry> tables, IReadOnlyList<string> names,
+        string? databaseFolder, IProgress<PullStatus>? progress = null, CancellationToken cancel = default)
+    {
+        var current = tables.ToList();
+        var exchanges = names.ToDictionary(name => name, _ => new Exchange());
+        var reads = names.ToDictionary(name => name, name => ReadAsync(current.Single(t => t.Name == name)));
+        var results = new Dictionary<string, PullResult>();
+        var pending = names.ToList();
+
+        bool Waits(string name) => current.Single(t => t.Name == name).Model.Columns.Any(c =>
+            c.Format is { IsLink: true } link && pending.Any(other => other != name &&
+                string.Equals(other, link.Format, StringComparison.OrdinalIgnoreCase)));
+
+        while (pending.Count > 0)
+        {
+            string? next = pending.FirstOrDefault(n => reads[n].IsCompleted && (cancel.IsCancellationRequested || !Waits(n)));
+            if (next == null)
+            {
+                var reading = pending.Select(n => reads[n]).Where(r => !r.IsCompleted).ToList();
+                if (reading.Count > 0)
+                {
+                    await Task.WhenAny(reading).ConfigureAwait(false);
+                    continue;
+                }
+                next = pending[0]; // tables that link to each other
+            }
+
+            var (text, error) = await reads[next].ConfigureAwait(false);
+            PullResult result;
+            if (cancel.IsCancellationRequested) result = PullResult.Refused(next, "Cancelled.");
+            else if (text == null) result = PullResult.Refused(next, error!);
+            else
+            {
+                progress?.Report(new(next, "Merging and checking..."));
+                try { result = Apply(current, next, text); }
+                catch (Exception ex) { result = PullResult.Refused(next, "Unexpected error:\n" + ex); }
+            }
+
+            result = result with { Exchange = exchanges[next] };
+            pending.Remove(next);
+            results[next] = result;
+            if (result.Model != null)
+                current[current.FindIndex(t => t.Name == next)] = new TableEntry(next, result.Model);
+            progress?.Report(new(next,
+                result.Model != null ? "Pulled" : cancel.IsCancellationRequested ? "Cancelled" : "Failed", result));
+        }
+        return names.Select(n => results[n]).ToList();
+
+        async Task<(string? Text, string? Error)> ReadAsync(TableEntry table)
+        {
+            try
+            {
+                string location = ResolveSource(table.Model);
+                bool csv = table.Model.External!.Format == "csv";
+                progress?.Report(new(table.Name, "Reading the source..."));
+                // Off this thread and abandoned on cancel: opening a file on a share that is gone can block for long.
+                string text = await Task.Run(() => FetchAsync(location, databaseFolder, csv, cancel, exchanges[table.Name]), cancel)
+                    .WaitAsync(cancel).ConfigureAwait(false);
+                progress?.Report(new(table.Name, $"Read {text.Length:N0} characters"));
+                return (text, null);
+            }
+            catch (OperationCanceledException)
+            {
+                return (null, "Cancelled.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+                                           or ArgumentException or NotSupportedException)
+            {
+                return (null, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                return (null, "Unexpected error:\n" + ex);
+            }
+        }
+    }
+    /// <summary>What a server said along with an error, as a short line of text, without any key it repeats back.</summary>
+    private static string Explanation(string body, string location)
+    {
+        string text = Regex.Replace(body, @"<(script|style)\b.*?</\1\s*>|<[^>]*>", " ",
+            RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        foreach (Match value in Regex.Matches(location, @"[?&][^=&#]*=([^&#]{6,})"))
+            text = text.Replace(value.Groups[1].Value, ExternalSource.Hidden);
+        text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (text.Length == 0) return string.Empty;
+        return "\nThe server said: " + (text.Length > 400 ? text[..400] + "..." : text);
     }
 
     /// <summary>By the byte order mark, else the character set the server named, else UTF-8.</summary>
-    private static string Decode(byte[] bytes, string? charset)
+    private static string Decode(byte[] bytes, string? charset, bool ansiFallback)
     {
-        Encoding encoding = Encoding.UTF8;
+        Encoding? named = null;
         if (!string.IsNullOrWhiteSpace(charset))
         {
-            try { encoding = Encoding.GetEncoding(charset.Trim('"', ' ')); }
-            catch (ArgumentException) { /* an unknown name: UTF-8 */ }
+            try { named = Encoding.GetEncoding(charset.Trim('"', ' ')); }
+            catch (ArgumentException) { /* an unknown name: as if none were given */ }
         }
-        using var reader = new StreamReader(new MemoryStream(bytes), encoding, detectEncodingFromByteOrderMarks: true);
+        if (named == null && ansiFallback) return CsvImport.Decode(bytes);
+        using var reader = new StreamReader(new MemoryStream(bytes), named ?? Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();
     }
 
@@ -97,12 +224,14 @@ internal static class ExternalPull
     /// </summary>
     public static PullResult Apply(IReadOnlyList<TableEntry> tables, string tableName, string text)
     {
+        string from = string.Empty; // where the data came from, for messages
         try
         {
             var before = AiEdits.Copy(tables);
             var target = before.Single(t => t.Name == tableName).Model;
             if (target.External is not { } source) return PullResult.Refused(tableName, "It has no external source.");
             if (source.Check() is { } problem) return PullResult.Refused(tableName, problem);
+            from = $"\nSource: {source.RedactedSource()} (read as {source.Format})";
             RowIds.Ensure(target); // rows are told apart by ID when the rules are compared
 
             var incoming = Shape(FeedReader.Read(text, source), source, target.SharedFunctionDefinitions);
@@ -118,9 +247,11 @@ internal static class ExternalPull
         }
         catch (Exception ex) when (ex is FormatException or SQLiteException or InvalidOperationException)
         {
-            return PullResult.Refused(tableName, ex.Message);
+            return PullResult.Refused(tableName, ex.Message + from);
         }
     }
+
+    private static string Supplied(IReadOnlyList<string> names) => "\nThe columns there are: " + string.Join(", ", names);
 
     /// <summary>Applies 'where' and [external.columns] to what was read.</summary>
     private static Feed Shape(Feed feed, ExternalSource source, IReadOnlyList<KeyValuePair<string, string>> functions)
@@ -142,7 +273,8 @@ internal static class ExternalPull
             kept = kept.Where(r =>
             {
                 if (values[r].TryGetNumber(out double number)) return number != 0;
-                throw new FormatException($"'where' gives {values[r].ToDisplay()} on row {r + 1} of the data: {values[r].Detail}");
+                throw new FormatException($"'where' gives {values[r].ToDisplay()} on row {r + 1} of the data: {values[r].Detail}" +
+                    Supplied(feed.Columns));
             }).ToList();
             if (kept.Count == 0) throw new FormatException("'where' leaves no rows.");
         }
@@ -155,7 +287,8 @@ internal static class ExternalPull
             return kept.Select(r =>
             {
                 if (values[r].IsError)
-                    throw new FormatException($"Column '{column.Key}' on row {r + 1} of the data: {values[r].ToDisplay()} {values[r].Detail}");
+                    throw new FormatException($"Column '{column.Key}' on row {r + 1} of the data: {values[r].ToDisplay()} {values[r].Detail}" +
+                        Supplied(feed.Columns));
                 string value = values[r].ToDisplay();
                 return value.StartsWith('=') ? "=" + value : value;
             }).ToList();
@@ -171,7 +304,8 @@ internal static class ExternalPull
         var supplied = new HashSet<string>(incoming.Columns, StringComparer.OrdinalIgnoreCase);
         if (source.Fields.FirstOrDefault(f => !supplied.Contains(f)) is { } gone)
             throw new FormatException(
-                $"The source no longer has the column '{gone}'. If that is intended, remove it from 'fields' in [external].");
+                $"The source no longer has the column '{gone}'. If that is intended, remove it from 'fields' in [external]." +
+                Supplied(incoming.Columns));
 
         var oldRows = Enumerable.Range(0, target.RowCount).Where(r => !target.IsBlankRow(r)).ToList();
 
@@ -213,7 +347,8 @@ internal static class ExternalPull
         {
             int i = Enumerable.Range(0, incoming.Columns.Count)
                 .FirstOrDefault(i => string.Equals(incoming.Columns[i], name, StringComparison.OrdinalIgnoreCase), -1);
-            return i >= 0 ? i : throw new FormatException($"The {what} column '{name}' is not one the source supplies.");
+            return i >= 0 ? i : throw new FormatException(
+                $"The {what} column '{name}' is not one the source supplies." + Supplied(incoming.Columns));
         }).ToArray();
 
         var key = KeyColumns(source.Key, "key");
@@ -331,7 +466,8 @@ internal static class ExternalPull
     {
         var columns = names.Select(name => model.ResolveColumn(name) is var c && c >= 0
             ? c
-            : throw new FormatException($"'order' names '{name}', which is not a column.")).ToArray();
+            : throw new FormatException($"'order' names '{name}', which is not a column." +
+                Supplied(model.Columns.Select(x => x.Header).ToList()))).ToArray();
 
         var rows = Enumerable.Range(0, model.RowCount)
             .Select(r => (

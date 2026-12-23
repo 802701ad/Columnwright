@@ -227,11 +227,11 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 ### Pull an external table
 
-`ExternalSource` (`Model/ExternalSource.cs`) holds a table's `[external]` settings; `GridModel.External` carries it, the Text view reads and writes it, and `table_meta` stores that same TOML in section `external`. `MainForm.External.cs` resolves each source, fetches them all with the window disabled, and calls `ExternalPull.Apply` for each table.
+`ExternalSource` (`Model/ExternalSource.cs`) holds a table's `[external]` settings; `GridModel.External` carries it, the Text view reads and writes it, and `table_meta` stores that same TOML in section `external`. `MainForm.External.cs` resolves each source, and runs `ExternalPull.RunAsync` (fetch all at once, `Apply` each table as it arrives, after any it links to) on a copy of the workbook, off the UI thread, behind the modal `PullDialog`.
 
 `ExternalPull.Apply` changes nothing. It copies the workbook (`AiEdits.Copy`), reads the text into fields and rows (`Data/FeedReader.cs`), applies `where` and `[external.columns]`, merges into a clone of the table by key, sorts, gives out IDs, then compares validation failures before and after. The window puts the returned models in place through `RunReversibly`, so Ctrl+Z works.
 
-To add a format or a JSON layout, add it to `ExternalSource.Formats` or `Layouts` and give `FeedReader` a method returning rows of (name, value) pairs. Escaping, blank markers and column naming happen there for all of them.
+To add a format or a JSON layout, add it to `ExternalSource.Formats` or `Layouts` and give `FeedReader` a method returning rows of (name, value) pairs. Escaping, blank markers and column naming happen there for all of them. CSV reuses `Model/DelimitedText.cs`, the parser behind file import.
 
 ---
 

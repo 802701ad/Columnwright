@@ -1,4 +1,4 @@
-# Exceler User Guide
+﻿# Exceler User Guide
 
 Exceler is a table editor for SQLite database files, with spreadsheet-style formulas: Excel, and then some. You open a database, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the demonstration file, built entirely from the program's core functions.
 
@@ -907,7 +907,7 @@ Crystal Reports reads SQLite through an ODBC driver, which you install separatel
 
 ## External tables: pulling from a file or a URL
 
-An **external table** is an ordinary table that also knows where its rows come from. Nothing is read until you ask: **Data → Pull Current Table** or **Pull All**. Opening a file never pulls.
+An **external table** is an ordinary table that also knows where its rows come from. Nothing is read until you ask: **Data → Pull Current Table** or **Pull All**. Opening a file never pulls. A pull window shows what each table is doing, then what came of it, and stays open until you close it. Errors there can be selected and copied; **Copy** (or Ctrl+C with nothing selected) takes the whole report. Each table succeeds or fails on its own. **Cancel** (or Esc) stops the rest and keeps the tables already pulled. The **Request / Response** tab shows what was sent and what came back for the table picked in the list, with likely keys and cookies hidden unless you check **Show keys and cookies**.
 
 **Setting one up:** add a table (or pick one), choose **Table → External Source...**, fill in the source and **OK**, then pull. The same settings appear in the Text view:
 
@@ -930,7 +930,7 @@ CPI = "value"
 | Setting | Meaning |
 |---|---|
 | `source` | A URL (a plain GET) or a file path. A relative path starts from the database's folder. Starting with `=`, it is a formula using built-in and Library functions, such as `="feeds/" \|\| Symbol() \|\| ".json"`; `URLENCODE` makes a value safe for a URL. |
-| `format` | `json`, `xml` or `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored). |
+| `format` | `json`, `xml`, `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). `layout` and `rows` don't apply to CSV. |
 | `layout` | JSON only: `records` (an array of objects), `table` (`columns` and `rows` arrays), `keyed` (an object whose names become a `Key` column) or `arrays` (one array per column). |
 | `rows` | The path to the data: `a.b[0].c` in JSON, the repeating element (`items/item`) in XML. |
 | `where` | A condition on the incoming fields; other rows are left out. |
@@ -940,6 +940,22 @@ CPI = "value"
 | `mode` | `upsert`: update rows with the same key, add the rest (needs a key). `add`: add only new keys (without a key, every row). `purge`: replace the rows; where the key matches, the ID and your own columns are kept. |
 | `[external.columns]` | Optional. Each column is a formula over the incoming fields. Without it, every field is imported under its own name; nested ones are named like `quote.close`. |
 | `fields` | Written by Exceler: what the last pull supplied. A pull that lacks one of these is refused. |
+
+**Example: CPI from FRED.** Use FRED's API (it needs a [free key](https://fred.stlouisfed.org/docs/api/api_key.html)); the website's download links don't answer Exceler.
+
+```toml
+[external]
+source = "https://api.stlouisfed.org/fred/series/observations?series_id=CPIAUCSL&file_type=json&api_key=YOUR_KEY"
+format = "json"
+rows = "observations"
+nulls = ["."]
+key = ["Date"]
+mode = "upsert"
+
+[external.columns]
+Date = "date"
+CPI = "value"
+```
 
 **What a pull guarantees**
 

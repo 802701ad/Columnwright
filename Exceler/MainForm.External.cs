@@ -46,54 +46,27 @@ namespace Exceler
             Pull(names);
         }
 
-        /// <summary>Reads every source first, then merges the tables one by one; each succeeds or fails on its own.</summary>
-        private async void Pull(IReadOnlyList<string> names)
+        /// <summary>Pulls behind a status window, then puts what succeeded in place as one step that can be undone.</summary>
+        private void Pull(IReadOnlyList<string> names)
         {
             if (_pulling) return;
 
-            var tables = CollectTables().ToList();
+            // The pull works on a copy: the window goes on painting the real tables while it runs on another thread.
+            var tables = AiEdits.Copy(CollectTables().ToList());
             string? folder = _currentFilePath == null ? null : Path.GetDirectoryName(Path.GetFullPath(_currentFilePath));
-            var results = new List<PullResult>();
 
-            // The window is disabled while waiting, so that nothing changes under the merge.
+            // The window reports on each table and stays open until it is closed.
+            List<PullResult> results;
             _pulling = true;
-            Enabled = false;
-            UseWaitCursor = true;
-            _hint.Text = "Pulling...";
             try
             {
-                var reads = names.Select(async name =>
-                {
-                    try
-                    {
-                        var model = tables.Single(t => t.Name == name).Model;
-                        string location = ExternalPull.ResolveSource(model);
-                        return (Name: name, Text: (string?)await ExternalPull.FetchAsync(location, folder), Error: (string?)null);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
-                                                   or ArgumentException or NotSupportedException)
-                    {
-                        return (Name: name, Text: (string?)null, Error: (string?)ex.Message);
-                    }
-                }).ToList();
-
-                foreach (var (name, text, error) in await Task.WhenAll(reads))
-                {
-                    var result = text == null ? PullResult.Refused(name, error!) : ExternalPull.Apply(tables, name, text);
-                    results.Add(result);
-                    if (result.Model != null) // later tables are checked against this one as pulled
-                        tables[tables.FindIndex(t => t.Name == name)] = new TableEntry(name, result.Model);
-                }
+                results = PullDialog.Run(this, names,
+                    (progress, cancel) => ExternalPull.RunAsync(tables, names, folder, progress, cancel));
             }
             finally
             {
                 _pulling = false;
-                Enabled = true;
-                UseWaitCursor = false;
-                _hint.Text = DefaultHint;
             }
-            if (IsDisposed) return;
-
             var pulled = results.Where(r => r.Model != null).ToList();
             if (pulled.Count > 0)
                 RunReversibly("Pull", () =>
@@ -102,12 +75,6 @@ namespace Exceler
                         ReplaceModel(result.Table, result.Model!);
                 });
             FocusActiveView();
-
-            bool failed = pulled.Count < results.Count;
-            string summary = string.Join("\n\n", results.Select(r => r.Describe()));
-            if (pulled.Count > 0) summary += "\n\nCtrl+Z undoes the pull, until you change something else.";
-            MessageBox.Show(this, summary, "Pull", MessageBoxButtons.OK,
-                failed ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
 
         private void ReplaceModel(string name, GridModel model)

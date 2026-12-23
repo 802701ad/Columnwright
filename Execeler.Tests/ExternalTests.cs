@@ -1,4 +1,4 @@
-namespace Exceler;
+﻿namespace Exceler;
 
 /// <summary>Tests for external tables: reading feeds, merging them, validation, ID formulas and saving the settings.</summary>
 internal static class ExternalTests
@@ -15,6 +15,114 @@ internal static class ExternalTests
         Shaping();
         Persistence();
         Fetching();
+        Messages();
+        Running();
+        Exchanges();
+    }
+
+    private static void Exchanges()
+    {
+        using var listener = new System.Net.HttpListener();
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        string host = $"localhost:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}";
+        probe.Stop();
+        listener.Prefixes.Add($"http://{host}/");
+        listener.Start();
+        var serve = Task.Run(async () =>
+        {
+            var context = await listener.GetContextAsync();
+            context.Response.StatusCode = 400;
+            context.Response.Headers.Add("Set-Cookie", "session=abc");
+            var bytes = System.Text.Encoding.UTF8.GetBytes("bad key SECRET123");
+            context.Response.OutputStream.Write(bytes);
+            context.Response.Close();
+        });
+
+        var model = Existing("upsert");
+        model.External = model.External! with { Source = $"http://{host}/o?api_key=SECRET123" };
+        var result = ExternalPull.RunAsync(Doc(model), new[] { "T" }, null).GetAwaiter().GetResult()[0];
+        serve.GetAwaiter().GetResult();
+        string hidden = result.Exchange!.Describe(false), shown = result.Exchange.Describe(true);
+        Check("exchange: request and response", new[] { "GET /o?api_key=HIDDEN HTTP/1.1", "User-Agent: Exceler/1.0",
+            "HTTP/1.1 400", "bad key HIDDEN" }.All(hidden.Contains) ? "ok" : hidden, "ok");
+        Check("exchange: nothing secret", hidden.Contains("SECRET123") || hidden.Contains("session=abc"), false);
+        Check("exchange: keys on request", shown.Contains("api_key=SECRET123") && shown.Contains("session=abc"), true);
+    }
+
+    private static void Running()
+    {
+        string folder = Directory.CreateTempSubdirectory("exceler-run").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "feed.json"), Feed2);
+            var missing = Existing("upsert");
+            missing.External = missing.External! with { Source = "none.json" };
+            var tables = new List<TableEntry> { new("T", Existing("upsert")), new("U", missing) };
+            var results = ExternalPull.RunAsync(tables, new[] { "T", "U" }, folder).GetAwaiter().GetResult();
+            Check("run: one pulled, one not", string.Join(",", results.Select(r => r.Model != null)), "True,False");
+            Check("run: tables untouched", Cells(tables[0].Model, "V"), "1/2/");
+
+            results = ExternalPull.RunAsync(tables, new[] { "T" }, folder, null, new CancellationToken(true)).GetAwaiter().GetResult();
+            Check("run: cancelled before starting", results[0].Error, "Cancelled.");
+
+            // Cancelling once the first table is in keeps it.
+            tables[1] = new("U", Existing("upsert"));
+            using var stop = new CancellationTokenSource();
+            var progress = new Now(status => { if (status.Result?.Table == "T") stop.Cancel(); });
+            results = ExternalPull.RunAsync(tables, new[] { "T", "U" }, folder, progress, stop.Token).GetAwaiter().GetResult();
+            Check("run: cancel keeps what was done", results[0].Model != null && results.Count == 2, true);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>A refusal has to say enough to fix the settings; the data here is shaped like FRED's API.</summary>
+    private static void Messages()
+    {
+        const string fred = """{"count":2,"observations":[{"date":"2025-01-01","value":"319.1"},{"date":"2025-02-01","value":"."}]}""";
+
+        string Error(string data, ExternalSource source)
+        {
+            var model = Table(new[] { "A" });
+            model.External = source;
+            return ExternalPull.Apply(Doc(model), "T", data).Error ?? "no error";
+        }
+        void Says(string name, string error, params string[] parts) =>
+            Check(name, parts.All(error.Contains) ? "ok" : error, "ok");
+
+        var api = new ExternalSource { Source = "https://example.test/o?api_key=SECRET123", Mode = "purge" };
+        Says("message: where the arrays are", Error(fred, api), "count, observations", "Try setting rows to: observations", "HIDDEN");
+        Check("message: no key", Error(fred, api).Contains("SECRET123"), false);
+        Says("message: wrong path", Error(fred, api with { Rows = "data" }), "no 'data'", "observations");
+        Says("message: wrong key", Error(fred, api with { Rows = "observations", Mode = "upsert", Key = new[] { "Day" } }),
+            "'Day'", "date, value");
+        Says("message: XML for JSON", Error("<observations/>", api), "The data begins: <observations/>", "looks like XML");
+        Says("message: web page for CSV", Error("<!DOCTYPE html><p>Sign in</p>", api with { Format = "csv" }), "web page");
+        Says("message: wrong XML path", Error("<o><observation/></o>", api with { Format = "xml", Rows = "item" }),
+            "<item>", "observation");
+
+        var result = ExternalPull.Apply(Doc(Table(new[] { "A" }).Also(m => m.External = api with
+        {
+            Rows = "observations", Nulls = new[] { "." }, Mode = "upsert", Key = new[] { "Date" },
+            Columns = new[] { new KeyValuePair<string, string>("Date", "date"), new KeyValuePair<string, string>("CPI", "value") }
+        })), "T", fred);
+        Check("FRED settings in the guide work", result.Error ?? Cells(result.Model!, "Date", "CPI"),
+            "2025-01-01|319.1/2025-02-01|");
+    }
+
+    /// <summary>Progress reported on the caller's own thread, so that a test can act on it at once.</summary>
+    private sealed class Now(Action<PullStatus> report) : IProgress<PullStatus>
+    {
+        public void Report(PullStatus value) => report(value);
+    }
+
+    private static GridModel Also(this GridModel model, Action<GridModel> change)
+    {
+        change(model);
+        return model;
     }
 
     private static string Show(Feed feed) =>
@@ -45,6 +153,12 @@ internal static class ExternalTests
         Check("xml: DTD refused", Fails(() => Read("<!DOCTYPE r [<!ENTITY e \"x\">]><r><i>&e;</i></r>", "xml")), "refused");
         Check("toml", Show(Read("[columns]\na = { formula = \"1\" }\n[[rows]]\na = \"==x\"\nb = \"=1\"\n", "toml")),
             "a|b: ==x|==1");
+        Check("csv", Show(Read("\r\nid,name,note\r\n1,\"Smith, A\",\"two\nlines\"\r\n\r\n2,=1+1\r\n", "csv")),
+            "Source ID|name|note: 1|Smith, A|two\nlines/2|==1+1|");
+        Check("csv: semicolons", Show(Read("a;b\n1,5;2", "csv")), "a|b: 1,5|2");
+        Check("csv: repeated and blank names", Show(Read("a,a,,\n1,2,3,", "csv")), "a|a 2|Column3: 1|2|3");
+        Check("csv: a value under no name", Fails(() => Read("a,b\n1,2,3", "csv")), "refused");
+        Check("csv: nothing", Show(Read("", "csv")), ": ");
     }
 
     private static GridModel Table(string[] columns, params string[][] rows)
@@ -231,6 +345,9 @@ internal static class ExternalTests
         {
             File.WriteAllText(Path.Combine(folder, "a.json"), "[]", new System.Text.UTF8Encoding(true));
             Check("relative file, BOM dropped", ExternalPull.FetchAsync("a.json", folder).GetAwaiter().GetResult(), "[]");
+
+            File.WriteAllBytes(Path.Combine(folder, "a.csv"), new byte[] { 0x61, 0x0A, 0xE9 });
+            Check("csv file in Windows-1252", ExternalPull.FetchAsync("a.csv", folder, true).GetAwaiter().GetResult(), "a\n\u00E9");
 
             string Why(string location, string? from)
             {
