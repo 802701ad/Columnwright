@@ -23,8 +23,8 @@ namespace Exceler
         private readonly GridEditor _grid = new() { Dock = DockStyle.Fill };
         private readonly SheetTabBar _tableTabs = new() { Dock = DockStyle.Bottom };
         private readonly ValidationBanner _validationBanner = new() { Dock = DockStyle.Top };
-        private readonly ValuesPanel _valuesPanel = new();
-        private readonly Splitter _valuesSplitter = new() { Dock = DockStyle.Right, Width = 4, MinSize = 180, MinExtra = 240 };
+        private readonly FormulasPanel _formulasPanel = new();
+        private readonly Splitter _formulasSplitter = new() { Dock = DockStyle.Right, Width = 4, MinSize = 180, MinExtra = 240 };
         private TabControl PerspectiveTabs;
         private TabPage tabPageGrid;
         private TabPage tabPageText;
@@ -183,8 +183,8 @@ namespace Exceler
 
             // Fill control first, edge-docked controls afterward.
             Controls.Add(PerspectiveTabs);
-            Controls.Add(_valuesSplitter); // left of the values panel
-            Controls.Add(_valuesPanel);
+            Controls.Add(_formulasSplitter); // left of the formulas panel
+            Controls.Add(_formulasPanel);
             Controls.Add(_validationBanner); // under the toolbar, above both views of the table
             Controls.Add(_toolbar);
             MainMenuStrip = CreateMenu();
@@ -192,11 +192,11 @@ namespace Exceler
             Controls.Add(_tableTabs);
             Controls.Add(status);
 
-            _valuesSplitter.Visible = _valuesPanel.Expanded;
-            _valuesPanel.ExpandedChanged += (_, _) => _valuesSplitter.Visible = _valuesPanel.Expanded;
-            _valuesPanel.AddRequested += (_, _) => AddValue();
-            _valuesPanel.EditRequested += (_, name) => EditValue(name);
-            _valuesPanel.DeleteRequested += (_, name) => DeleteValue(name);
+            _formulasSplitter.Visible = _formulasPanel.Expanded;
+            _formulasPanel.ExpandedChanged += (_, _) => _formulasSplitter.Visible = _formulasPanel.Expanded;
+            _formulasPanel.AddRequested += (_, kind) => AddFromPanel(kind);
+            _formulasPanel.EditRequested += (_, item) => EditFromPanel(item);
+            _formulasPanel.DeleteRequested += (_, item) => DeleteFromPanel(item);
 
             _grid.CurrentCellChanged += (_, _) => UpdateStatus();
             _grid.EditingChanged += (_, _) => UpdateStatus();
@@ -265,7 +265,7 @@ namespace Exceler
                     CloseDocument();
                     return true;
                 case Keys.F4:
-                    if (_hasOpenDocument) _valuesPanel.Expanded = !_valuesPanel.Expanded;
+                    if (_hasOpenDocument) _formulasPanel.Expanded = !_formulasPanel.Expanded;
                     return true;
                 case Keys.F9:
                     ExecuteSql();
@@ -1218,7 +1218,7 @@ namespace Exceler
             _sqlButton.Enabled = _hasOpenDocument;
             _executeButton.Enabled = _hasOpenDocument;
             _tableTabs.AllowCreate = _hasOpenDocument;
-            _valuesPanel.Enabled = _hasOpenDocument && CurrentModel != null;
+            _formulasPanel.Enabled = _hasOpenDocument && CurrentModel != null;
 
             string dirtyMark = _isDirty ? "*" : "";
             if (!_hasOpenDocument)
@@ -1248,8 +1248,8 @@ namespace Exceler
             // Checking is cached by the model, so this costs nothing until something changes.
             _validationBanner.Show(CurrentModel?.GetValidationReport() ?? ValidationReport.Passed);
 
-            // Values are cached by the model too, and the panel only redraws when a result differs.
-            _valuesPanel.ShowValues(CurrentModel?.GetValueResults() ?? Array.Empty<ValueResult>());
+            // Values are cached by the model too, and the panel only redraws a list that differs.
+            RefreshFormulasPanel();
 
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;

@@ -52,6 +52,8 @@ namespace Exceler
                 Item("Column Settin&gs...", () => PromptColumnSettings(_grid.CurrentColumn), enabled: InGrid),
                 Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
                 Item("Add &Value...", AddValue, enabled: HasTable),
+                Item("Add F&unction...", AddFunction, enabled: HasTable),
+                Item("Add Ru&le...", AddRule, enabled: HasTable),
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
                 Item("Dr&op Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
@@ -70,7 +72,7 @@ namespace Exceler
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),
                 Item("&Text", () => PerspectiveTabs.SelectedTab = tabPageText),
                 new ToolStripSeparator(),
-                Item("&Values Panel", () => _valuesPanel.Expanded = !_valuesPanel.Expanded, "F4", Open));
+                Item("&Formulas Panel", () => _formulasPanel.Expanded = !_formulasPanel.Expanded, "F4", Open));
 
             var help = DropDown("&Help",
                 Item("&User Guide", ShowUserGuide, "F1"));

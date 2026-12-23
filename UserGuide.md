@@ -88,7 +88,7 @@ The demonstration file has fifteen tables, shown as tabs along the bottom of the
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The program's window is titled "Grid editor", preceded by the file name.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
-- **Values panel (right).** The narrow **Values** strip opens the table's totals and other [values](#14-values-totals-and-other-table-wide-results) (**F4**).
+- **Formulas panel (right).** The narrow strip opens three tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), and its [validation rules](#13-validations) (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
 
 ---
@@ -721,7 +721,9 @@ Rows belong to the same group when their keys are equal (numbers by value, text 
 
 Exceler's built-in functions are deliberately few: only those that can't be written in terms of others. Everything else (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `PctOfTotal`...) is an ordinary **custom function** that you can read, change and add to. Functions can live in two places.
 
-### The shared library: functions for every table
+### Adding and changing functions in the panel
+
+
 
 A table named **Library** defines functions for *every* table in the file. Each row is one function:
 
@@ -895,7 +897,9 @@ Crystal Reports reads SQLite through an ODBC driver, which you install separatel
 
 A **validation** is a rule that a table has to meet. While any rule is not met, a big red banner is shown over that table.
 
-Write rules in the table's [Text view](#7-the-text-view), in a `[validations]` section above the rows. Each line is `"what the banner should say" = "formula"`:
+Add, change and delete rules on the **Rules** tab of the panel on the right (**F4**), or with **Table → Add Rule...**. The tab shows whether each rule is met, and if not, on which rows. Undo does not cover changes made there.
+
+ Each line is `"what the banner should say" = "formula"`:
 
 ```toml
 [validations]
@@ -920,7 +924,7 @@ Status = 'Status = "open" OR Status = "closed"'
 
 A **value** is a named formula that belongs to a table as a whole, not to any row: a total, a tax rate, a grand total. They do the job of a spreadsheet's footer rows, without taking up rows or being tied to one column.
 
-They are listed in the **Values** panel on the right of the window. Click the narrow strip, press **F4**, or choose **View → Values Panel** to open or close it.
+They are listed on the **Values** tab of the panel on the right of the window. Click the narrow strip, press **F4**, or choose **View → Formulas Panel** to open or close it.
 
 | To do this | Do this |
 |---|---|
@@ -985,7 +989,7 @@ Undo does not cover changes made in the panel.
 | Ctrl+N / Ctrl+O | New / Open |
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
-| F4 | Show or hide the Values panel |
+| F4 | Show or hide the panel of values, functions and rules |
 | F9 | Execute SQL |
 
 ### In the grid (not editing)

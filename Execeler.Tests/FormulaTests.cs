@@ -52,6 +52,7 @@ public static class FormulaTests
         SqlTests.Run(Check);
         PersistenceTests.Run(Check);
         ValueTests.Run(Check);
+        DefinitionTests.Run(Check);
         AiTests.Run(Check);
         RowTests.Run(Check);
         ColumnTests.Run(Check);

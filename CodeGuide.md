@@ -100,7 +100,8 @@ Exceler/                          the application project
 └── UI/
     ├── Theme.cs                   colours and the monospace font
     ├── ValidationBanner.cs        the red banner over a table that fails its rules
-    ├── ValuesPanel.cs             the collapsible panel of named values (with ../ValueDialog.cs, ../MainForm.Values.cs)
+    ├── FormulasPanel.cs           the collapsible panel of values, functions and rules
+    │                              (with ../DefinitionDialog.cs, ../MainForm.Formulas.cs, ../MainForm.Values.cs)
     └── ToolbarIcons.cs            toolbar icons drawn in code
 
 Exceler.Tests/                    beside the app project, not inside it

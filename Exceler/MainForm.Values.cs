@@ -1,6 +1,6 @@
 namespace Exceler
 {
-    // What the values panel asks for, and "Total this column".
+    // What the panel's Values tab asks for, and "Total this column".
     public partial class MainForm
     {
         private void AddValue()
@@ -19,8 +19,9 @@ namespace Exceler
 
         private void PromptForValue(GridModel model, string title, string name, string formula, string? existing)
         {
-            var answer = ValueDialog.ShowPrompt(this, title, name, formula, (n, f) =>
+            var answer = DefinitionDialog.ShowPrompt(this, FormulaKind.Values, title, new Definition(name, formula, false), entered =>
             {
+                var (n, f, _) = entered;
                 // A value that already clashes with a column can still have its formula edited.
                 if (n != existing && model.CheckValueName(n, existing) is { } problem) return problem;
                 if (f.Length == 0) return "The formula cannot be empty.";
@@ -30,7 +31,7 @@ namespace Exceler
 
             model.DefineValue(value.Name, value.Formula, existing);
             AfterSchemaEdit();
-            _valuesPanel.Select(value.Name);
+            _formulasPanel.Select(new PanelItem(FormulaKind.Values, value.Name));
         }
 
         private void DeleteValue(string name)
@@ -69,9 +70,9 @@ namespace Exceler
                 AfterSchemaEdit();
             }
 
-            _valuesPanel.Expanded = true;
-            _valuesPanel.ShowValues(model.GetValueResults());
-            _valuesPanel.Select(name);
+            _formulasPanel.Expanded = true;
+            RefreshFormulasPanel();
+            _formulasPanel.Select(new PanelItem(FormulaKind.Values, name));
         }
     }
 }
