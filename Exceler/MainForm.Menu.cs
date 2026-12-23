@@ -16,6 +16,7 @@ namespace Exceler
                 Item("&New", NewDocument, "Ctrl+N"),
                 Item("New from Sa&mples", NewFromSamples),
                 Item("&Open...", OpenDocument, "Ctrl+O"),
+                Item("&Import CSV...", ImportCsv),
                 new ToolStripSeparator(),
                 Item("&Save", () => SaveDocument(), "Ctrl+S", Open),
                 Item("Save &As...", () => SaveDocumentAs(), "Ctrl+Shift+S", Open),
@@ -30,6 +31,7 @@ namespace Exceler
                 Item("Cu&t", () => EditCommand(Keys.Control | Keys.X, _textEditor.Cut), "Ctrl+X", HasColumn),
                 Item("&Copy", () => EditCommand(Keys.Control | Keys.C, _textEditor.Copy), "Ctrl+C", HasColumn),
                 Item("&Paste", () => EditCommand(Keys.Control | Keys.V, _textEditor.Paste), "Ctrl+V", HasColumn),
+                Item("Paste as New Ta&ble", PasteAsNewTable),
                 Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.SelectedText = string.Empty), "Del", HasColumn));
 
             var table = DropDown("&Table",
@@ -50,6 +52,7 @@ namespace Exceler
                 Item("Column Settin&gs...", () => PromptColumnSettings(_grid.CurrentColumn), enabled: InGrid),
                 Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
                 Item("Add &Value...", AddValue, enabled: HasTable),
+                Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
                 Item("Dr&op Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
 

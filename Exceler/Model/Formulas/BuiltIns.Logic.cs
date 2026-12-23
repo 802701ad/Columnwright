@@ -8,6 +8,9 @@ internal static partial class BuiltIns
         Add("IFS", 2, -1, Ifs);
         Add("SWITCH", 3, -1, Switch);
         Add("CHOOSE", 2, -1, Choose);
+        Add("COUNTBYID", 1, 1, (ev, a) => ev.Eval(a[0]) is var ids && ids.IsError
+            ? ids
+            : FormulaValue.FromNumber(GridModel.SplitLinks(ids.ToDisplay()).Count));
         Add("ISTEXT", 1, 1, (ev, a) => FormulaValue.FromBool(ev.Eval(a[0]).Kind == FormulaValue.Kinds.Text));
     }
 

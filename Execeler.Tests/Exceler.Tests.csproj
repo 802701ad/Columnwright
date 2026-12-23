@@ -39,6 +39,8 @@
     <Compile Include="RowTests.cs" />
     <Compile Include="ColumnTests.cs" />
     <Compile Include="LinkTests.cs" />
+    <Compile Include="RelationalTests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)..\Exceler\Data\CsvImport.cs" Link="Data\CsvImport.cs" />
   </ItemGroup>
 
   <ItemGroup>

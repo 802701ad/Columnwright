@@ -214,9 +214,21 @@ internal sealed class FormulaEvaluator
     {
         var id = Eval(node.Id);
         if (id.IsError) return id;
-        return _lookups == null
-            ? FormulaValue.Error(FormulaErrors.Name, "LookupByID needs a table to look in")
-            : _lookups.Lookup(id.ToDisplay(), node.Column);
+        if (_lookups == null)
+            return FormulaValue.Error(FormulaErrors.Name, "LookupByID needs a table to look in");
+        if (!node.Sum) return _lookups.Lookup(id.ToDisplay(), node.Column);
+
+        double total = 0;
+        foreach (string one in GridModel.SplitLinks(id.ToDisplay()))
+        {
+            var value = _lookups.Lookup(one, node.Column);
+            if (value.IsError) return value;
+            if (value.IsBlank) continue;
+            if (!value.TryGetNumber(out double number))
+                return FormulaValue.Error(FormulaErrors.Value, $"SumByID found '{value.ToDisplay()}' in {node.Column}, which is not a number");
+            total += number;
+        }
+        return FormulaValue.FromNumber(total);
     }
 
     // ── function calls ──────────────────────────────────────────────────

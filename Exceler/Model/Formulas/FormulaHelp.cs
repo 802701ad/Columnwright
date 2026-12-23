@@ -161,6 +161,10 @@ internal static class FormulaHelp
             return new SignatureHelp($"{LookupNode.Keyword}(", "id", ").Column",
                 "The value of a column in the row, in any table, that has this ID.");
 
+        if (call.Function.Equals(LookupNode.SumKeyword, StringComparison.OrdinalIgnoreCase))
+            return new SignatureHelp($"{LookupNode.SumKeyword}(", "ids", ").Column",
+                "The total of a column over every row in a list of linked rows.");
+
         if (FunctionCatalog.TryGet(call.Function, out var info))
         {
             int slot = call.InBy && (info.AcceptsBy || info.Name == SqlStatement.FunctionName) ? info.Parameters.Count : ArgumentSlot(info.Parameters, call.ArgumentIndex);

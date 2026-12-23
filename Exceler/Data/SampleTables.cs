@@ -22,6 +22,8 @@ internal static class SampleTables
             new("Using the library", UsingTheLibrary()),
             new("Invoice", Invoice()),
             new("Rates", Rates()),
+            new("Customers", Customers()),
+            new("Orders", Orders()),
             new("Stock", Stock()),
             new("Sales", Sales()),
             new("Reorders", Reorders()),
@@ -382,6 +384,46 @@ internal static class SampleTables
         model.AddRow("VAT", "0.23", "=TEXT(Rate, \"0%\")", "rate-vat", "The Invoice table reads this rate by its ID. IDs are normally generated; this one is typed so it can be read.");
         model.AddRow("Reduced VAT", "0.09", "=TEXT(Rate, \"0%\")", "rate-reduced", "To use this one instead, edit the VAT rate value on Invoice.");
         model.EndUpdate();
+        return model;
+    }
+
+    // ── Customers and Orders: each customer is stored once, and orders link to them ──
+
+    private static GridModel Customers()
+    {
+        var model = NewModel("Name", "City", "Orders", "Orders count", "Total Amount", "ID", "Notes");
+        model.BeginUpdate();
+        model.AddRow("Acme", "Leeds", "", "", "", "cust-acme",
+            "Each customer is stored once. Change this name and every order shows the new one.");
+        model.AddRow("Birch & Co", "York", "", "", "", "cust-birch",
+            "Orders lists the rows that link here. Double-click a name to go to it.");
+        model.AddRow("Cobalt", "Hull", "", "", "", "cust-cobalt",
+            "The count and total are column formulas: =CountByID(Orders) and =SumByID(Orders).Amount.");
+        model.EndUpdate();
+        model.SetColumnFormat(2, ColumnFormat.Backlinks("Orders", "Customer"));
+        model.SetColumnRules(3, "=CountByID(Orders)", null);
+        model.SetColumnRules(4, "=SumByID(Orders).Amount", null);
+        return model;
+    }
+
+    private static GridModel Orders()
+    {
+        var model = NewModel("Order", "Customer", "Amount", "City", "ID", "Notes");
+        (string Order, string Customer, string Amount, string Note)[] orders =
+        {
+            ("2001", "cust-acme", "120", "Customer is a link: type to choose one, or add a new one from the list."),
+            ("2002", "cust-birch", "75", "City is read through the link: =LookupByID(Customer).City."),
+            ("2003", "cust-acme", "310", "To do this to your own data, right-click a column of names and choose Make a Table from This Column."),
+            ("2004", "cust-cobalt", "48", ""),
+            ("2005", "cust-acme", "99.50", ""),
+        };
+
+        model.BeginUpdate();
+        foreach (var (order, customer, amount, note) in orders)
+            model.AddRow(order, customer, amount, "", "order-" + order, note);
+        model.EndUpdate();
+        model.SetColumnFormat(1, ColumnFormat.Link("Customers"));
+        model.SetColumnRules(3, "=LookupByID(Customer).City", null);
         return model;
     }
 

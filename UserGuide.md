@@ -30,7 +30,7 @@ This guide is organised by task. If you just want to see what it can do, start w
 
 The first time Exceler starts, it creates a demonstration database called `file.sqlite` in the same folder as the program, and opens it. From then on it opens that same file at every start. Because it is the open file, **Save writes back into it**.
 
-The demonstration file has thirteen tables, shown as tabs along the bottom of the window:
+The demonstration file has fifteen tables, shown as tabs along the bottom of the window:
 
 | Table | What it shows |
 |---|---|
@@ -40,6 +40,7 @@ The demonstration file has thirteen tables, shown as tabs along the bottom of th
 | **Library** | 71 ready-made functions (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `ZScore`...) shared by *every* table. Each is written out in plain sight, with an example and a live result. Add your own in the blank rows. |
 | **Using the library** | The library at work on a small sales ledger: dates, shares of total, changes, z-scores, running shares, conditional totals. |
 | **Invoice**, **Rates** | [Values](#14-values-totals-and-other-table-wide-results): totals, tax and constants in the panel on the right, a rate looked up from another table, a query, and a rule on the totals. |
+| **Customers**, **Orders** | [Linked tables](#names-and-links-between-tables): each customer stored once, with a count and total of their orders. |
 | **Stock**, **Sales**, **Reorders**, **Queries** | `SQL()` formulas, which show the answer to a query when you press F9 ([Running SQL](#12-running-sql)). The first three also have [validation rules](#13-validations): type `-1` into OnHand on **Stock** to see the red banner. |
 | **Reports** | Two [saved reports](#saved-reports), run from **Data → Reports...**. |
 | **Function reference** | Every built-in function with its usage, a description and a working example. |
@@ -109,6 +110,14 @@ An Exceler "file" is a SQLite database. Each **table** in the database is one sh
 - **Save** updates the existing file in place. **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
 - Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
 - Column widths and row heights are not saved; they reset when you reopen the file.
+
+### Bringing data in
+
+**File → Import CSV...** adds a CSV (or tab-separated) file as a new table. The first row gives the column names. Commas, semicolons and tabs are recognised, and every value stays text as written: one starting with `=` is not run as a formula. A column called `ID` is renamed `Source ID`, because another program's numbers would clash with [row IDs](#the-id-column).
+
+To bring in cells from a spreadsheet, copy them there and either [paste them into the grid](#copy-cut-and-paste) or choose **Edit → Paste as New Table**, which takes the first row as the column names.
+
+Dates are kept as the file writes them. Pasting into a [date column](#column-formats-dates) converts local dates; importing does not.
 
 ### Working with an AI assistant
 
@@ -185,6 +194,7 @@ Ctrl+C, Ctrl+X and Ctrl+V work on the selected cell (or on selected text while e
 
 - Pasting into another program gives the cell's **displayed** value (for a formula, its result).
 - Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too. To put one cell's formula or text into many cells of its column, use the fill handle.
+- **Pasting a block** copied from a spreadsheet fills cells to the right and below the current one, adding rows and columns as needed. Each cell is read as if typed, so names in link columns are matched and dates in date columns converted. The `ID` column and "rows that link here" columns are left alone. One **Ctrl+Z** undoes the whole paste. Exceler itself copies one cell at a time.
 
 ### Filling a column
 
@@ -294,6 +304,25 @@ To link a column to a table, open **Column Settings...**, set **Shown as** to **
 - **Formulas** see the ID: use `LookupByID(Customer).City` for the linked row's other columns. `Customer = "Acme"` would compare the ID, not the name.
 - In the Text view: `Customer = { type = "link", table = "Customers" }`, and cells hold IDs.
 
+#### Turning names you have typed into a table
+
+If a column already holds names typed by hand (a `Customer` column with "Acme" in many rows), right-click it and choose **Make a Table from This Column...** (also in the **Table** menu).
+
+- A list shows every spelling, how many rows use it, and the name it will get. Spellings that differ only in capitals are already one. Those that differ in punctuation or an ending such as "Ltd" or "Inc" are highlighted and given the same name; check them, and change any name to merge or separate rows.
+- The new table has one row per name, the column becomes a link to it, and the new table lists the rows that link to each name.
+- Naming a table that already has a **Name** column adds to it instead, matching the names it has.
+- Formulas that compared the text (`Customer = "Acme"`) need changing, because the cells now hold IDs. The dialog says how many formulas use the column.
+- **Ctrl+Z** takes it all back, as long as you have not changed anything since.
+
+#### Counting and totalling linked rows
+
+Right-click a column of linked rows ("rows that link here", or a link to several rows) and choose **Count Linked Rows**, or **Total Linked Rows** and the column to add up. Each adds a column with a formula that follows every change:
+
+| Formula | Gives |
+|---|---|
+| `=CountByID(Orders)` | How many rows the list holds |
+| `=SumByID(Orders).Amount` | The total of their Amount (blanks are skipped) |
+
 #### Several rows in one cell
 
 Set **Shown as** to **Link to several rows** for tags, children, members and the like. Linked rows are drawn as chips. The list stays open while you tick and untick, and **Esc** closes it.
@@ -325,7 +354,7 @@ The friendship is recorded on one of the two rows. So the Text view, the row tex
 #### Links in the Text view and formulas
 
 - `Friends = { type = "mutual", table = "People" }`, `Children = { type = "links", table = "People" }` and `Parents = { type = "backlinks", table = "People", column = "Children" }`.
-- Formulas, `SQL()` and Run SQL see the linked IDs separated by commas, so `Friends = ""` tests for none. There is no counting or totalling across them yet, and `LookupByID` takes one ID, so it can't follow a list.
+- Formulas, `SQL()` and Run SQL see the linked IDs separated by commas, so `Friends = ""` tests for none. `CountByID(list)` counts them and `SumByID(list).Column` totals a column of theirs; `LookupByID` takes one ID only.
 
 ---
 
@@ -515,7 +544,7 @@ An error in one cell **spreads** to every formula that uses it, so look for the 
 
 ## 9. Function reference
 
-Exceler has **83 built-in functions**: 61 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the demonstration file. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
+Exceler has **85 built-in functions**: 63 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the demonstration file. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
 
 ### Logic
 
@@ -603,6 +632,12 @@ Exceler has **83 built-in functions**: 61 ordinary ones and 22 analytic ones. Th
 | Function | What it does | Example |
 |---|---|---|
 | `SQL(query [, value, ...] [STEP n])` | The answer of a `SELECT` over your tables, filled in by Execute SQL. See [Running SQL](#12-running-sql). | `=SQL("SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?", Sku)` |
+
+### Linked rows
+
+| Function | What it does | Example |
+|---|---|---|
+| `COUNTBYID(ids)` | How many rows a list of linked rows holds. `SumByID(ids).Column` adds up a column of theirs. | `=COUNTBYID("a, b")` |
 
 ### Analytic
 
@@ -1007,7 +1042,7 @@ Undo does not cover changes made in the panel.
 - **Column widths and row heights aren't saved.**
 - **A table with zero columns isn't saved.** Every table needs at least one column.
 - **Links:** see [Names and links](#names-and-links-between-tables). A friendship (same at both ends) is stored on one of its two rows; nothing stops loops such as someone being their own grandparent; and there is no limit on how many rows a list holds.
-- **Undo covers cell edits only**, not column or table changes, and is cleared on table switches and column changes.
+- **Undo covers cell edits**, and is cleared on table switches and column changes. Importing, Paste as New Table, a paste that adds columns, Make a Table and the linked-row totals can each be undone only until you change something else or save. Other column and table changes can't be undone.
 - **Whole tables are held in memory.** Very large files take memory in proportion to their size.
 - **Analytic functions can't refer to their own column** (see [section 10](#10-analytic-functions-looking-at-other-rows)), so recurrences like `previous balance + amount` need `RUNNING_SUM`.
 - **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.

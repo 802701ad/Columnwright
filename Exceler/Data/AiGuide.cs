@@ -16,7 +16,7 @@ internal static class AiGuide
         - A cell is text; it is a formula if it starts with one = ("==x" is the literal "=x").
         - Columns of the same row are named: Qty, [Unit price] (brackets for spaces, symbols or a leading digit). No A1 references or ranges. A table's values are also used by name; a column of that name wins.
         - Literals: 12.5, "text" ("" for a quote). Operators: + - * / ^, || joins text (no &), = <> < <= > >=, AND, OR, c ? a : b. Comparisons give 1 or 0 (no booleans). Blank counts as 0.
-        - LookupByID(id).Column reads the row with that ID in any table.
+        - LookupByID(id).Column reads the row with that ID in any table. For a list of linked rows, CountByID(list) counts them and SumByID(list).Column totals a column of theirs.
         - SQL("SELECT ... WHERE x = ?", value STEP n): SQLite SELECT giving one column and at most one row. Each ? takes the next value. STEP orders queries (default 1; higher reads lower ones' results). A column is numeric only if all its values are plain numbers, else CAST it. Inside the query string write " as "".
         - Errors: #PARSE! #NAME? #VALUE! #DIV/0! #NUM! #N/A #CYCLE! #SQL? (not run) #SQL! (failed).
         - Dates are Excel serial numbers; date functions, arithmetic and comparisons also take "yyyy-mm-dd[ hh:mm]" text.

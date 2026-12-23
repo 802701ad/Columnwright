@@ -30,9 +30,13 @@ internal sealed record BinaryNode(BinaryOp Op, FormulaNode Left, FormulaNode Rig
 /// <c>LookupByID(id).Column</c>: the named column of the row, in any table, whose ID is <see cref="Id"/>.
 /// <see cref="ColumnStart"/> and <see cref="ColumnEnd"/> delimit the column name in the source, so a rename can rewrite it.
 /// </summary>
-internal sealed record LookupNode(FormulaNode Id, string Column, int ColumnStart, int ColumnEnd) : FormulaNode(1 + Id.Depth)
+internal sealed record LookupNode(FormulaNode Id, string Column, int ColumnStart, int ColumnEnd, bool Sum = false)
+    : FormulaNode(1 + Id.Depth)
 {
     public const string Keyword = "LookupByID";
+
+    /// <summary><c>SumByID(ids).Column</c>: the total of that column over every row in a list of IDs.</summary>
+    public const string SumKeyword = "SumByID";
 }
 
 /// <summary>

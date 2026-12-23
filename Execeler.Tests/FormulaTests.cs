@@ -56,6 +56,7 @@ public static class FormulaTests
         RowTests.Run(Check);
         ColumnTests.Run(Check);
         LinkTests.Run(Check);
+        RelationalTests.Run(Check);
         ReportTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
@@ -1078,7 +1079,7 @@ public static class FormulaTests
         var documented = FunctionCatalog.All.Select(f => f.Name).OrderBy(n => n).ToList();
         Check("every function is documented", string.Join(",", coded.Except(documented)), "");
         Check("every documented function exists", string.Join(",", documented.Except(coded)), "");
-        Check("function count", documented.Count, 84);
+        Check("function count", documented.Count, 85);
 
         // parameters agree with the argument counts the code enforces
         var wrong = new List<string>();
@@ -1292,7 +1293,7 @@ public static class FormulaTests
     static void SampleTableTests()
     {
         var tables = SampleTables.Create();
-        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Invoice,Rates,Stock,Sales,Reorders,Queries,Reports,Function reference");
+        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Invoice,Rates,Customers,Orders,Stock,Sales,Reorders,Queries,Reports,Function reference");
 
         foreach (var (name, model) in tables)
         {

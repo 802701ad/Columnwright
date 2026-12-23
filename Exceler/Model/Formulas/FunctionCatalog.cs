@@ -104,6 +104,9 @@ internal static class FunctionCatalog
             "The value in position index (the first is 1).", "=CHOOSE(2, \"red\", \"green\", \"blue\")");
         Add("Logic", "ISTEXT", new[] { P("value") }, "1 when the value is text, otherwise 0.", "=ISTEXT(\"abc\")");
 
+        Add("Database", "COUNTBYID", new[] { P("ids") },
+            "How many rows a list of linked rows holds. SumByID(ids).Column adds up a column of theirs.", "=COUNTBYID(\"a, b\")");
+
         // ── more math ──
         Add("Math", "ROUNDUP", new[] { P("number"), Opt("digits") }, "Rounds away from zero to the given decimals.", "=ROUNDUP(2.31, 1)");
         Add("Math", "ROUNDDOWN", new[] { P("number"), Opt("digits") }, "Rounds towards zero to the given decimals.", "=ROUNDDOWN(2.39, 1)");

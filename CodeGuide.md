@@ -152,6 +152,7 @@ Exceler.Tests/                    beside the app project, not inside it
 | **Row-local reference** | Inside a formula, a column name means *this row's* value in that column. |
 | **Analytic function** | A function that looks down a column (`RUNNING_SUM`, `LAG`, `RANK`...). Computed once per call site for the whole table. |
 | **Custom function** | A user-defined function belonging to one table: `price, cost => (price - cost) / price`. |
+| **Getting data in and restructuring** | `DelimitedText` parses pasted blocks and CSV; `GridModel.PasteBlock` writes a block and notifies once (`GridModel.Replay` is its undo and redo); `Data/CsvImport.cs` builds a table; `GridModel.ExtractInto` turns a column into a linked table; `AddLinkSummary` writes `CountByID` / `SumByID` column formulas. The window side is `MainForm.Relational.cs`: changes to tables or columns go through `RunReversibly`, which clones the workbook so that Ctrl+Z can return to it until the next change. |
 | **Library** | A table named `Library` whose rows (`Function`, `Definition`) define functions shared by every table. An ordinary table, not a special store. |
 | **Validation** | A named formula in one table that must be true (see below). |
 | **Value** | A named formula belonging to one table rather than a row: `Subtotal = COLUMN_SUM(Amount)` (see below). |
@@ -312,7 +313,7 @@ term        = power { ("*" | "/") power }
 power       = unary [ "^" power ]               right-associative; unary binds tighter (so -2^2 = 4)
 unary       = ("-" | "+") unary | primary
 primary     = number | "text" | name | [bracketed name] | call | lookup | "(" expression ")"
-lookup      = "LookupByID" "(" expression ")" "." (name | [bracketed name])
+lookup      = ("LookupByID" | "SumByID") "(" expression ")" "." (name | [bracketed name])
 call        = ident "(" [ args ] [ "BY" expression ] ")"
 ```
 

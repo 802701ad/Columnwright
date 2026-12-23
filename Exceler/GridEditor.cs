@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 
 namespace Exceler;
@@ -120,7 +120,7 @@ public sealed class GridEditor : Control
 
     private sealed record Step(int Row, int Col, CellEdit[] Cells, string[]? Inserted, string[]? Deleted = null, int Height = 0,
         FilledCell[]? Filled = null, string Value = "",
-        RemoteEdit[]? Remote = null);
+        RemoteEdit[]? Remote = null, CellChange[]? Pasted = null, int Appended = 0);
     private readonly Stack<Step> _undo = new();
     private readonly Stack<Step> _redo = new();
 
@@ -130,6 +130,20 @@ public sealed class GridEditor : Control
     /// <summary>The text or caret of the cell being edited changed (raised on every keystroke and caret move while editing).</summary>
     public event EventHandler? EditTextChanged;
     public event EventHandler<ColumnContextMenuEventArgs>? ColumnContextMenuRequested;
+
+    /// <summary>Undo was asked for when there is no cell edit left to undo.</summary>
+    public event EventHandler? NothingToUndo;
+
+    /// <summary>Something the user should be told about a paste.</summary>
+    public event Action<string>? Notice;
+
+    /// <summary>
+    /// Runs a change that the cell undo stack can't take back (a paste that adds columns), letting the owner keep a copy
+    /// of the workbook to return to.
+    /// </summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Action<string, Action>? RunReversibly { get; set; }
 
     /// <summary>A row was inserted or deleted, directly or by undo / redo. (Cell changes are reported by the model.)</summary>
     public event EventHandler? RowsChanged;
@@ -292,9 +306,23 @@ public sealed class GridEditor : Control
 
     public void Undo()
     {
-        if (_editing || _undo.Count == 0) return;
+        if (_editing) return;
+        if (_undo.Count == 0)
+        {
+            NothingToUndo?.Invoke(this, EventArgs.Empty);
+            return;
+        }
         var step = _undo.Pop();
         _redo.Push(step);
+        if (step.Pasted != null)
+        {
+            _model.BeginUpdate();
+            GridModel.Replay(step.Pasted, undo: true);
+            for (int i = 0; i < step.Appended; i++)
+                _model.RemoveRow(_model.RowCount - 1);
+            _model.EndUpdate();
+            if (step.Appended > 0) RowsChanged?.Invoke(this, EventArgs.Empty);
+        }
         if (step.Inserted != null)
         {
             _model.RemoveRow(step.Row);
@@ -321,6 +349,15 @@ public sealed class GridEditor : Control
         if (_editing || _redo.Count == 0) return;
         var step = _redo.Pop();
         _undo.Push(step);
+        if (step.Pasted != null)
+        {
+            _model.BeginUpdate();
+            for (int i = 0; i < step.Appended; i++)
+                _model.AddRow();
+            GridModel.Replay(step.Pasted, undo: false);
+            _model.EndUpdate();
+            if (step.Appended > 0) RowsChanged?.Invoke(this, EventArgs.Empty);
+        }
         if (step.Inserted != null)
         {
             _model.InsertRow(step.Row, step.Inserted);
@@ -339,6 +376,63 @@ public sealed class GridEditor : Control
             edit.Table.SetCell(edit.Row, edit.Col, edit.New);
         SelectCell(step.Row, step.Col);
         if (step.Deleted != null) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Pastes a block copied from a spreadsheet, its first cell on the current one, adding the rows it needs. A block that
+    /// is wider than the table adds columns too.
+    /// </summary>
+    internal void PasteBlock(IReadOnlyList<string[]> block)
+    {
+        CommitEdit();
+        if (_model.ColumnCount == 0 || block.Count == 0) return;
+
+        int row = _curRow, col = _curCol;
+        int extra = col + block.Max(r => r.Length) - _model.ColumnCount;
+        PasteResult? result = null;
+        if (extra > 0 && RunReversibly != null)
+        {
+            var model = _model;
+            RunReversibly("Paste", () =>
+            {
+                model.BeginUpdate();
+                for (int i = 1; i <= extra; i++)
+                    model.AddColumn(model.UnusedName($"Column{model.ColumnCount + 1}"));
+                result = model.PasteBlock(row, col, block);
+                model.EndUpdate();
+            });
+        }
+        else
+        {
+            extra = 0;
+            result = _model.PasteBlock(row, col, block);
+            if (result.Changes.Count > 0 || result.RowsAdded > 0)
+            {
+                _undo.Push(new Step(row, col, Array.Empty<CellEdit>(), null,
+                    Pasted: result.Changes.ToArray(), Appended: result.RowsAdded));
+                _redo.Clear();
+            }
+            RowsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        SelectCell(row, col);
+        CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+        if (result != null) Report(result, extra); // last, so that nothing overwrites it
+    }
+
+    /// <summary>Forgets the cell edits, after a change to the workbook that they can no longer be taken back across.</summary>
+    internal void ClearUndo()
+    {
+        _undo.Clear();
+        _redo.Clear();
+    }
+
+    private void Report(PasteResult result, int columnsAdded)
+    {
+        string message = $"Pasted {result.Changes.Count:N0} cells";
+        if (result.RowsAdded > 0) message += $", adding {result.RowsAdded:N0} rows";
+        if (columnsAdded > 0) message += $" and {columnsAdded:N0} columns";
+        if (result.Skipped > 0) message += $". {result.Skipped:N0} were not pasted into ID or linked-row columns";
+        Notice?.Invoke(message + ". Ctrl+Z undoes it.");
     }
 
     /// <summary>
@@ -1232,11 +1326,8 @@ public sealed class GridEditor : Control
                 ApplyEdit(_curRow, _curCol, string.Empty);
                 return true;
             case Keys.V when ctrl:
-                {
-                    string s = Sanitize(GetCellClipboard());
-                    if (s.Length > 0) ApplyEdit(_curRow, _curCol, s);
-                    return true;
-                }
+                Paste();
+                return true;
             case Keys.Z when ctrl: Undo(); return true;
             case Keys.Y when ctrl: Redo(); return true;
         }
@@ -1306,12 +1397,12 @@ public sealed class GridEditor : Control
                 SetCaret(_text.Length, true);
                 return true;
             case Keys.C when ctrl:
-                if (HasSelection) SetClipboard(_text.Substring(SelStart, SelEnd - SelStart));
+                if (HasSelection) CopyText(_text.Substring(SelStart, SelEnd - SelStart));
                 return true;
             case Keys.X when ctrl:
                 if (HasSelection)
                 {
-                    SetClipboard(_text.Substring(SelStart, SelEnd - SelStart));
+                    CopyText(_text.Substring(SelStart, SelEnd - SelStart));
                     ReplaceRange(SelStart, SelEnd, string.Empty);
                 }
                 return true;
@@ -2149,11 +2240,39 @@ public sealed class GridEditor : Control
         _copiedSequence = GetClipboardSequenceNumber();
     }
 
-    /// <summary>The text to paste into a cell: the copied cell's source, unless something else has since been copied.</summary>
-    private static string GetCellClipboard() =>
-        _copiedSource != null && GetClipboardSequenceNumber() == _copiedSequence
-            ? _copiedSource
-            : GetClipboard();
+    /// <summary>Text copied from inside a cell goes back into one cell, however many lines it has.</summary>
+    private static void CopyText(string text)
+    {
+        if (text.Length == 0) return;
+        SetClipboard(text);
+        _copiedSource = text;
+        _copiedSequence = GetClipboardSequenceNumber();
+    }
+
+    /// <summary>
+    /// Ctrl+V on a cell. A cell copied here goes in as it is; a block of cells from elsewhere (tabs between cells, a line
+    /// per row) is spread over the grid.
+    /// </summary>
+    private void Paste()
+    {
+        if (_copiedSource != null && GetClipboardSequenceNumber() == _copiedSequence)
+        {
+            ApplyEdit(_curRow, _curCol, Sanitize(_copiedSource));
+            return;
+        }
+        string text = GetClipboard();
+        if (text.Length == 0) return;
+
+        var block = DelimitedText.Parse(text, '\t');
+        if (block.Count > 1 || block[0].Length > 1)
+        {
+            PasteBlock(block);
+            return;
+        }
+        // A spreadsheet quotes a single cell that holds line breaks; other quotes are part of the text.
+        string cell = block[0][0].Contains('\n') ? block[0][0] : text;
+        ApplyEdit(_curRow, _curCol, Sanitize(cell));
+    }
 
     private static string GetClipboard()
     {

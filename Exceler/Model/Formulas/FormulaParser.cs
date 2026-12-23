@@ -360,7 +360,8 @@ internal sealed class FormulaParser
             case TokenKind.Ident:
                 _pos++;
                 if (Peek.Kind != TokenKind.LParen) return new ReferenceNode(t.Text);
-                return FormulaSyntax.IsWord(t, LookupNode.Keyword) ? ParseLookup() : ParseCall(t);
+                if (FormulaSyntax.IsWord(t, LookupNode.Keyword)) return ParseLookup(sum: false);
+                return FormulaSyntax.IsWord(t, LookupNode.SumKeyword) ? ParseLookup(sum: true) : ParseCall(t);
 
             case TokenKind.LParen:
             {
@@ -426,17 +427,17 @@ internal sealed class FormulaParser
     }
 
     /// <summary>Parses "(id).column" after LookupByID, with the current token on '('.</summary>
-    private FormulaNode ParseLookup()
+    private FormulaNode ParseLookup(bool sum)
     {
         _pos++; // '('
         var id = ParseExpression();
         ExpectCloseParen();
 
         if (Peek.Kind != TokenKind.Dot || _tokens[_pos + 1].Kind is not (TokenKind.Ident or TokenKind.Bracket))
-            throw new FormulaSyntaxException("LookupByID needs a column, as in LookupByID(id).Name", Peek.Start);
+            throw new FormulaSyntaxException(sum ? "SumByID needs a column, as in SumByID(Orders).Amount" : "LookupByID needs a column, as in LookupByID(id).Name", Peek.Start);
         var column = _tokens[_pos + 1];
         _pos += 2;
-        return Make(new LookupNode(id, column.Text, column.Start, column.End));
+        return Make(new LookupNode(id, column.Text, column.Start, column.End, sum));
     }
 
     /// <summary>Parses "BY key", with the current token on BY.</summary>

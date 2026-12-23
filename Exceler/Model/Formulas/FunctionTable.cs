@@ -67,7 +67,7 @@ internal sealed class FunctionTable
             string? nameProblem =
                 !FormulaSyntax.IsBareIdentifier(name) ? "the name may use only letters, digits and '_', and cannot start with a digit" :
                 BuiltIns.TryGet(name, out _) || AnalyticFunctions.TryGet(name, out _) ? "the name is already a built-in function" :
-                name.Equals(LookupNode.Keyword, StringComparison.OrdinalIgnoreCase) ? "the name is already a built-in function" :
+                name.Equals(LookupNode.Keyword, StringComparison.OrdinalIgnoreCase) || name.Equals(LookupNode.SumKeyword, StringComparison.OrdinalIgnoreCase) ? "the name is already a built-in function" :
                 table._byName.ContainsKey(name) ? "a function with this name is already defined" :
                 null;
             if (nameProblem != null)

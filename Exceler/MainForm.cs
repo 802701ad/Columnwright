@@ -205,6 +205,9 @@ namespace Exceler
             _grid.RowsChanged += OnGridRowsChanged;
             _grid.GoToRequested += GoToRow;
             _grid.EditRowRequested += (_, _) => EditRowAsText();
+            _grid.NothingToUndo += (_, _) => UndoStructureChange();
+            _grid.Notice += message => _hint.Text = message;
+            _grid.RunReversibly = RunReversibly;
 
             Disposed += (_, _) =>
             {
@@ -816,6 +819,10 @@ namespace Exceler
                         (_, _) => { _grid.SelectCell(e.RowIndex, col); _grid.UseColumnFormula(); }));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Total This Column", null,
                     (_, _) => TotalColumn(col)));
+                if (model.CheckExtractable(col) == null)
+                    _gridContextMenu.Items.Add(new ToolStripMenuItem("Make a Table from This Column...", null,
+                        (_, _) => MakeTableFromColumn(col)));
+                AddLinkSummaryItems(_gridContextMenu.Items, model, col);
                 _gridContextMenu.Items.Add(new ToolStripSeparator());
 
                 var dropItem = new ToolStripMenuItem($"Drop Column \"{colName}\"", null,
@@ -998,6 +1005,7 @@ namespace Exceler
                     SqliteTableStore.Save(targetPath, tables, overwriteTarget);
                 _currentFilePath = targetPath;
                 _isDirty = false;
+                _restore = null;
                 UpdateFileUiState();
                 return true;
             }
@@ -1101,6 +1109,7 @@ namespace Exceler
         private void ClearTables()
         {
             _grid.CancelEdit();
+            _restore = null;
             _links.Sql.Clear(); // answers belong to the document they were asked in
             foreach (var tab in _tableTabs.Tabs)
             {
@@ -1173,6 +1182,7 @@ namespace Exceler
 
         private void MarkDirty()
         {
+            _restore = null; // returning to the copy would now lose this change
             if (_isDirty) return;
             _isDirty = true;
             UpdateFileUiState();
