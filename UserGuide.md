@@ -30,7 +30,7 @@ This guide is organised by task. If you just want to see what it can do, start w
 
 The first time Exceler starts, it creates a demonstration database called `file.sqlite` in the same folder as the program, and opens it. From then on it opens that same file at every start. Because it is the open file, **Save writes back into it**.
 
-The demonstration file has twelve tables, shown as tabs along the bottom of the window:
+The demonstration file has thirteen tables, shown as tabs along the bottom of the window:
 
 | Table | What it shows |
 |---|---|
@@ -41,6 +41,7 @@ The demonstration file has twelve tables, shown as tabs along the bottom of the 
 | **Using the library** | The library at work on a small sales ledger: dates, shares of total, changes, z-scores, running shares, conditional totals. |
 | **Invoice**, **Rates** | [Values](#14-values-totals-and-other-table-wide-results): totals, tax and constants in the panel on the right, a rate looked up from another table, a query, and a rule on the totals. |
 | **Stock**, **Sales**, **Reorders**, **Queries** | `SQL()` formulas, which show the answer to a query when you press F9 ([Running SQL](#12-running-sql)). The first three also have [validation rules](#13-validations): type `-1` into OnHand on **Stock** to see the red banner. |
+| **Reports** | Two [saved reports](#saved-reports), run from **Data → Reports...**. |
 | **Function reference** | Every built-in function with its usage, a description and a working example. |
 | **SampleData** | A large table (5,000 rows, 18 columns) to scroll around in. It contains no formulas. |
 
@@ -124,6 +125,7 @@ The export holds every table, with formulas as typed, formula errors, `SQL()` an
 
 - The edits can change several tables at once: cells, rows, columns, tables, functions, values and validations. If any one edit is wrong, none are applied.
 - Nothing is saved until you save. Undo does not cover applied edits; to discard them, close without saving.
+- The assistant can read links and set which rows a link cell points to. It can't create link columns; set those up in **Column Settings...**.
 - Edits find rows by their [ID](#the-id-column). Save after exporting, so a file that didn't have IDs yet keeps the same ones.
 - If the edits delete or rename a table, use **Save As** to a new file.
 
@@ -221,7 +223,7 @@ A new row starts blank. Columns with a [column formula](#column-formulas-and-def
 
 **Editing a row as text** is handy for long formulas, cells of several lines and wide tables. The dialog shows one `column = value` entry per cell, written as in the [Text view](#7-the-text-view). Press **Ctrl+Enter** to apply, or **Esc** to cancel. Removing a line clears that cell (the `ID` is kept). One Ctrl+Z undoes the whole change.
 
-**Deleting a row** does not ask for confirmation. Ctrl+Z restores it until you switch tables or change columns. If other rows look it up by its `ID`, they show `#N/A` while it is gone. Deleting the only row of a table clears it instead. New tables start with 100 blank rows.
+**Deleting a row** asks for confirmation only if other rows [link to it](#names-and-links-between-tables). Ctrl+Z restores it until you switch tables or change columns. If other rows look it up by its `ID`, they show `#N/A` while it is gone. Deleting the only row of a table clears it instead. New tables start with 100 blank rows.
 
 ---
 
@@ -244,6 +246,16 @@ Column names must not be empty and must be unique within the table (capital lett
 - **Renaming a column rewrites every formula that mentions it**, so nothing breaks. The rest of each formula is left exactly as you typed it.
 - **Dropping a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back).
 
+### Column formats: dates
+
+Under **Shown as** in **Column Settings...** you can make a column a date and choose how its dates are shown: **Short date** or **Long date** (both follow your Windows region settings), **ISO** (`2026-03-04`), or a **Custom** format such as `dd mmm yyyy`, using the codes of [TEXT](#formatting-with-text) (month and day names are English).
+
+- **Dates are stored as `yyyy-mm-dd`.** Editing a cell, the Text view, saved files, formulas and SQL all see that form.
+- **You can type or paste a local date** into the grid (such as `3/4/2026`, read by your region settings) and it is stored as ISO. Include the year. Anything not recognised is kept as typed.
+- **A format never checks or changes existing cells.** Text that isn't an ISO date is shown as it is, so a local date that arrived through the Text view, a file or an AI edit can look like a formatted one. Edit the cell to see what it really holds.
+- A formula in a date column that gives a number shows it as a date.
+- The format doesn't change how formulas calculate. [Date arithmetic](#dates) such as `=Due + 30` works on any ISO date, formatted or not.
+
 ### Currency and custom function formats
 
 **Shown as** also offers two more. Like dates, they change only the screen: formulas, SQL and saved files use the value itself.
@@ -252,44 +264,6 @@ Column names must not be empty and must be unique within the table (capital lett
 - **Custom function** shows what a function makes of each value. It can be any function from the Library or the table's own `[functions]` that takes one value and doesn't look at other rows, such as `x => TEXT(x, "0.0") || " C"`. If the function is later removed, the plain value is shown.
 
 In the Text view: `Price = { type = "currency", format = "$:2" }`, `Temp = { type = "function", format = "Celsius" }`.
-
-### Names and links between tables
-
-**Name is a reserved column.** It is what a row is called wherever another table links to it, and it has a purple header marked with a diamond. Names don't have to be unique, and can be a column formula such as `First || " " || Last`.
-
-To link a column to a table, open **Column Settings...**, set **Shown as** to **Link to a table**, and pick the table (only tables with a Name column are listed). Each cell then stores the linked row's ID and shows its Name, so renaming the row renames it everywhere.
-
-- **Choosing:** start typing, press F2 or double-click. The list filters as you type, and shows a couple of other columns so that equal names can be told apart. **Enter** chooses, **Tab** chooses and moves on, **Esc** cancels.
-- **Adding:** if nothing matches, choose **+ Add "..." to** the table to create the row without leaving the cell.
-- **Pasting** a name links it only if exactly one row has that name.
-- **Broken links** (no such row or table) are shown in red on a pink background. Deleting a row or table that others link to warns you first.
-- **Formulas** see the ID: use `LookupByID(Customer).City` for the linked row's other columns. `Customer = "Acme"` would compare the ID, not the name.
-- In the Text view: `Customer = { type = "link", table = "Customers" }`, and cells hold IDs.
-
-#### Several rows in one cell
-
-Set **Shown as** to **Link to several rows** for tags, children, members and the like. Linked rows are drawn as chips. The list stays open while you tick and untick, and **Esc** closes it.
-
-- **Double-click a chip** to go to that row. Double-click elsewhere in the cell, press F2 or start typing to change the list.
-- Pasted text is read as names separated by commas. Delete empties the cell.
-
-#### The other end: rows that link here
-
-When you set up a link, **Also list them on ...** (ticked by default) adds a column to the linked table listing the rows that point at each record, such as a customer's orders, or a person's parents when the link is Children. You can add one later: set **Shown as** to **Rows that link here** and pick the link.
-
-- The column is marked with an arrow. You can change it from this end too, and the change is made on the other rows. Where those link to one row only, adding one here **moves** it; the list shows where it is now.
-- It shows each linking row's Name, or if that table has no Name column, the first thing the row holds.
-
-#### Same at both ends
-
-For a link within one table that reads the same in both directions, such as friends or colleagues, tick **Same at both ends**. Adding Bob to Ann's friends shows Ann in Bob's, and removing it from either removes it from both. Nobody can be listed as their own friend.
-
-The friendship is recorded on one of the two rows. So the Text view, the row text editor (Shift+F2) and a saved .xlrz file show it once, while formulas and the grid see it on both.
-
-#### Links in the Text view and formulas
-
-- `Friends = { type = "mutual", table = "People" }`, `Children = { type = "links", table = "People" }` and `Parents = { type = "backlinks", table = "People", column = "Children" }`.
-- Formulas see the linked IDs separated by commas, so `Friends = ""` tests for none. There is no counting or totalling across them yet.
 
 ### Column formulas and default values
 
@@ -307,15 +281,51 @@ The friendship is recorded on one of the two rows. So the Text view, the row tex
 - **Removing a formula** writes it into the cells that were following it, unless you untick that option.
 - **In files,** a following cell is saved empty, so other programs reading the database see no value there. Run SQL and `SQL()` see the results.
 
-### Column formats: dates
+### Names and links between tables
 
-Under **Shown as** in **Column Settings...** you can make a column a date and choose how its dates are shown: **Short date** or **Long date** (both follow your Windows region settings), **ISO** (`2026-03-04`), or a **Custom** format such as `dd mmm yyyy`, using the codes of [TEXT](#formatting-with-text) (month and day names are English).
+**Name is a reserved column.** It is what a row is called wherever another table links to it, and it has a purple header marked with a diamond. Names don't have to be unique, and can be a column formula such as `First || " " || Last`.
 
-- **Dates are stored as `yyyy-mm-dd`.** Editing a cell, the Text view, saved files, formulas and SQL all see that form.
-- **You can type or paste a local date** into the grid (such as `3/4/2026`, read by your region settings) and it is stored as ISO. Include the year. Anything not recognised is kept as typed.
-- **A format never checks or changes existing cells.** Text that isn't an ISO date is shown as it is, so a local date that arrived through the Text view, a file or an AI edit can look like a formatted one. Edit the cell to see what it really holds.
-- A formula in a date column that gives a number shows it as a date.
-- The format doesn't change how formulas calculate. [Date arithmetic](#dates) such as `=Due + 30` works on any ISO date, formatted or not.
+To link a column to a table, open **Column Settings...**, set **Shown as** to **Link to a table**, and pick the table (only tables with a Name column are listed). Each cell then stores the linked row's ID and shows its Name, so renaming the row renames it everywhere.
+
+- **Choosing:** start typing, press F2, or double-click the cell beside the chip. The list filters as you type, and shows a couple of other columns so that equal names can be told apart. **Enter** chooses, **Tab** chooses and moves on, **Esc** cancels.
+- **Adding:** if nothing matches, choose **+ Add "..." to** the table to create the row without leaving the cell.
+- **Pasting** a name links it only if exactly one row has that name.
+- **Broken links** (no such row or table) are shown in red on a pink background. Deleting a row or table that others link to warns you first.
+- **Formulas** see the ID: use `LookupByID(Customer).City` for the linked row's other columns. `Customer = "Acme"` would compare the ID, not the name.
+- In the Text view: `Customer = { type = "link", table = "Customers" }`, and cells hold IDs.
+
+#### Several rows in one cell
+
+Set **Shown as** to **Link to several rows** for tags, children, members and the like. Linked rows are drawn as chips. The list stays open while you tick and untick, and **Esc** closes it.
+
+- **Double-click a chip** to go to that row (this works for single links too), or right-click the cell and choose **Go to ...**. Double-click elsewhere in the cell, press F2 or start typing to change the list.
+- **Tab** closes the list and moves on. **Ctrl+Z** undoes one tick or untick, including what it changed in other rows or tables.
+- Pasted text is read as names separated by commas. Delete empties the cell.
+
+#### The other end: rows that link here
+
+When you set up a link, **Also list them on ...** (ticked by default) adds a column to the linked table listing the rows that point at each record, such as a customer's orders, or a person's parents when the link is Children. You can add one later: set **Shown as** to **Rows that link here** and pick the link.
+
+- The column is marked with an arrow. You can change it from this end too, and the change is made on the other rows. Where those link to one row only, adding one here **moves** it; the list shows where it is now.
+- It shows each linking row's Name, or if that table has no Name column, the first thing the row holds.
+
+#### Same at both ends
+
+For a link within one table that reads the same in both directions, such as friends or colleagues, tick **Same at both ends**. Adding Bob to Ann's friends shows Ann in Bob's, and removing it from either removes it from both. Nobody can be listed as their own friend.
+
+The friendship is recorded on one of the two rows. So the Text view, the row text editor (Shift+F2) and a saved .xlrz file show it once, while formulas and the grid see it on both.
+
+#### Keeping links intact
+
+- A table that others link to keeps its **Name** column: it can't be dropped or renamed while the links exist.
+- Renaming a table, or a link column, keeps the links and lists that use it.
+- Linking needs IDs, so the linked table gets its [ID column](#the-id-column) straight away.
+- Copying a link cell into another program gives the names. The fill handle is not offered for lists that are worked out from other rows.
+
+#### Links in the Text view and formulas
+
+- `Friends = { type = "mutual", table = "People" }`, `Children = { type = "links", table = "People" }` and `Parents = { type = "backlinks", table = "People", column = "Children" }`.
+- Formulas, `SQL()` and Run SQL see the linked IDs separated by commas, so `Friends = ""` tests for none. There is no counting or totalling across them yet, and `LookupByID` takes one ID, so it can't follow a list.
 
 ---
 
@@ -789,7 +799,9 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 
 - It works on an **in-memory snapshot** of the state that saving would produce, so it **includes your unsaved changes**. Nothing you run there changes your file or your grid; even `UPDATE` or `DELETE` only affects the throwaway snapshot.
 - In the snapshot, **formula cells hold their calculated results**, so you can query and total them. (The saved file itself holds the formulas.)
-- **Everything is stored as text.** To do arithmetic or sort numerically, convert: `CAST("Amount" AS REAL)`.
+- **Numbers are numbers,** as for `SQL()`: a column whose values are all plain numbers sorts and totals as numbers, and its blank cells are `NULL`. Any other column is text, so convert a mixed one with `CAST("Amount" AS REAL)`. (A number is shown without trailing zeros: `500.00` reads `500`.)
+- `SQL()` formulas are run as the window opens, so columns filled by queries have their answers.
+- **Save as Report...** keeps the query as a [report](#saved-reports). Select part of the text first to save only that part.
 - Table and column names with spaces or capitals need double quotes: `"Custom functions"`, `"Unit price"`.
 
 **Using the window**
@@ -807,6 +819,40 @@ FROM "Analytics"
 GROUP BY "Region"
 ORDER BY total DESC;
 ```
+
+### Saved reports
+
+A **report** is a query you keep: one or more SQL statements that run in order, each result in its own tab. Choose **Data → Reports...**, pick a report on the left, and it runs. **F5** runs it again.
+
+Reports are the rows of a table named **Reports**, shared by the whole file and saved with it. It has the columns **Name**, **Description** (optional) and **SQL**. Make one with **Save as Report...** in the Run SQL window, or type into the table; edit a report there too (**Shift+Enter** starts a new line in a cell). Rows without both a name and SQL are ignored.
+
+```sql
+-- Detail
+SELECT Region, Date, Amount FROM Analytics WHERE Region <> '' ORDER BY Region, Date;
+-- Totals by region
+SELECT Region, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY Region;
+```
+
+- **Statements** are separated by `;`. A `-- comment` on its own line just before a statement names its tab.
+- **Temporary tables** let later statements build on earlier ones: `CREATE TEMP TABLE big AS SELECT ...;` then `SELECT SUM(Gross) FROM big;`. Each run starts from a fresh copy of your data, so nothing is left over and nothing in your file changes.
+- **An error stops the report** at that statement; the results before it are still shown.
+- **Links** hold IDs. Join to show names: `SELECT o.Item, c.Name FROM Orders o JOIN Customers c ON c.ID = o.Customer`.
+- [Values](#14-values-totals-and-other-table-wide-results) are not tables, so a report works out its own totals.
+- A report can't `ATTACH` another database (or `VACUUM INTO` a file), so running one from someone else's file can't touch other files.
+
+**Saving the results.** **Save Tab as CSV...** writes the tab you are looking at, for a spreadsheet. **Save Report as HTML...** writes every result to one page that you can print from a browser.
+
+The demonstration tables (**File → New from Samples**) include two reports.
+
+### Other report writers: Export for Reporting
+
+A saved Exceler file holds your **formulas**, not their results, so a report writer such as Crystal Reports can't usefully read it. **Data → Export for Reporting...** writes a separate SQLite database that it can:
+
+- every table, with formulas and `SQL()` already calculated;
+- whole-number columns as `INTEGER`, other all-number columns as `REAL`, everything else as `TEXT` (dates are `yyyy-mm-dd` text);
+- link columns as IDs, to join on the linked table's `ID`.
+
+Crystal Reports reads SQLite through an ODBC driver, which you install separately. Point it at the exported file. The export is a copy: export again, to the same name, after your data changes. A cell showing an error makes its whole column text, and the status bar says how many there were.
 
 ---
 
@@ -914,7 +960,7 @@ Undo does not cover changes made in the panel.
 | Arrows, Page Up/Down, Home/End, Ctrl+Home/End | Move |
 | Enter, Shift+Enter | Move down / up |
 | Tab, Shift+Tab | Next / previous cell |
-| F2, double-click, or just start typing | Edit the cell |
+| F2, double-click, or just start typing | Edit the cell (in a link cell, choose rows) |
 | Delete, Backspace | Clear the cell |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste the cell |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
@@ -939,7 +985,8 @@ Undo does not cover changes made in the panel.
 | Action | Result |
 |---|---|
 | Click a cell | Select it |
-| Double-click a cell | Edit it |
+| Double-click a cell | Edit it (in a link cell, choose rows) |
+| Double-click a chip in a link cell | Go to that row |
 | Click a column header | Select the column |
 | Right-click a header or cell | Column menu |
 | Drag the fill handle | Copy the cell up or down its column |
@@ -959,11 +1006,12 @@ Undo does not cover changes made in the panel.
 - **Deleted or renamed tables can linger** after a Save over an existing file; use **Save As** for a clean file ([see Files](#3-files)).
 - **Column widths and row heights aren't saved.**
 - **A table with zero columns isn't saved.** Every table needs at least one column.
+- **Links:** see [Names and links](#names-and-links-between-tables). A friendship (same at both ends) is stored on one of its two rows; nothing stops loops such as someone being their own grandparent; and there is no limit on how many rows a list holds.
 - **Undo covers cell edits only**, not column or table changes, and is cleared on table switches and column changes.
 - **Whole tables are held in memory.** Very large files take memory in proportion to their size.
 - **Analytic functions can't refer to their own column** (see [section 10](#10-analytic-functions-looking-at-other-rows)), so recurrences like `previous balance + amount` need `RUNNING_SUM`.
 - **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.
-- **No lookups.** There are no ranges, so no `VLOOKUP` or `INDEX`/`MATCH`, and no random or clock functions apart from `TODAY()`. Conditional totals are `SumIf` and `CountIf` from the library.
+- **No ranges,** so no `VLOOKUP` or `INDEX`/`MATCH`, and no random or clock functions apart from `TODAY()`. Conditional totals are `SumIf` and `CountIf` from the library.
 - **Dates start on 1 March 1900,** and `TEXT` supports one block of digits per format.
 - **Text starting with a single `=` is a formula,** including in databases that came from elsewhere. Use `==` to keep a leading `=` as text.
 - **Calculated numbers use 15 significant digits,** like a spreadsheet.
@@ -981,6 +1029,8 @@ Undo does not cover changes made in the panel.
 | `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path. |
 | A running total or rank looks wrong | Analytic functions follow the table's row order, and skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
 | "Could not parse TOML" | The Text view couldn't be read; the message says where. Common causes: a missing closing quote, a `<<EOT` block with no matching `EOT` line, a `[functions]` entry that isn't a definition (`name = "params => expression"`), or a custom function definition with a problem (the message lists each one). |
+| A link shows in red | The row it pointed to has gone, or a name was pasted or imported that matches no row or several. Rest the mouse on it for the reason, then choose again. |
+| A table isn't offered to link to | It needs a column called **Name**. |
 | A value says a name is a column | A value has no current row. Total the column, as in `COLUMN_SUM(Amount)`. |
 | A value is greyed out | A column has the same name, and formulas get the column. Rename one of them. |
 | I don't see the Invoice sample | Your demonstration file was made before it was added. Use **File → New from Samples**. |

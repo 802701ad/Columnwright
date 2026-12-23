@@ -56,6 +56,8 @@ namespace Exceler
             var data = DropDown("&Data",
                 Item("&Execute SQL", ExecuteSql, "F9", Open),
                 Item("&Query with SQL...", OpenSqlDialog, enabled: Open),
+                Item("&Reports...", OpenReports, enabled: Open),
+                Item("Export &for Reporting...", ExportForReporting, enabled: Open),
                 new ToolStripSeparator(),
                 Item("As&k AI...", AskAi, enabled: Open),
                 Item("Export Workbook for A&I...", ExportForAi, enabled: Open),

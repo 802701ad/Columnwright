@@ -201,7 +201,9 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 ### Run SQL
 
-`OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables written in **values mode** (formulas replaced by results). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
+`OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables as `ValueDatabase.Fill` writes them (formulas replaced by results, all-number columns typed `INTEGER` or `REAL`). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
+
+**Reports** (`Data/Reports.cs`, `ReportsDialog.cs`, `MainForm.Reports.cs`) are the rows of an ordinary table named `Reports`, so they need no storage of their own. `Reports.Split` cuts a script into titled statements and `Reports.Run` runs them in order on a fresh snapshot, with `ATTACH` and `DETACH` refused. **Export for Reporting** is `ValueDatabase.Export`: the same tables written to a file.
 
 ---
 
@@ -212,7 +214,7 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 `SqlExecution.Run` writes nothing to the models:
 
 1. Clear the answers and calculate everything, which collects the waiting queries.
-2. Load the **calculated values** into a `:memory:` database (all-numeric columns get `NUMERIC` affinity), with an authorizer that allows only reading.
+2. Load the **calculated values** into a `:memory:` database (`ValueDatabase.Fill`: all-numeric columns are `INTEGER` or `REAL`), with an authorizer that allows only reading.
 3. Run the waiting queries of the lowest step, store their answers, and repeat from 1 until none are waiting. Queries that depend on other answers appear in a later round.
 
 ---
@@ -441,7 +443,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 |---|---|
 | `Load(path)` / `Load(connection)` | Read every table into a `GridModel` (all values as text), plus each table's custom functions from the metadata table |
 | `Save(path, tables, overwriteTarget)` | Write tables (see §5 for the two modes) |
-| `CreateSavedSnapshot(path, tables)` | In-memory copy for SQL: a backup of the existing file, then the open tables in **values mode** |
+| `CreateSavedSnapshot(path, tables)` | In-memory copy for SQL: a backup of the existing file, then the open tables' calculated values (`ValueDatabase.Fill`) |
 | `OpenConnection(path, readOnly)` | Shared connection factory |
 
 * **Cells are saved as source** (`WriteMode.Source`), so a formula is stored as `=Qty * [Unit price]` in a `TEXT` column. **Snapshots use `WriteMode.Values`** (computed results), because SQL over formula text would be meaningless.

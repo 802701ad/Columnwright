@@ -22,7 +22,7 @@ internal sealed class SqlQueryDialog : Form
 
     private sealed record ColumnInfo(string Name, string Type, bool NotNull, bool PrimaryKey);
 
-    public SqlQueryDialog(SQLiteConnection connection)
+    public SqlQueryDialog(SQLiteConnection connection, Func<IWin32Window, string, bool> saveAsReport)
     {
         _connection = connection;
 
@@ -64,6 +64,23 @@ internal sealed class SqlQueryDialog : Form
         };
         executeButton.Click += (_, _) => ExecuteSql();
 
+        var saveButton = new Button
+        {
+            Text = "Save as &Report...",
+            AutoSize = true,
+            MinimumSize = new Size(90, 28)
+        };
+        saveButton.Click += (_, _) =>
+        {
+            // a selection of part of the text is saved as it is; otherwise the query without the data dictionary
+            string selected = _sqlEditor.SelectionLength < _sqlEditor.TextLength ? _sqlEditor.SelectedText.Trim() : string.Empty;
+            string sql = selected.Length > 0 ? selected : Reports.WithoutDictionary(_sqlEditor.Text);
+            if (sql.Length == 0)
+                _status.Text = "Enter a query to save.";
+            else if (saveAsReport(this, sql))
+                _status.Text = "Saved. Run it from Data > Reports, and save the file to keep it.";
+        };
+
         var closeButton = new Button
         {
             Text = "Close",
@@ -75,7 +92,7 @@ internal sealed class SqlQueryDialog : Form
         var commandBar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 3,
+            ColumnCount = 4,
             RowCount = 1,
             Padding = new Padding(0, 4, 0, 0)
         };
@@ -84,7 +101,9 @@ internal sealed class SqlQueryDialog : Form
         commandBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         commandBar.Controls.Add(executeButton, 0, 0);
         commandBar.Controls.Add(_status, 1, 0);
-        commandBar.Controls.Add(closeButton, 2, 0);
+        commandBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        commandBar.Controls.Add(saveButton, 2, 0);
+        commandBar.Controls.Add(closeButton, 3, 0);
 
         var layout = new TableLayoutPanel
         {
@@ -267,7 +286,7 @@ internal sealed class SqlQueryDialog : Form
 
         text.AppendLine("-- QUESTION: <replace this with what you want to find out>");
         text.AppendLine();
-        text.AppendLine("-- Starter query (replace with the LLM's answer):");
+        text.AppendLine(Reports.StarterMarker);
         return text.ToString();
     }
 

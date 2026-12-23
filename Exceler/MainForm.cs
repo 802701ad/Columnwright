@@ -939,9 +939,10 @@ namespace Exceler
 
             try
             {
-                string? snapshotSourcePath = IsTomlArchivePath(_currentFilePath) ? null : _currentFilePath;
-                using var snapshot = SqliteTableStore.CreateSavedSnapshot(snapshotSourcePath, CollectTables());
-                using var dialog = new SqlQueryDialog(snapshot);
+                var tables = CollectTables();
+                ExecuteSqlQuietly(tables);
+                using var snapshot = CreateSqlSnapshot(tables);
+                using var dialog = new SqlQueryDialog(snapshot, SaveAsReport);
                 dialog.ShowDialog(this);
             }
             catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException)

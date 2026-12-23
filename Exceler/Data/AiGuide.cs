@@ -27,8 +27,20 @@ internal static class AiGuide
         CUSTOM FUNCTIONS
         "x, y => expression" or "() => 42". The body sees its parameters and functions, not columns; no recursion. A body may use analytic functions; its arguments are then expressions evaluated per row. Rows of the table Library (columns Function, Definition) are shared by all tables; a table's own [functions] override them.
 
+        REPORTS
+        Rows of the table Reports (columns Name, Description, SQL) are saved reports. SQL holds SQLite statements run in order, separated by ";"; a "-- title" line before a statement names its result. Every table can be read, with formulas calculated; link columns hold IDs, so join on ID to show names.
+
         DATA
-        Each table starts "#=== table: Name ===", then optional [columns] (per column: display format (type date; currency with format "symbol:decimals"; function with format = a one-argument custom function; or link with table = "T", whose cells hold the ID of a row of T and show its Name, the reserved column that names rows; links with table = "T" holds several IDs separated by commas; mutual is the same within one table, shown on both ends, each pair recorded once; a backlinks column lists the rows linking here and can't be set), and formula or default; currency cells stay plain numbers; date cells stay yyyy-mm-dd. A blank cell "" in a formula column shows that formula: leave it blank. A default is copied into new rows), [functions], [values] (table-wide results) and [validations] (rules, met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
+        Each table starts "#=== table: Name ===", then optional [columns] (per column: display format (type date; currency with format "symbol:decimals"; function with format = a one-argument custom function; or a link type, see LINKS), and formula or default; currency cells stay plain numbers; date cells stay yyyy-mm-dd. A blank cell "" in a formula column shows that formula: leave it blank. A default is copied into new rows), [functions], [values] (table-wide results) and [validations] (rules, met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
+
+        LINKS
+        "Name" is the reserved column that names a row. Link column types in [columns]:
+        { type = "link", table = "T" } one row of T; "links" several; "mutual" several rows of its own table, the same from both ends (friends); { type = "backlinks", table = "T", column = "C" } the rows of T whose column C links here.
+        - Link cells hold row IDs, comma-separated if several (new:name works). # notes give their names.
+        - A mutual pair is recorded on one of its rows. A cell shows what its own row records, the note shows everyone, and set replaces only that record: to end a pair, edit the row that records it.
+        - backlinks cells are empty and can't be set: set the link on the other row.
+        - Formulas and SQL see IDs, not names: use LookupByID(Customer).City (one ID only); Customer = "Acme" is false; X = "" tests for no links.
+        - Edits can't create link columns; if one is needed, ask me to add it (Column Settings).
 
         REPLY
         To change the workbook, reply with one toml code block of [[edit]] entries holding only the changes, ending "# end of edits". They apply in order, all or none. Rows are identified by ID; never set an ID.

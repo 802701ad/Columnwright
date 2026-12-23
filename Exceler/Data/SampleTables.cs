@@ -26,6 +26,7 @@ internal static class SampleTables
             new("Sales", Sales()),
             new("Reorders", Reorders()),
             new("Queries", Queries()),
+            new(global::Exceler.Reports.TableName, SampleReports()),
             new("Function reference", FunctionReference()),
         };
         new TableLinks().SetTables(tables.Select(t => t.Model).ToList()); // so that LookupByID reaches across them
@@ -500,6 +501,27 @@ internal static class SampleTables
                 "=" + function.Example, standalone ? function.Example : string.Empty);
         }
         model.EndUpdate();
+        return model;
+    }
+
+    // ── Reports: saved queries, run from Data > Reports ──
+
+    private static GridModel SampleReports()
+    {
+        var model = global::Exceler.Reports.CreateTable();
+        model.AddRow("Amounts by region", "The ledger on Analytics, then its totals.", """
+            -- Detail
+            SELECT Region, Date, Amount FROM Analytics WHERE Region <> '' ORDER BY Region, Date;
+            -- Totals by region
+            SELECT Region, COUNT(*) AS Entries, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY Region ORDER BY Total DESC;
+            """);
+        model.AddRow("Large orders", "A temporary table made by one statement and read by the next two.", """
+            CREATE TEMP TABLE large AS SELECT Item, Qty, Gross FROM Formulas WHERE CAST(Gross AS REAL) >= 100;
+            -- Orders of 100 or more
+            SELECT * FROM large ORDER BY CAST(Gross AS REAL) DESC;
+            -- Their total
+            SELECT COUNT(*) AS Orders, ROUND(SUM(Gross), 2) AS Gross FROM large;
+            """);
         return model;
     }
 

@@ -1,6 +1,5 @@
 using System.Data.SQLite;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace Exceler;
 
@@ -27,7 +26,6 @@ internal sealed record SqlExecutionResult(int Queries, int Failed, bool Unfinish
 internal static class SqlExecution
 {
     private const int MaxRounds = 100;
-    private static readonly Regex PlainNumber = new(@"^-?(0|[1-9][0-9]*)(\.[0-9]+)?$", RegexOptions.CultureInvariant);
 
     public static SqlExecutionResult Run(IReadOnlyList<TableEntry> tables)
     {
@@ -76,13 +74,7 @@ internal static class SqlExecution
         {
             try
             {
-                using (var transaction = _connection.BeginTransaction())
-                {
-                    foreach (var (name, model) in tables)
-                        if (model.ColumnCount > 0)
-                            Create(name, model);
-                    transaction.Commit();
-                }
+                ValueDatabase.Fill(_connection, tables);
             }
             catch
             {
@@ -97,69 +89,6 @@ internal static class SqlExecution
                 _refused = true;
                 e.ReturnCode = SQLiteAuthorizerReturnCode.Deny;
             };
-        }
-
-        private void Create(string tableName, GridModel model)
-        {
-            string table = SqliteTableStore.QuoteIdentifier(tableName);
-            var columns = model.Columns.Select(c => SqliteTableStore.QuoteIdentifier(c.Header)).ToList();
-
-            var values = new string[model.RowCount, columns.Count];
-            for (int r = 0; r < model.RowCount; r++)
-                for (int c = 0; c < columns.Count; c++)
-                {
-                    string value = model.GetCell(r, c);
-                    // a query still waiting has no value yet
-                    values[r, c] = value == FormulaErrors.SqlWaiting && model.IsFormula(r, c) ? string.Empty : value;
-                }
-            var types = Enumerable.Range(0, columns.Count).Select(c => TypeOf(values, c)).ToArray();
-
-            using (var create = _connection.CreateCommand())
-            {
-                create.CommandText = $"CREATE TABLE {table} ({string.Join(", ", columns.Select((c, i) => $"{c} {types[i]}"))})";
-                create.ExecuteNonQuery();
-            }
-
-            using var insert = _connection.CreateCommand();
-            insert.CommandText = $"INSERT INTO {table} ({string.Join(", ", columns)}) " +
-                                 $"VALUES ({string.Join(", ", columns.Select((_, i) => $"@p{i}"))})";
-            for (int c = 0; c < columns.Count; c++)
-                insert.Parameters.Add(new SQLiteParameter($"@p{c}"));
-
-            for (int r = 0; r < model.RowCount; r++)
-            {
-                for (int c = 0; c < columns.Count; c++)
-                    insert.Parameters[c].Value = ToDatabase(values[r, c], types[c]);
-                insert.ExecuteNonQuery();
-            }
-        }
-
-        /// <summary>
-        /// A column whose values are all plain numbers compares as numbers. Anything else, including codes with leading
-        /// zeros such as 007, stays text.
-        /// </summary>
-        private static string TypeOf(string[,] values, int column)
-        {
-            bool any = false;
-            for (int r = 0; r < values.GetLength(0); r++)
-            {
-                string value = values[r, column];
-                if (value.Length == 0) continue;
-                if (value.Length > 15 || !PlainNumber.IsMatch(value)) return "TEXT";
-                any = true;
-            }
-            return any ? "NUMERIC" : string.Empty;
-        }
-
-        private static object ToDatabase(string value, string type)
-        {
-            if (type == "TEXT") return value;
-            if (value.Length == 0) return DBNull.Value;
-            if (value.Length <= 15 && PlainNumber.IsMatch(value))
-                return long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long whole)
-                    ? whole
-                    : double.Parse(value, CultureInfo.InvariantCulture);
-            return value;
         }
 
         /// <summary>The one value a query gives (blank if it finds nothing), or an error saying what is wrong.</summary>

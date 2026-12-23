@@ -27,8 +27,6 @@ internal static class SqliteTableStore
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
-    private enum WriteMode { Source, Values }
-
     private enum MetaTableState { Missing, Ours, Foreign }
 
     /// <summary>Reads every user table (in file order) into a <see cref="TableEntry"/>.</summary>
@@ -149,7 +147,7 @@ internal static class SqliteTableStore
                 source.BackupDatabase(snapshot, "main", "main", -1, null, 0);
             }
 
-            WriteTablesToConnection(snapshot, tables, replaceExistingTables: !preserveExistingDatabase, WriteMode.Values);
+            ValueDatabase.Fill(snapshot, tables);
             return snapshot;
         }
         catch
@@ -197,7 +195,7 @@ internal static class SqliteTableStore
     }
 
     private static void WriteTablesToConnection(
-        SQLiteConnection connection, IReadOnlyList<TableEntry> tables, bool replaceExistingTables, WriteMode mode = WriteMode.Source)
+        SQLiteConnection connection, IReadOnlyList<TableEntry> tables, bool replaceExistingTables)
     {
         using var transaction = connection.BeginTransaction();
 
@@ -243,13 +241,12 @@ internal static class SqliteTableStore
             for (int r = 0; r < model.RowCount; r++)
             {
                 for (int c = 0; c < model.ColumnCount; c++)
-                    insertCommand.Parameters[c].Value = mode == WriteMode.Source ? model.GetSource(r, c) : model.GetCell(r, c);
+                    insertCommand.Parameters[c].Value = model.GetSource(r, c);
                 insertCommand.ExecuteNonQuery();
             }
         }
 
-        if (mode == WriteMode.Source)
-            WriteMeta(connection, transaction, tables);
+        WriteMeta(connection, transaction, tables);
 
         transaction.Commit();
     }

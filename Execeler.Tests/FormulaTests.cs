@@ -56,6 +56,7 @@ public static class FormulaTests
         RowTests.Run(Check);
         ColumnTests.Run(Check);
         LinkTests.Run(Check);
+        ReportTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }
@@ -1291,7 +1292,7 @@ public static class FormulaTests
     static void SampleTableTests()
     {
         var tables = SampleTables.Create();
-        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Invoice,Rates,Stock,Sales,Reorders,Queries,Function reference");
+        Check("example tables", string.Join(",", tables.Select(t => t.Name)), "Formulas,Analytics,Custom functions,Library,Using the library,Invoice,Rates,Stock,Sales,Reorders,Queries,Reports,Function reference");
 
         foreach (var (name, model) in tables)
         {
@@ -1302,7 +1303,8 @@ public static class FormulaTests
                         errors.Add($"{name} row {r + 1}, {model.Columns[c].Header}: {model.GetCell(r, c)} ({why})");
             Check($"{name}: only the intended errors", errors.Count, SampleTables.IntendedErrorCells(name));
             if (errors.Count != SampleTables.IntendedErrorCells(name)) foreach (var e in errors) Console.WriteLine("      " + e);
-            Check($"{name}: has formulas", Enumerable.Range(0, model.ColumnCount).Sum(model.GetFormulaCount) > 0, true);
+            if (name != Reports.TableName) // saved queries, not formulas
+                Check($"{name}: has formulas",Enumerable.Range(0, model.ColumnCount).Sum(model.GetFormulaCount) > 0, true);
         }
 
         // spot checks, by what the sheet is meant to teach
