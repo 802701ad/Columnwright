@@ -10,7 +10,7 @@ internal sealed class AskAiDialog : Form
         ScrollBars = ScrollBars.Vertical,
         AcceptsReturn = true,
         MaxLength = 0,
-        PlaceholderText = "What should the assistant do? (Ctrl+Enter copies)"
+        PlaceholderText = "What should your assistant do? (Ctrl+Enter copies)"
     };
 
     private readonly List<(CheckBox Box, AiTopics Topic)> _topics = new();
@@ -22,7 +22,7 @@ internal sealed class AskAiDialog : Form
 
     public AskAiDialog()
     {
-        Text = "Ask AI";
+        Text = "Copy Prompt for AI";
         ClientSize = new Size(560, 420);
         MinimumSize = new Size(440, 400);
         StartPosition = FormStartPosition.CenterParent;
@@ -30,7 +30,7 @@ internal sealed class AskAiDialog : Form
         MinimizeBox = false;
         KeyPreview = true;
 
-        var copy = new Button { Text = "&Copy", AutoSize = true, DialogResult = DialogResult.OK };
+        var copy = new Button { Text = "Cop&y Prompt", AutoSize = true, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
         CancelButton = cancel;
         KeyDown += (_, e) =>
@@ -53,7 +53,7 @@ internal sealed class AskAiDialog : Form
         options.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         options.Controls.Add(new Label
         {
-            Text = "Your request is copied with your tables and a short reference for the assistant. Leave these checked " +
+            Text = "Your request is copied with all your tables and a short reference, to paste into your own assistant. Leave these checked " +
                    "unless you are sure your request has nothing to do with them. Unchecking one shortens the reference; " +
                    "your rows are still sent.",
             AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 6)

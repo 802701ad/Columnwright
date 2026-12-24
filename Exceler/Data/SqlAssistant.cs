@@ -60,7 +60,7 @@ internal static class SqlAssistant
         "Use only the tables and columns in the data dictionary, and double-quote every identifier. " +
         "If the question can't be answered from them, reply with only a SQL comment saying why.";
 
-    private const string CopyInstead = "You can still copy the data dictionary (the comments above) into your own AI assistant.";
+    public const string CopyInstead = "You can also use Copy Prompt to copy the request to your own assistant.";
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 
@@ -73,12 +73,18 @@ internal static class SqlAssistant
     {
         var (reply, error) = await ChatAsync(settings, new JsonArray(
             Message("system", Instructions),
-            Message("user", $"{dictionary}\nQUESTION: {question}")), cancel, client);
+            Message("user", Request(dictionary, question))), cancel, client);
         if (reply == null) return Failed(error!);
 
         string sql = ExtractSql(reply);
-        return sql.Length > 0 ? new SqlAnswer(sql, null) : Failed("The service sent an empty answer.");
+        return sql.Length > 0 ? new SqlAnswer(sql, null) : Failed("The AI sent an empty answer.");
     }
+
+    private static string Request(string dictionary, string question) => $"{dictionary}\nQUESTION: {question}";
+
+    /// <summary>The same request as one text, to paste into the user's own assistant.</summary>
+    public static string Prompt(string dictionary, string question) =>
+        (Instructions + "\n\n" + Request(dictionary, question)).ReplaceLineEndings("\r\n");
 
     internal static JsonObject Message(string role, string content) => new() { ["role"] = role, ["content"] = content };
 
@@ -102,20 +108,20 @@ internal static class SqlAssistant
                 settings.Url.TrimEnd('/') + "/chat/completions", content, limit.Token);
 
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                return (null, "The free service has reached its limit for your connection." +
+                return (null, $"The {(settings.MayLog ? "free " : "")}AI service has reached its limit for your connection." +
                     Wait(response.Headers.RetryAfter?.Delta));
             if (!response.IsSuccessStatusCode)
-                return (null, $"The service refused the request ({(int)response.StatusCode} {response.ReasonPhrase}).");
+                return (null, $"The AI refused the request ({(int)response.StatusCode} {response.ReasonPhrase}).");
 
             return Read(await response.Content.ReadAsStringAsync(limit.Token));
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            return (null, "The service did not answer in time.");
+            return (null, "The AI did not answer in time.");
         }
         catch (HttpRequestException ex)
         {
-            return (null, $"Could not reach the service: {ex.Message}");
+            return (null, $"Could not reach the AI: {ex.Message}");
         }
     }
 
@@ -125,15 +131,15 @@ internal static class SqlAssistant
         {
             var choice = JsonNode.Parse(response)!["choices"]![0]!;
             if (choice["finish_reason"]?.GetValue<string>() == "length")
-                return (null, "The answer was cut off. Try asking for less.");
+                return (null, "The AI's answer was cut off. Try asking for less.");
 
             string reply = choice["message"]!["content"]?.GetValue<string>() ?? string.Empty;
-            return reply.Trim().Length > 0 ? (reply, null) : (null, "The service sent an empty answer.");
+            return reply.Trim().Length > 0 ? (reply, null) : (null, "The AI sent an empty answer.");
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException
                                        or ArgumentOutOfRangeException or FormatException)
         {
-            return (null, "The service's answer could not be read.");
+            return (null, "The AI's answer could not be read.");
         }
     }
     /// <summary>The query in a reply, which may be fenced as Markdown code.</summary>

@@ -57,7 +57,12 @@ public sealed partial class GridModel
     /// The rows that filling from <paramref name="fromRow"/> through <paramref name="toRow"/> (above or below it) would
     /// change: those that differ from the source cell and, with <paramref name="blanksOnly"/>, are blank.
     /// </summary>
-    internal List<int> FillTargets(int column, int fromRow, int toRow, bool blanksOnly)
+    internal List<int> FillTargets(int column, int fromRow, int toRow, bool blanksOnly) =>
+        FillTargets(column, fromRow,
+            Enumerable.Range(Math.Min(fromRow, toRow), Math.Abs(toRow - fromRow) + 1), blanksOnly);
+
+    /// <summary>The same, over the rows given: a sorted or filtered view fills only what it shows.</summary>
+    internal List<int> FillTargets(int column, int fromRow, IEnumerable<int> through, bool blanksOnly)
     {
         var rows = new List<int>();
         if (!CanFill(column)) return rows;
@@ -65,7 +70,7 @@ public sealed partial class GridModel
         if (blanksOnly && _columns[column].Formula != null) return rows;
 
         string source = _rows[fromRow][column];
-        for (int r = Math.Min(fromRow, toRow); r <= Math.Max(fromRow, toRow); r++)
+        foreach (int r in through)
         {
             string old = _rows[r][column];
             if (old != source && (!blanksOnly || string.IsNullOrWhiteSpace(old))) rows.Add(r);
@@ -105,6 +110,7 @@ public sealed partial class GridModel
         _rowLines.RemoveAt(row);
         _formulaCounts.RemoveAt(row);
         _results.RemoveAt(row);
+        _view?.RowRemoved(row);
         Touch(); // every total, rank and neighbour may have changed
         RaiseStructureChanged(false, _formulaCounts.Any(n => n > 0) ? 0 : row);
     }

@@ -60,6 +60,11 @@ public sealed partial class GridModel
     /// <summary>The source of one cell changed. Other formula cells in the same row may have changed with it.</summary>
     public event EventHandler<CellChangedEventArgs>? CellChanged;
 
+    private RowView? _view;
+
+    /// <summary>The sort and filter the grid shows this table with. Not saved.</summary>
+    public RowView View => _view ??= new RowView(this);
+
     public IReadOnlyList<GridColumn> Columns => _columns;
     public int ColumnCount => _columns.Count;
     public int RowCount => _rows.Count;
@@ -113,6 +118,7 @@ public sealed partial class GridModel
         foreach (var row in _rows) row.Insert(index, string.Empty);
         _exactNames = _foldedNames = null;
         RecountAll();
+        _view?.ColumnInserted(index);
 
         // A new name can make a formula's reference resolve where it used to be #NAME?.
         int firstChangedRow = RefreshFormulaRows();
@@ -142,6 +148,7 @@ public sealed partial class GridModel
         RecountAll(); // a row may have become unused, or stopped being so
         Touch();
         if (_formulaCounts.Any(n => n > 0)) firstChangedRow = 0; // results, and so row heights, may have changed anywhere
+        _view?.ColumnRemoved(column);
 
         RaiseStructureChanged(true, firstChangedRow, columnSchema: true);
     }
@@ -239,6 +246,7 @@ public sealed partial class GridModel
         for (int c = 0; c < row.Count; c++)
             row[c] = IsBacklinks(c) ? string.Empty : NormalizeCell(index, c, row[c]);
         Count(index);
+        _view?.RowInserted(index);
         Touch(); // a new row changes every total, rank and neighbour
         // In the middle of a table with formulas, the rows that moved may now show other results.
         RaiseStructureChanged(false, inMiddle && _formulaCounts.Any(n => n > 0) ? 0 : index);

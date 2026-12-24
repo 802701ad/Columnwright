@@ -1,0 +1,49 @@
+namespace Exceler
+{
+    // Sorting and filtering what the grid shows. The table itself is not changed, so none of this marks it unsaved.
+    public partial class MainForm
+    {
+        private void SortColumn(int column, bool descending) =>
+            ChangeView(column, view => view.Sort(column, descending));
+
+        private void FilterColumn(int column)
+        {
+            if (!TryCommitAndGetActiveModel(out var model) || column < 0 || column >= model.ColumnCount) return;
+
+            var view = model.View;
+            if (!FilterDialog.Choose(this, model.Columns[column].Header, view.FilterChoices(column),
+                    value => view.Keeps(column, value), out var kept))
+                return;
+            ChangeView(column, v => v.Filter(column, kept));
+        }
+
+        private void ChangeView(int column, Action<RowView> change)
+        {
+            if (!TryCommitAndGetActiveModel(out var model) || column >= model.ColumnCount) return;
+            _grid.ChangeView(change);
+            UpdateStatus();
+            FocusActiveView();
+        }
+
+        private void AddViewMenuItems(ToolStripItemCollection items, GridModel model, int column)
+        {
+            var view = model.View;
+            items.Add(new ToolStripMenuItem("Sort Ascending", null, (_, _) => SortColumn(column, false))
+                { Checked = view.SortDirection(column) == false });
+            items.Add(new ToolStripMenuItem("Sort Descending", null, (_, _) => SortColumn(column, true))
+                { Checked = view.SortDirection(column) == true });
+            items.Add(new ToolStripMenuItem("Filter...", null, (_, _) => FilterColumn(column))
+                { Checked = view.IsColumnFiltered(column) });
+            if (view.IsColumnFiltered(column))
+                items.Add(new ToolStripMenuItem("Clear This Filter", null,
+                    (_, _) => ChangeView(column, v => v.Filter(column, null))));
+            if (view.IsActive)
+            {
+                items.Add(new ToolStripMenuItem("Reapply Sort and Filter", null,
+                    (_, _) => ChangeView(column, v => v.Apply())));
+                items.Add(new ToolStripMenuItem("Clear Sort and Filters", null,
+                    (_, _) => ChangeView(column, v => v.Clear())));
+            }
+        }
+    }
+}

@@ -8,7 +8,7 @@ internal sealed class AiEditsDialog : Form
     private readonly TextBox _reply = CreateBox(readOnly: false);
     private readonly TextBox _report = CreateBox(readOnly: true);
     private readonly Button _apply = new() { Text = "&Apply", AutoSize = true, Enabled = false };
-    private readonly TextBox _note = new() { Dock = DockStyle.Bottom, PlaceholderText = "Note to the assistant, added by Copy Report (optional)" };
+    private readonly TextBox _note = new() { Dock = DockStyle.Bottom, PlaceholderText = "Note to your assistant, added by Copy Report (optional)" };
     private readonly Button _copy = new() { Text = "&Copy Report", AutoSize = true, Enabled = false };
     private readonly Font _font = Theme.CreateMonoFont();
     private string _feedback = string.Empty; // what the assistant needs to hear about the last check
@@ -28,7 +28,7 @@ internal sealed class AiEditsDialog : Form
         MinimizeBox = false;
 
         _reply.Font = _report.Font = _font;
-        _reply.PlaceholderText = "Paste the assistant's reply here, then choose Check.";
+        _reply.PlaceholderText = "Paste your assistant's reply here, then choose Check.";
         _reply.TextChanged += (_, _) => { Result = null; _apply.Enabled = _copy.Enabled = false; };
 
         var load = new Button { Text = "&Load File...", AutoSize = true };

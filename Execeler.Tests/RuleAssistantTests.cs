@@ -105,5 +105,19 @@ internal static class RuleAssistantTests
         check("rules: empty table has no failures",
             assistant.Proposals[1].Error == null && !assistant.Proposals[1].TableFails, true);
         check("rules: empty table is left alone", empty.RowCount, 0);
+
+        // the same request and reply, carried by hand to the user's own assistant
+        var own = new RuleAssistant(null, tables, "Sales", client);
+        before = service.Sent.Count;
+        string prompt = own.Prompt("invoices", false);
+        check("rules: the prompt says what is wanted",
+            prompt.Contains("TABLE Sales") && prompt.Contains("FROM THE USER: invoices"), true);
+        check("rules: the prompt has no values", prompt.Contains("Zebedee"), false);
+        check("rules: the prompt is not taken as a reply", own.Accept(prompt) != null, true);
+        check("rules: a pasted reply", own.Accept(Rules(("Qty is positive", "Qty > 0"), ("Bad", "Nope > 0"))), null);
+        check("rules: is checked", own.Proposals.Count(p => p.Error != null), 1);
+        check("rules: other text is refused", own.Accept("hello") != null, true);
+        check("rules: and keeps the pasted list", own.Proposals.Count, 2);
+        check("rules: nothing went to the service", service.Sent.Count, before);
     }
 }

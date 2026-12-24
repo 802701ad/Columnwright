@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.SQLite;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Exceler;
 
@@ -14,16 +15,7 @@ internal sealed class SqlQueryDialog : Form
 
     private const string StarterQuery = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;";
 
-    // Set to false if the snapshot holds data you don't want pasted into an LLM.
-    private static readonly bool IncludeSampleValues = true;
-
-    private readonly TextBox _question = new()
-    {
-        Dock = DockStyle.Fill,
-        PlaceholderText = "Ask a question about your data, such as: total sales by customer"
-    };
-    private readonly CheckBox _sendSamples = new() { Text = "Send sample &values too", AutoSize = true };
-    private readonly Button _askButton = new() { Text = "&Write SQL", AutoSize = true, MinimumSize = new Size(90, 28) };
+    private AiRequestBar _ai = null!; // made with the window
     private CancellationTokenSource? _asking;
 
     public SqlQueryDialog(SQLiteConnection connection, Func<IWin32Window, string, bool> saveAsReport)
@@ -36,7 +28,7 @@ internal sealed class SqlQueryDialog : Form
         MinimizeBox = false;
         ShowInTaskbar = false;
         KeyPreview = true;
-        MinimumSize = new Size(640, 420);
+        MinimumSize = new Size(640, 540);
         ClientSize = new Size(900, 620);
 
         _sqlEditor = new TextBox
@@ -144,12 +136,6 @@ internal sealed class SqlQueryDialog : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        // Enter in the question box asks, rather than pressing the Run button.
-        if (keyData == Keys.Enter && _question.Focused)
-        {
-            if (_asking == null) _askButton.PerformClick();
-            return true;
-        }
         if (keyData == Keys.F5 || keyData == (Keys.Control | Keys.Enter))
         {
             ExecuteSql();
@@ -160,6 +146,10 @@ internal sealed class SqlQueryDialog : Form
 
     private void ExecuteSql()
     {
+        // A reply pasted from an assistant may come wrapped in Markdown.
+        if (Regex.IsMatch(_sqlEditor.Text, "^```", RegexOptions.Multiline))
+            PutQuery(SqlAssistant.ExtractSql(Reports.WithoutDictionary(_sqlEditor.Text)));
+
         string sql = _sqlEditor.Text.Trim();
         if (sql.Length == 0)
         {
@@ -231,13 +221,12 @@ internal sealed class SqlQueryDialog : Form
     // The editor starts out holding a data dictionary written as "--" comments, followed by a
     // harmless starter query. Because the dictionary is all comments, the text is still valid SQL
     // (F5 works immediately), and because the dialog selects all text on open, Ctrl+C copies the
-    // whole dictionary, ready to paste into an LLM along with a question.
+    // whole dictionary. It holds no values: Copy Prompt adds those if asked.
     private static string BuildEditorText(SQLiteConnection connection)
     {
         try
         {
-            var text = new StringBuilder(DataDictionary.Build(connection, IncludeSampleValues));
-            text.AppendLine("-- QUESTION: <replace this with what you want to find out>");
+            var text = new StringBuilder(DataDictionary.Build(connection, includeSamples: false));
             text.AppendLine();
             text.AppendLine(Reports.StarterMarker);
             return text.Append(StarterQuery).ToString();
@@ -248,94 +237,79 @@ internal sealed class SqlQueryDialog : Form
         }
     }
 
-    // The row above the editor that has a query written from a question, without copying and pasting.
-    private Control CreateAskRow()
+    // The rows above the editor that have a query written from a question.
+    private AiRequestBar CreateAskRow()
     {
         var (settings, error) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
-
-        var row = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            ColumnCount = 3,
-            RowCount = 2,
-            Margin = new Padding(0, 0, 0, 6)
-        };
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _question.Enabled = _askButton.Enabled = _sendSamples.Enabled = settings != null;
-        _askButton.Click += async (_, _) =>
+        _ai = new AiRequestBar("Ask a question about your data, such as: total sales by customer",
+            AiRequestBar.Notice(settings, error,
+                "your question, table and column names, column types, keys and row counts",
+                "paste its reply into the SQL box"));
+        _ai.Ask.Enabled = settings != null;
+        _ai.Ask.Click += async (_, _) =>
         {
             if (_asking != null) _asking.Cancel();
             else if (settings != null) await AskAsync(settings);
         };
-
-        string warning = settings?.MayLog == true
-            ? "Its free models may log them: don't send personal or confidential data. "
-            : "";
-        var note = new Label
+        _ai.Copy.Click += (_, _) =>
         {
-            Text = error ?? $"Sends your question and your table and column names to {new Uri(settings!.Url).Host}. " +
-                            warning + "Check the SQL it writes before you run it.",
-            AutoSize = true,
-            Dock = DockStyle.Fill,
-            ForeColor = Theme.MutedText
+            if (Compose() is { } asked)
+                _ai.CopyPrompt(SqlAssistant.Prompt(asked.Dictionary, asked.Question),
+                    "Prompt copied. Paste the reply into the SQL box, check it, then press F5.");
         };
-        row.Controls.Add(_question, 0, 0);
-        row.Controls.Add(_sendSamples, 1, 0);
-        row.Controls.Add(_askButton, 2, 0);
-        row.Controls.Add(note, 0, 1);
-        row.SetColumnSpan(note, 3);
-        return row;
+        return _ai;
+    }
+
+    // What an assistant is to be told, or null after saying why there is nothing to tell it.
+    private (string Dictionary, string Question)? Compose()
+    {
+        string question = _ai.Request.Text.ReplaceLineEndings(" ").Trim();
+        if (question.Length == 0)
+        {
+            _ai.Say("Type a question first.", failed: true);
+            return null;
+        }
+
+        try
+        {
+            return (DataDictionary.Build(_connection, _ai.Samples.Checked), question);
+        }
+        catch (SQLiteException ex)
+        {
+            _ai.Say($"SQL error: {ex.Message}", failed: true);
+            return null;
+        }
     }
 
     private async Task AskAsync(SqlAssistantSettings settings)
     {
-        string question = _question.Text.ReplaceLineEndings(" ").Trim();
-        if (question.Length == 0)
-        {
-            ShowStatus("Type a question first.", failed: true);
-            return;
-        }
-
-        string dictionary;
-        try
-        {
-            dictionary = DataDictionary.Build(_connection, _sendSamples.Checked);
-        }
-        catch (SQLiteException ex)
-        {
-            ShowStatus($"SQL error: {ex.Message}", failed: true);
-            return;
-        }
+        if (Compose() is not var (dictionary, question)) return;
 
         using var asking = new CancellationTokenSource();
         _asking = asking;
-        _askButton.Text = "Cancel";
-        ShowStatus("Asking for a query...", failed: false);
+        _ai.Asking = true;
+        _ai.Waiting("Waiting for the AI's query...");
         try
         {
             var answer = await SqlAssistant.AskAsync(settings, dictionary, question, asking.Token);
             if (IsDisposed || asking.IsCancellationRequested) return;
             if (answer.Sql == null)
             {
-                ShowStatus(answer.Error!, failed: true);
-                MessageBox.Show(this, answer.Error, "Write SQL", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _ai.Say(answer.Error!, failed: true);
                 return;
             }
 
             PutQuery($"-- {question}\r\n{answer.Sql}");
-            ShowStatus("Check the query, then press F5 to run it.", failed: false);
+            _ai.Say("Check the query, then press F5 to run it.");
         }
         catch (OperationCanceledException)
         {
-            if (!IsDisposed) ShowStatus("Cancelled.", failed: false);
+            if (!IsDisposed) _ai.Say("Stopped.");
         }
         finally
         {
             _asking = null;
-            if (!IsDisposed) _askButton.Text = "&Write SQL";
+            if (!IsDisposed) _ai.Asking = false;
         }
     }
 
@@ -352,11 +326,6 @@ internal sealed class SqlQueryDialog : Form
         _sqlEditor.ScrollToCaret();
     }
 
-    private void ShowStatus(string text, bool failed)
-    {
-        _status.ForeColor = failed ? Color.FromArgb(185, 35, 35) : Theme.MutedText;
-        _status.Text = text;
-    }
     private TabPage CreateSnapshotPage()
     {
         var page = new TabPage("Saved database");

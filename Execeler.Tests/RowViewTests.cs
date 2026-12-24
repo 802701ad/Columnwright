@@ -1,0 +1,103 @@
+namespace Exceler;
+
+/// <summary>Sorting and filtering: what is shown, and that the table itself is left alone.</summary>
+internal static class RowViewTests
+{
+    private static Action<string, object?, object?> Check = null!;
+
+    public static void Run(Action<string, object?, object?> check)
+    {
+        Check = check;
+        Sorting();
+        Filtering();
+        Changes();
+        Searching();
+        FillingAndPasting();
+    }
+
+    private static GridModel Sheet()
+    {
+        var model = new GridModel();
+        foreach (var column in new[] { "Name", "Qty" }) model.AddColumn(column);
+        foreach (var row in new[] { new[] { "pear", "10" }, new[] { "apple", "9" }, new[] { "fig", "" }, new[] { "Apple", "100" } })
+            model.AddRow(row);
+        return model;
+    }
+
+    private static string Shown(GridModel model, int column = 0) =>
+        string.Join("|", Enumerable.Range(0, model.View.Count).Select(v => model.GetCell(model.View.ModelRow(v), column)));
+
+    private static void Sorting()
+    {
+        var m = Sheet();
+        m.View.Sort(1, false);
+        Check("view: numbers sort as numbers, blanks last", Shown(m, 1), "9|10|100|");
+        m.View.Sort(1, true);
+        Check("view: blanks stay last descending", Shown(m, 1), "100|10|9|");
+        m.View.Sort(0, false);
+        Check("view: the earlier sort breaks ties", Shown(m, 1), "100|9||10");
+        Check("view: the table is not reordered", m.GetCell(0, 0), "pear");
+        Check("view: positions", m.View.ViewRow(0), 3);
+        m.View.ClearSort();
+        Check("view: cleared", m.View.IsActive, false);
+    }
+
+    private static void Filtering()
+    {
+        var m = Sheet();
+        Check("view: choices once each, sorted", string.Join("|", m.View.FilterChoices(0)), "apple|fig|pear");
+        m.View.Filter(0, new[] { "apple" });
+        Check("view: filtered, ignoring case", Shown(m, 1), "9|100");
+        Check("view: hidden row", m.View.ViewRow(0), -1);
+        Check("view: other columns offer what is left", string.Join("|", m.View.FilterChoices(1)), "9|100");
+        Check("view: its own column offers everything", m.View.FilterChoices(0).Count, 3);
+        m.View.Reveal(2);
+        Check("view: revealed in table order", Shown(m), "apple|fig|Apple");
+        m.View.Filter(0, null);
+        Check("view: filter removed", m.View.Count, 4);
+    }
+
+    private static void Changes()
+    {
+        var m = Sheet();
+        m.View.Sort(1, false);
+        m.SetCell(1, 1, "500");
+        Check("view: an edit does not move the row", Shown(m, 0), "apple|pear|Apple|fig");
+        m.View.Apply();
+        Check("view: reapplied", Shown(m, 0), "pear|Apple|apple|fig");
+        m.InsertRow(0, "kiwi", "1");
+        Check("view: a new row is shown", Shown(m, 0), "pear|Apple|apple|fig|kiwi");
+        m.View.Place(0, 1);
+        Check("view: and can be placed", Shown(m, 0), "pear|kiwi|Apple|apple|fig");
+        m.RemoveRow(1);
+        Check("view: a removed row goes", Shown(m, 0), "kiwi|Apple|apple|fig");
+        m.InsertColumn(0, "New");
+        Check("view: the sort follows its column", m.View.SortDirection(2), false);
+        m.RemoveColumn(2);
+        Check("view: dropping the column drops its sort", m.View.IsActive, false);
+
+        m = Sheet();
+        m.View.Filter(0, new[] { "pear" });
+        m.RemoveRow(0);
+        Check("view: never left empty", m.View.Count, 3);
+    }
+
+    private static void Searching()
+    {
+        Check("view: contains", RowView.Matches("Pineapple", "apple"), true);
+        Check("view: greater, as numbers", RowView.Matches("100", ">9"), true);
+        Check("view: a blank is not less than a number", RowView.Matches("", "<5"), false);
+        Check("view: not equal", RowView.Matches("done", "<>done"), false);
+        Check("view: half typed", RowView.Matches("x", ">"), true);
+    }
+
+    private static void FillingAndPasting()
+    {
+        var m = Sheet();
+        Check("view: fill only what is shown", string.Join(",", m.FillTargets(1, 1, new[] { 1, 3 }, false)), "3");
+        m.View.Filter(0, new[] { "apple" });
+        m.PasteBlock(1, 1, new[] { new[] { "1" }, new[] { "2" }, new[] { "3" } }, targets: new[] { 1, 3, 4 });
+        Check("view: pasted into the rows shown", string.Join("|", Enumerable.Range(0, 5).Select(r => m.GetCell(r, 1))), "10|1||2|3");
+        Check("view: a row added by a paste is shown", m.View.ViewRow(4), 2);
+    }
+}

@@ -32,7 +32,6 @@ internal static class DataDictionary
 
         var text = new StringBuilder();
         text.AppendLine("-- DATA DICTIONARY for a SQLite database.");
-        text.AppendLine("-- To get a query from an LLM: paste this whole block, fill in the QUESTION line, and ask for one SQLite query (SQL only).");
         text.Append("-- Rules: use only the tables and columns listed here; double-quote every identifier");
         text.AppendLine(includeSamples ? "; values after 'e.g.' are samples, not a full list." : ".");
         text.AppendLine("--");

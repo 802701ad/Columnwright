@@ -98,6 +98,7 @@ Exceler/                          the application project
 │
 └── UI/
     ├── Theme.cs                   colours and the monospace font
+    ├── AiRequestBar.cs            the request box, Ask AI and Copy Prompt, shared by the AI windows
     ├── ValidationBanner.cs        the red banner over a table that fails its rules
     ├── FormulasPanel.cs           the collapsible panel of values, functions and rules
     │                              (with ../DefinitionDialog.cs, ../MainForm.Formulas.cs, ../MainForm.Values.cs)
@@ -203,7 +204,9 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 `OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables as `ValueDatabase.Fill` writes them (formulas replaced by results, all-number columns typed `INTEGER` or `REAL`). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
 
-**Write SQL** (`Data/SqlAssistant.cs`) posts `DataDictionary.Build` and the question to an OpenAI-compatible endpoint without a key, and puts the reply in the editor unrun. Sample values are left out unless the box is checked. The address and model come from `SqlAssistantSettings` (defaults, or `%APPDATA%\Exceler\ai.json`), never from the open database, so that someone else's file can't redirect the data.
+**AI in the windows.** `UI/AiRequestBar.cs` is the one request box, **Ask AI**, **Copy Prompt**, sample-values box, notice and status that Query with SQL, External Source and Suggest rules all use. A new AI feature should use it, call the built-in service *AI* and the pasted route *your own assistant*, and leave sample values off unless asked.
+
+**Ask AI in Query with SQL** (`Data/SqlAssistant.cs`) posts `DataDictionary.Build` and the question to an OpenAI-compatible endpoint without a key, and puts the reply in the editor unrun. Sample values are left out unless the box is checked. The address and model come from `SqlAssistantSettings` (defaults, or `%APPDATA%\Exceler\ai.json`), never from the open database, so that someone else's file can't redirect the data.
 
 **Suggest rules** (`Data/RuleAssistant.cs`, `SuggestRulesDialog.cs`) is a conversation over the same `SqlAssistant.ChatAsync`. The reply is JSON holding the whole list; each rule is tried on a copy of the workbook, unusable ones are sent back (at most twice), and only ticked rules reach the model.
 
@@ -520,6 +523,7 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), or an inserted or deleted row. Cleared when the model is swapped and on column-schema changes.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `GetCellClipboard` returns the remembered source only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
+* **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. The menu commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`.
 * **Events** the owner uses: `CurrentCellChanged`, `EditingChanged`, `EditTextChanged`, `ColumnContextMenuRequested`.
 
 ### `SheetTabBar`
@@ -529,7 +533,7 @@ An owner-drawn, Excel-style tab strip: select, add (`+`), delete (✕ / middle-c
 ### Dialogs
 
 * `InputDialog.ShowPrompt(owner, title, prompt, initial, validate)` – a prompt with a validation callback that shows the message inline.
-* `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Saved database* tab. Its starter text is a **data dictionary** of the snapshot (tables, columns, sample values; `Data/DataDictionary.cs`) written as SQL comments, handy to paste into an AI assistant. The row above the editor asks `SqlAssistant` for a query.
+* `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Saved database* tab. Its starter text is a **data dictionary** of the snapshot (tables and columns; `Data/DataDictionary.cs`) written as SQL comments. The rows above the editor (`AiRequestBar`) ask `SqlAssistant` for a query or copy the prompt.
 
 ### `Theme`
 
@@ -599,7 +603,7 @@ Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an
 * **Recipes menu** ("Add running total..."): write a formula string into every row with `SetCell`.
 * **Autocomplete / syntax colouring** in the cell editor: `FormulaHelp.FindCall` already finds the call context; the editor is owner-drawn, so it needs a popup and a colourising `DrawText`.
 * **A custom-functions editor** replacing hand-edited `[functions]`: call `SetFunctionDefinitions` and show the returned problems.
-* **Row sort**: the model has no sort. Analytic functions follow row order, so sorting would need `Touch()` and a reorder of the parallel lists.
+* **Reordering rows for good**: sorting in the grid is only a view (`Model/RowView.cs`). Analytic functions follow row order, so a real sort would need `Touch()` and a reorder of the parallel lists.
 
 ---
 
@@ -650,7 +654,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 
 Behaviours and limits to be aware of (several are deliberate trade-offs):
 
-* **No row sort in the UI.** Rows are inserted and deleted one at a time (`GridEditor.InsertRow` / `DeleteRow`, `MainForm.Rows.cs`).
+* **Sort and filter are not saved**, and are lost when a table's model is replaced (Text view edits, pulls, AI edits, undoing a structural change). Rows are inserted and deleted one at a time (`GridEditor.InsertRow` / `DeleteRow`, `MainForm.Rows.cs`).
 * **Saving over an existing file doesn't drop tables** that were deleted or renamed in the session; only *Save As* to a new file is clean. `SaveDocument` could drop tables absent from the open set.
 * **Analytic recurrences are unsupported** (a call depending on its own column gives `#CYCLE!`).
 * **Row heights of other rows can lag** one relayout behind a change to a multi-line analytic result.

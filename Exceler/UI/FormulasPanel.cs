@@ -28,7 +28,7 @@ internal sealed class FormulasPanel : UserControl
     private readonly Button _pull = new() { Text = "Pull", AutoSize = true };
     private IReadOnlyList<(string Setting, string Value)> _external = Array.Empty<(string, string)>();
     private readonly Button _delete;
-    private readonly Button _suggest = new() { Text = "Suggest...", AutoSize = true };
+    private readonly Button _suggest = new() { Text = "Suggest with AI...", AutoSize = true };
     private readonly ToolTip _toolTip = new();
     private IReadOnlyList<ValueResult> _values = Array.Empty<ValueResult>();
     private IReadOnlyList<KnownFunction> _functions = Array.Empty<KnownFunction>();
@@ -91,7 +91,7 @@ internal sealed class FormulasPanel : UserControl
         _suggest.Click += (_, _) => SuggestRulesRequested?.Invoke(this, EventArgs.Empty);
         _pull.Click += (_, _) => PullRequested?.Invoke(this, EventArgs.Empty);
         _toolTip.SetToolTip(_pull, "Read the source and update the table");
-        _toolTip.SetToolTip(_suggest, "Have an AI suggest rules for this table");
+        _toolTip.SetToolTip(_suggest, "Have AI suggest rules for this table");
         buttons.Controls.AddRange(new Control[] { _add, _edit, _delete, _suggest, _pull });
 
         _body.Controls.Add(_tabs);

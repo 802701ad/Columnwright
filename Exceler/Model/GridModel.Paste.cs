@@ -16,7 +16,8 @@ public sealed partial class GridModel
     /// become ISO and names in link columns become IDs. The ID column and "rows that link here" columns are left alone, as
     /// is anything beyond the last column. Listeners are told once, not cell by cell.
     /// </summary>
-    internal PasteResult PasteBlock(int top, int left, IReadOnlyList<string[]> block, CultureInfo? culture = null)
+    internal PasteResult PasteBlock(int top, int left, IReadOnlyList<string[]> block, CultureInfo? culture = null,
+        IReadOnlyList<int>? targets = null) // the row for each line of the block, when they are not top, top + 1, ...
     {
         culture ??= CultureInfo.CurrentCulture;
         var changes = new List<CellChange>();
@@ -25,7 +26,8 @@ public sealed partial class GridModel
         var wasBlank = new List<int>();
 
         BeginUpdate();
-        while (_rows.Count < top + block.Count)
+        int last = targets?.Max() ?? top + block.Count - 1;
+        while (_rows.Count <= last)
         {
             AddRow();
             added++;
@@ -33,7 +35,7 @@ public sealed partial class GridModel
 
         for (int i = 0; i < block.Count; i++)
         {
-            int row = top + i;
+            int row = targets?[i] ?? top + i;
             if (IsBlankRow(row)) wasBlank.Add(row);
             for (int j = 0; j < block[i].Length && left + j < _columns.Count; j++)
             {

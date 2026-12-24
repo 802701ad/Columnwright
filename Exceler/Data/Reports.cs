@@ -27,7 +27,7 @@ internal static class Reports
     public const string SqlColumn = "SQL";
 
     /// <summary>The line in the Query with SQL window's starter text after which the user's own query begins.</summary>
-    public const string StarterMarker = "-- Starter query (replace with the LLM's answer):";
+    public const string StarterMarker = "-- Starter query (replace it with your own, or ask AI above):";
 
     public static bool IsReports(string tableName) =>
         string.Equals(tableName.Trim(), TableName, StringComparison.OrdinalIgnoreCase);

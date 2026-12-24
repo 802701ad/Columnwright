@@ -35,7 +35,7 @@ internal sealed class RuleAssistant
         "\"reason\":\"why\"}],\"note\":\"a short question or comment, or empty\"}. " +
         "Every reply holds the whole current list of suggestions.";
 
-    private readonly SqlAssistantSettings _settings;
+    private readonly SqlAssistantSettings? _settings;
     private readonly HttpClient? _client;
     private readonly GridModel _original;
     private readonly GridModel _trial; // a copy to try rules on
@@ -43,8 +43,9 @@ internal sealed class RuleAssistant
     private readonly string _tableName;
     private readonly bool _probed;
     private List<JsonObject> _history = new();
+    private string? _copied; // the request last made into a prompt
 
-    public RuleAssistant(SqlAssistantSettings settings, IReadOnlyList<TableEntry> tables, string tableName,
+    public RuleAssistant(SqlAssistantSettings? settings, IReadOnlyList<TableEntry> tables, string tableName,
         HttpClient? client = null)
     {
         _settings = settings;
@@ -78,19 +79,49 @@ internal sealed class RuleAssistant
 
     public IReadOnlyList<RuleProposal> Proposals { get; private set; } = Array.Empty<RuleProposal>();
 
-    /// <summary>The service's question or comment.</summary>
+    /// <summary>The AI's question or comment.</summary>
     public string Note { get; private set; } = string.Empty;
 
     /// <summary>Asks for a first list. Returns why it failed, or null. Cancelling throws.</summary>
     public System.Threading.Tasks.Task<string?> SuggestAsync(string hint, bool includeSamples, CancellationToken cancel)
     {
+        _history = new List<JsonObject> { SqlAssistant.Message("system", Instructions()) };
+        return ExchangeAsync(Request(hint, includeSamples), cancel);
+    }
+
+    /// <summary>The same first request as one text, to paste into the user's own assistant.</summary>
+    public string Prompt(string hint, bool includeSamples)
+    {
+        _copied = Request(hint, includeSamples);
+        return (Instructions() + "\n\n" + _copied).ReplaceLineEndings("\r\n");
+    }
+
+    /// <summary>
+    /// Takes the reply of the user's own assistant, checking its rules as the AI's are. Returns why it can't, or null.
+    /// </summary>
+    public string? Accept(string reply)
+    {
+        if (reply.Contains(Task, StringComparison.Ordinal))
+            return "That is the prompt. Copy your assistant's reply, then choose Paste Reply.";
+        if (Parse(reply) is not { } parsed) return "The clipboard doesn't hold a reply with rules in it.";
+
+        Proposals = Check(parsed.Rules);
+        Note = parsed.Note;
         _history = new List<JsonObject>
         {
-            SqlAssistant.Message("system", Task + "\n\n" + AiGuide.FormulaReference())
+            SqlAssistant.Message("system", Instructions()),
+            SqlAssistant.Message("user", _copied ?? Describe(includeSamples: false)),
+            SqlAssistant.Message("assistant", reply)
         };
+        return null;
+    }
+
+    private static string Instructions() => Task + "\n\n" + AiGuide.FormulaReference();
+
+    private string Request(string hint, bool includeSamples)
+    {
         string request = Describe(includeSamples);
-        if (hint.Trim().Length > 0) request += "\nFROM THE USER: " + hint.Trim();
-        return ExchangeAsync(request, cancel);
+        return hint.Trim().Length > 0 ? request + "\nFROM THE USER: " + hint.Trim() : request;
     }
 
     /// <summary>Passes on what the user says, about one rule or in general.</summary>
@@ -99,6 +130,8 @@ internal sealed class RuleAssistant
 
     private async System.Threading.Tasks.Task<string?> ExchangeAsync(string request, CancellationToken cancel)
     {
+        if (_settings == null) return "No AI service is set up.";
+
         // Kept apart until it succeeds, so that a failure or cancelling leaves the conversation as it was.
         var history = new List<JsonObject>(_history) { SqlAssistant.Message("user", request) };
         List<RuleProposal> proposals;
@@ -109,7 +142,7 @@ internal sealed class RuleAssistant
             var messages = new JsonArray(history.Select(m => (JsonNode)m.DeepClone()).ToArray());
             var (reply, error) = await SqlAssistant.ChatAsync(_settings, messages, cancel, _client);
             if (reply == null) return error;
-            if (Parse(reply) is not { } parsed) return "The service's answer was not a list of rules.";
+            if (Parse(reply) is not { } parsed) return "The AI's answer was not a list of rules.";
 
             history.Add(SqlAssistant.Message("assistant", reply));
             note = parsed.Note;
@@ -189,7 +222,7 @@ internal sealed class RuleAssistant
             .Any(c => IsCalculated(c) && _trial.CountValidationsReferencing(c) > 0);
     }
 
-    /// <summary>The table as the service is told of it: names, settings and formulas; values only when asked.</summary>
+    /// <summary>The table as the AI is told of it: names, settings and formulas; values only when asked.</summary>
     internal string Describe(bool includeSamples)
     {
         var text = new StringBuilder($"TABLE {_tableName}\nCOLUMNS\n");

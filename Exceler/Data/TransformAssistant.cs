@@ -172,10 +172,10 @@ internal static class TransformAssistant
             SqlAssistant.Message("system", Instructions(format)),
             SqlAssistant.Message("user", Question(request, sample, values, query, problem, table)));
 
-        TransformAnswer answer = new(null, "The service sent no query.");
+        TransformAnswer answer = new(null, "The AI sent no query.");
         for (int tries = 0; tries < 2; tries++)
         {
-            stage?.Invoke(tries == 0 ? "Waiting for the model's query..." : "That query failed. Waiting for a corrected one...");
+            stage?.Invoke(tries == 0 ? "Waiting for the AI's query..." : "That query failed. Waiting for a corrected one...");
             // The list is copied: a message array can belong to only one request body.
             var (reply, error) = await SqlAssistant.ChatAsync(settings, (JsonArray)messages.DeepClone(), cancel, client);
             if (reply == null) return answer.Query == null ? new(null, error) : answer;

@@ -20,11 +20,11 @@ namespace Exceler
             }
             catch (ExternalException ex)
             {
-                MessageBox.Show(this, $"Could not use the clipboard:\n{ex.Message}", "Ask AI",
+                MessageBox.Show(this, $"Could not use the clipboard:\n{ex.Message}", "Copy Prompt for AI",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
-            _hint.Text = $"Copied ({text.Length:N0} characters): paste it into the chat. Save before closing, so the row IDs stay the same.";
+            _hint.Text = $"Prompt copied ({text.Length:N0} characters): paste it into your assistant, copy its reply, then choose Data > Apply AI Edits. Save before closing, to keep the row IDs.";
         }
 
         private void ExportForAi()

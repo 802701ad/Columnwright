@@ -778,6 +778,8 @@ namespace Exceler
                         (_, _) => MakeTableFromColumn(col)));
                 AddLinkSummaryItems(_gridContextMenu.Items, model, col);
                 _gridContextMenu.Items.Add(new ToolStripSeparator());
+                AddViewMenuItems(_gridContextMenu.Items, model, col);
+                _gridContextMenu.Items.Add(new ToolStripSeparator());
 
                 var dropItem = new ToolStripMenuItem($"Drop Column \"{colName}\"", null,
                     (_, _) => DropColumn(col))
@@ -1244,7 +1246,11 @@ namespace Exceler
             }
 
             string column = model.Columns[_grid.CurrentColumn].Header;
-            _position.Text = $"Row {_grid.CurrentRow + 1:N0}, {column}{(_grid.IsEditing ? "   [editing]" : "")}";
+            var view = model.View;
+            string shown = !view.IsActive ? ""
+                : view.IsFiltered ? $"   [{view.Count:N0} of {model.RowCount:N0} rows shown]"
+                : "   [sorted]";
+            _position.Text = $"Row {_grid.CurrentRow + 1:N0}, {column}{(_grid.IsEditing ? "   [editing]" : "")}{shown}";
 
             if (FormulaHint(model) is { } formulaHint)
                 _hint.Text = formulaHint;

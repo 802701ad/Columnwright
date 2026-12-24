@@ -55,6 +55,7 @@ public static class FormulaTests
         DefinitionTests.Run(Check);
         AiTests.Run(Check);
         RowTests.Run(Check);
+        RowViewTests.Run(Check);
         ColumnTests.Run(Check);
         LinkTests.Run(Check);
         RelationalTests.Run(Check);

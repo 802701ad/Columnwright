@@ -63,12 +63,18 @@ namespace Exceler
                 Item("Add &Value...", AddValue, enabled: HasTable),
                 Item("Add F&unction...", AddFunction, enabled: HasTable),
                 Item("Add Ru&le...", AddRule, enabled: HasTable),
-                Item("Su&ggest Rules...", SuggestRules, enabled: HasTable),
+                Item("Su&ggest Rules with AI...", SuggestRules, enabled: HasTable),
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
                 Item("Dr&op Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
 
             var data = DropDown("&Data",
+                Item("Sort &Ascending", () => SortColumn(_grid.CurrentColumn, false), enabled: InGrid),
+                Item("Sort &Descending", () => SortColumn(_grid.CurrentColumn, true), enabled: InGrid),
+                Item("F&ilter Column...", () => FilterColumn(_grid.CurrentColumn), enabled: InGrid),
+                Item("&Clear Sort and Filters", () => ChangeView(_grid.CurrentColumn, v => v.Clear()),
+                    enabled: () => InGrid() && CurrentModel!.View.IsActive),
+                new ToolStripSeparator(),
                 Item("&Pull Current Table", PullCurrentTable, enabled: () => HasTable() && CurrentModel!.External != null),
                 Item("Pull A&ll", PullAll, enabled: Open),
                 new ToolStripSeparator(),
@@ -77,7 +83,7 @@ namespace Exceler
                 Item("&Reports...", OpenReports, enabled: Open),
                 Item("Export &for Reporting...", ExportForReporting, enabled: Open),
                 new ToolStripSeparator(),
-                Item("As&k AI...", AskAi, enabled: Open),
+                Item("Cop&y Prompt for AI...", AskAi, enabled: Open),
                 Item("Export Workbook for A&I...", ExportForAi, enabled: Open),
                 Item("&Apply AI Edits...", ApplyAiEdits, enabled: Open));
 

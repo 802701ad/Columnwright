@@ -121,14 +121,25 @@ Dates are kept as the file writes them. Pasting into a [date column](#column-for
 
 ### Working with an AI assistant
 
-You can hand the whole workbook to an AI assistant and apply the changes it suggests.
+There are two ways to use AI, and they are named the same everywhere:
 
-1. Choose **Data → Ask AI...**, type your request, and choose **Copy** (Ctrl+Enter). The check boxes say which parts of the reference go with it; all start checked. Unchecking one saves a little space, and the assistant is told it was left out so it can ask. Your rows are sent either way. Unchecking **External tables** also leaves out their current settings. **Export Workbook for AI...** always sends everything.
+- **Ask AI** sends your request to the built-in AI service and brings the answer back into the window. It is in [Query with SQL](#looking-query-with-sql), in step 3 of [External Source](#external-tables-pulling-from-a-file-or-a-url) and in [Suggest Rules](#13-validations).
+- **Copy Prompt** copies the same request for **your own assistant**: paste it into its chat, then bring the reply back.
+
+Those three windows share one layout: a request box (**Enter** asks), **Ask AI**, **Copy Prompt** and **Include sample values**, which starts unchecked. The line below says what Ask AI sends and where. While it waits it counts the seconds, and Ask AI turns into **Stop**.
+
+**The built-in service** is the free models of [Kilo Gateway](https://kilo.ai/docs/gateway), which need no account or key. **They may log what you send and use it to improve their services, so don't use Ask AI with personal or confidential data.** By using them you agree to [Kilo's terms](https://kilo.ai/terms), which require you to be at least 18, or the age of majority where you live if that is higher. Use without an account is tightly limited and may be refused for days; the message says how long. It may change or stop; Copy Prompt always works.
+
+**Another service:** create `%APPDATA%\Exceler\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. It applies to every Ask AI button. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
+
+**The whole workbook** can also be handed to your own assistant, to make changes you then apply:
+
+1. Choose **Data → Copy Prompt for AI...**, type your request, and choose **Copy Prompt** (Ctrl+Enter). The check boxes say which parts of the reference go with it; all start checked. Unchecking one saves a little space, and the assistant is told it was left out so it can ask. Your rows are sent either way. Unchecking **External tables** also leaves out their current settings. **Export Workbook for AI...** always sends everything.
 2. Paste into a chat and send. (To upload a file instead, use **Export Workbook for AI...** and type your request in the chat.)
 3. Copy the reply's code block, then choose **Data → Apply AI Edits...**. Edits on the clipboard are filled in and checked for you; otherwise paste the reply (or **Load File...**) and choose **Check**.
 4. Read the list of changes and any new problems, then **Apply**, or **Cancel** to leave the workbook as it is. To have the assistant fix something, add a note, choose **Copy Report**, and paste it into the same chat.
 
-After applying, use **Ask AI...** again for your next request: new rows now have IDs the assistant hasn't seen.
+After applying, use **Copy Prompt for AI...** again for your next request: new rows now have IDs the assistant hasn't seen.
 
 The export holds every table, with formulas as typed, formula errors, `SQL()` answers, values and failing validations, after a short reference to the formula language and the reply format. It includes all your data, so only send it to a service you trust with it. For a very large workbook you can choose to send the first 50 rows of each table (the Library is always whole).
 
@@ -239,6 +250,18 @@ A new row starts blank. Columns with a [column formula](#column-formulas-and-def
 **Editing a row as text** is handy for long formulas, cells of several lines and wide tables. The dialog shows one `column = value` entry per cell, written as in the [Text view](#7-the-text-view). Press **Ctrl+Enter** to apply, or **Esc** to cancel. Removing a line clears that cell (the `ID` is kept). One Ctrl+Z undoes the whole change.
 
 **Deleting a row** asks for confirmation only if other rows [link to it](#names-and-links-between-tables). Ctrl+Z restores it until you switch tables or change columns. If other rows look it up by its `ID`, they show `#N/A` while it is gone. Deleting the only row of a table clears it instead. New tables start with 100 blank rows.
+
+### Sorting and filtering
+
+Right-click a column header or cell, or use the **Data** menu.
+
+- **Sort Ascending / Descending** orders the rows by the column: numbers first, then text, with blank cells always last. The column sorted by before decides between equal values. **▲** or **▼** marks the column.
+- **Filter...** shows only the rows with the values you leave checked, marked **▽**. The search box narrows the list to values containing what you type, or comparing with it: `>100`, `<=5`, `<>done`. **OK** keeps the checked values that are listed. Filters on several columns combine.
+- **Clear Sort and Filters** shows the whole table again.
+
+Sorting and filtering change only what you see. The rows stay where they are in the table, so row numbers go with their rows, running totals and other functions still follow the table's order, and nothing changes in the saved file, the Text view or SQL. They are not saved with the file.
+
+Editing a cell doesn't move or hide its row; choose **Reapply Sort and Filter** to do that. Rows you add stay visible. Filling a column and pasting a block go into the rows shown, in the order shown.
 
 ---
 
@@ -852,16 +875,14 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 - Type SQL in the top box and press **F5** (or Ctrl+Enter, or click **Run**) to run it. You can run several statements at once; each result set gets its own tab (`Result 1`, `Result 2`, ...). The bottom line reports errors or rows affected.
 - The **Saved database** tab shows every table of the snapshot, read-only.
 - When the window opens it runs its starter query straight away, so you immediately see your table names.
-- The editor starts with a **data dictionary** of your tables, columns and a few sample values, written as comments, followed by a starter query. Everything is selected when the window opens, so Ctrl+C copies the dictionary. This is handy for **asking an AI assistant to write a query**: paste the dictionary, fill in the `QUESTION:` line, and ask for a single SQLite query.
+- The editor starts with a **data dictionary** of your tables, columns written as comments, followed by a starter query. It holds no sample values.
 
 **Writing a query from a question**
 
-Type a question in the box at the top, such as *total sales by customer*, and press **Enter** or **Write SQL**. The query appears below the data dictionary. **Check it, then press F5** to run it; it is never run for you, and Ctrl+Z takes it out again.
+Type a question in the box at the top, such as *total sales by customer*, and press **Enter** or **Ask AI**. The query appears below the data dictionary. **Check it, then press F5** to run it; it is never run for you, and Ctrl+Z takes it out again. With your own assistant, choose **Copy Prompt** and paste its reply into the SQL box; Markdown code fences are removed when you run it.
 
-- **What is sent:** your question, and the data dictionary: table, view and column names, column types, keys and row counts. Values from your tables are sent only if you check **Send sample values too**, which often gets a better query.
-- **Where it goes:** to the free models of [Kilo Gateway](https://kilo.ai/docs/gateway), which need no account or key. **They may log what you send and use it to improve their services, so don't use this with personal or confidential data.** By using them you agree to [Kilo's terms](https://kilo.ai/terms), which require you to be at least 18, or the age of majority where you live if that is higher. The window names the address it sends to.
-- **Limits:** use without an account is tightly limited and may be refused for days; the message says how long. It is a free service that may change or stop; you can always copy the dictionary into your own assistant instead.
-- **Another service:** create `%APPDATA%\Exceler\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
+- **What is sent:** your question, and the data dictionary: table, view and column names, column types, keys and row counts. Values from your tables are sent only if you check **Include sample values**, which often gets a better query.
+- **Where it goes:** to the [built-in AI service](#working-with-an-ai-assistant), with the same warning about logging, terms and limits.
 
 **Example** (on the sample tables): total amount by region.
 
@@ -921,7 +942,7 @@ An **external table** is an ordinary table that also knows where its rows come f
 
 Then pull.
 
-**The query.** Press **Autogenerate Query**: the query goes into the box and is previewed, and if it fails it is sent back once to be fixed. It is asked to name its results after the table's columns, so a pull fills them; the line under the preview says which results would be new columns. To get something different, say what you want in the box at the top and press it again; **Ctrl+Z** in the query box brings back the old one. It uses the same service as [Write SQL](#working-with-an-ai-assistant), and sends your request, the query so far, the table's column names and types and the data's shape, plus a few sample values only if you check **Include sample values** (queries are much better with them). The source's address isn't sent. To use your own assistant, **Copy Prompt**, then paste its reply into the query box. You can also write or edit the query yourself; **Preview** or **F5** runs it.
+**The query.** Press **Ask AI**: the query goes into the box and is previewed, and if it fails it is sent back once to be fixed. It is asked to name its results after the table's columns, so a pull fills them; the line under the preview says which results would be new columns. To get something different, say what you want in the box at the top and press it again; **Ctrl+Z** in the query box brings back the old one. It uses the [built-in AI service](#working-with-an-ai-assistant), and sends your request, the query so far, the table's column names and types and the data's shape, plus a few sample values only if you check **Include sample values** (queries are much better with them). The source's address isn't sent. To use your own assistant, choose **Copy Prompt**, then paste its reply into the query box. You can also write or edit the query yourself; **Preview** or **F5** runs it.
 
 It is one SQLite `SELECT`. It sees JSON as `@body`. XML is turned into JSON first: attributes become `"@name"`, text beside them `"#text"`, and any element with attributes or children is an array even when there is only one. CSV and TOML are a table called `data`, and need no query if you want them as they are. The query can only read what it is given, and is stopped after 30 seconds. The same settings appear in the Text view:
 
@@ -987,15 +1008,15 @@ Add, change and delete rules on the **Rules** tab of the panel on the right (**F
 
 **Suggested rules**
 
-**Suggest...** on the Rules tab (or **Table → Suggest Rules...**) has an AI propose rules for the table. Type anything it should know, such as *these are customer invoices*, and choose **Suggest**.
+**Suggest with AI...** on the Rules tab (or **Table → Suggest Rules with AI...**) opens a window where AI proposes rules for the table. Type anything it should know, such as *these are customer invoices*, and choose **Ask AI**. With your own assistant, choose **Copy Prompt**, copy its reply, then choose **Paste Reply**; the rules are checked in the same way.
 
 - No rules are suggested for calculated columns (a column formula, or a column whose filled cells are all formulas), including comparisons between one and a typed column. You can still write those yourself.
 - Each rule is tried on your table as it is. The list shows whether it is met or how many rows fail it; select it to see the formula, the reason and the failing rows. A failing row means either a mistake in your data or a wrong rule.
 - Check the rules you want and choose **Add checked**. Nothing is added until you do.
 - To change a rule, select it, say what is wrong (*blank is fine until it ships*) and choose **Send**. The box also takes answers to the assistant's questions; with no rule selected, it is a general remark.
 - Rules that don't parse or name unknown columns are sent back to be corrected, up to twice, so one suggestion can use up to three requests.
-- **What is sent:** the table's column names, column settings (types, formulas, defaults), custom functions, values and existing rules, the names of other tables and their columns, and what you type. Cell values are sent only with **Send sample values too**; failing rows are never sent.
-- It uses the same service as [Write SQL](#looking-query-with-sql), with the same limits, warning about logging and [terms](https://kilo.ai/terms). You can instead ask your own assistant with **Data → Ask AI...**.
+- **What is sent:** the table's column names, column settings (types, formulas, defaults), custom functions, values and existing rules, the names of other tables and their columns, and what you type. Cell values are sent only with **Include sample values**; failing rows are never sent.
+- It uses the [built-in AI service](#working-with-an-ai-assistant), with the same warning about logging, terms and limits.
 
 **Writing rules yourself**
 

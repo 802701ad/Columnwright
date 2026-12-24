@@ -123,17 +123,11 @@ internal static class ExternalSourceDialog
         // ── 3. Query ────────────────────────────────────────────────────
 
         var (assistant, assistantError) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
-        var request = new TextBox
-        {
-            Name = "request", PlaceholderText = "Optional: what you want, such as monthly CPI by date, without annual rows"
-        };
-        var write = new Button { Text = "Auto&generate Query", AutoSize = true };
-        var copy = new Button { Text = "Cop&y Prompt", AutoSize = true };
-        var samples = new CheckBox { Text = "Include sample &values", AutoSize = true, Margin = new Padding(12, 6, 3, 3) };
-        var about = Say(assistantError ??
-            $"Autogenerate sends your request, your column names and the data's field names to {new Uri(assistant!.Url).Host}" +
-            (assistant.MayLog ? ", whose free models may log them." : ".") +
-            " Copy Prompt is for your own assistant: paste its reply below.", muted: true);
+        var ai = new AiRequestBar("Optional: what you want, such as monthly CPI by date, without annual rows",
+            AiRequestBar.Notice(assistant, assistantError,
+                "your request, column names and types, the data's shape, the query so far and what is wrong with it",
+                "paste its reply into the query box"));
+        var (request, write, copy, samples) = (ai.Request, ai.Ask, ai.Copy, ai.Samples);
         var transform = new TextBox
         {
             Name = "transform", Multiline = true, AcceptsReturn = true, AcceptsTab = true, ScrollBars = ScrollBars.Both,
@@ -166,9 +160,7 @@ internal static class ExternalSourceDialog
         var queryResults = new Panel { Margin = new Padding(0) };
         pages[(int)Step.Query].Controls.Add(Stack(
             (Say("Which rows and columns do you want?"), 0),
-            (request, 0),
-            (Line(write, copy, samples), 0),
-            (about, 0),
+            (ai, 0),
             (transform, 0),
             (queryHint, 0),
             (Line(preview), 0),
@@ -338,7 +330,7 @@ internal static class ExternalSourceDialog
             }
             catch (OperationCanceledException)
             {
-                if (!form.IsDisposed) Done("Cancelled.");
+                if (!form.IsDisposed) Done(asking != null ? "Stopped." : "Cancelled.");
             }
             catch (Exception ex)
             {
@@ -425,7 +417,7 @@ internal static class ExternalSourceDialog
             {
                 Clear();
                 Explain(null);
-                Done("Autogenerate a query, or paste or write one, then Preview.");
+                Done("Ask AI for a query, or paste or write one, then Preview.");
                 return;
             }
             var settings = Entered();
@@ -478,7 +470,7 @@ internal static class ExternalSourceDialog
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
             asking = stop;
             prompt = null;
-            write.Text = "Cancel";
+            ai.Asking = true;
             try
             {
                 await WorkAsync(async token =>
@@ -510,14 +502,14 @@ internal static class ExternalSourceDialog
                     transform.Paste(answer.Query);
                     transform.Select(0, 0);
                     await ShowRowsAsync(settings with { Transform = answer.Query.ReplaceLineEndings("\n") }, token);
-                }, stop.Token, why => Failed(why + "\n\nCopy Prompt puts the same request on the clipboard for another assistant."));
+                }, stop.Token, why => Failed($"{why}\n\n{SqlAssistant.CopyInstead}"));
             }
             finally
             {
                 asking = null;
                 if (!form.IsDisposed)
                 {
-                    write.Text = "Auto&generate Query";
+                    ai.Asking = false;
                     Buttons();
                 }
             }
@@ -529,7 +521,7 @@ internal static class ExternalSourceDialog
             if (busy)
             {
                 // A request is under way: copy what it was sent, and leave it running.
-                if (prompt != null && PutOnClipboard()) about.Text = copied;
+                if (prompt != null && PutOnClipboard()) ai.Say(copied);
                 return;
             }
             if (!await ReadAsync(again: false)) return;
@@ -572,12 +564,6 @@ internal static class ExternalSourceDialog
         preview.Click += async (_, _) => await PreviewAsync();
         write.Click += async (_, _) => await WriteAsync();
         copy.Click += async (_, _) => await CopyPromptAsync();
-        request.KeyDown += async (_, e) =>
-        {
-            if (e.KeyCode != Keys.Enter) return;
-            e.SuppressKeyPress = true;
-            if (asking == null) await WriteAsync();
-        };
         format.SelectedIndexChanged += (_, _) => Choose();
         form.KeyDown += async (_, e) =>
         {
@@ -591,7 +577,7 @@ internal static class ExternalSourceDialog
         {
             Unwrap();
             var chosen = Entered().KeepingFields(model.External);
-            string? error = chosen.Source.Length > 0 && NeedsQuery() ? "Generate or write the query first (step 3)." : null;
+            string? error = chosen.Source.Length > 0 && NeedsQuery() ? "Ask AI for the query, or write it, first (step 3)." : null;
             var at = error != null ? Step.Query : chosen.Source.Length == 0 ? Step.Source : Step.Table;
 
             error ??= chosen.Check();
