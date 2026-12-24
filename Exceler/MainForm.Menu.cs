@@ -83,9 +83,8 @@ namespace Exceler
                 Item("&Reports...", OpenReports, enabled: Open),
                 Item("Export &for Reporting...", ExportForReporting, enabled: Open),
                 new ToolStripSeparator(),
-                Item("Cop&y Prompt for AI...", AskAi, enabled: Open),
-                Item("Export Workbook for A&I...", ExportForAi, enabled: Open),
-                Item("&Apply AI Edits...", ApplyAiEdits, enabled: Open));
+                Item("As&k AI...", AskAi, enabled: Open),
+                Item("Export Workbook for A&I...", ExportForAi, enabled: Open));
 
             var view = DropDown("&View",
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),

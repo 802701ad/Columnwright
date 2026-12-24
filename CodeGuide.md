@@ -494,9 +494,9 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 ### AI export and edits: `Data/WorkbookExport.cs` + `Data/AiEdits.cs`
 
 * **Export** is one text: `Data/AiGuide.cs` (language and formats; the function list comes from `FunctionCatalog`), then each table as its Text view under a `#=== table: name ===` line, with errors, `SQL()` answers, values and failing rules as comments, then the request. Unused rows at the bottom of a sheet are left out.
-* `AiTopics` marks the optional parts of the guide (the check boxes in `AskAiDialog`); `AiGuide.Build` names what it left out.
+* `AiTopics` marks the optional parts of the guide (the check boxes in `AiWizardDialog`); `AiGuide.Build` names what it left out.
 * **Import** reads `[[edit]]` entries (TOML, heredocs allowed) and applies them to clones (`GridModel.Clone`, in `Model/GridModel.Editing.cs`) that have their own `TableLinks`. Any bad edit rejects the batch. It then runs the queries on copies of before and after, and reports the errors that are new.
-* `MainForm.Ai.cs`, `AskAiDialog.cs` and `AiEditsDialog.cs` are the UI: the checked result's tables replace the open ones.
+* `MainForm.Ai.cs` and `AiWizardDialog.cs` are the UI. The wizard (request, reply, review) uses `AiRequestBar` for **Ask AI** and **Copy Prompt**, keeps the conversation with the built-in service for follow-ups, and confirms before the workbook is first sent. The checked result's tables replace the open ones.
 * The operations are listed in `AiGuide`; keep it in step with `AiEdits`.
 * `[external]` is exported with `ExternalSource.RedactedSource()`, never the raw source. `set_external` changes only the settings it is given, and a source sent back in its redacted form keeps the real one.
 

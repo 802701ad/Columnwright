@@ -21,16 +21,17 @@ internal sealed class AiRequestBar : TableLayoutPanel
     private string _doing = string.Empty;
     private bool _asking;
 
-    /// <param name="placeholder">What to type in the box.</param>
+    /// <param name="placeholder">What to type in the box; null for a window that takes the request elsewhere.</param>
     /// <param name="notice">The line made by <see cref="Notice"/>.</param>
-    public AiRequestBar(string placeholder, string notice)
+    public AiRequestBar(string? placeholder, string notice)
     {
         AutoSize = true;
         ColumnCount = 1;
         Dock = DockStyle.Fill;
         Margin = new Padding(0, 0, 0, 6);
         ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        Request.PlaceholderText = placeholder;
+        Request.PlaceholderText = placeholder ?? string.Empty;
+        Request.Visible = Samples.Visible = placeholder != null;
         _buttons.Controls.AddRange(new Control[] { Ask, Copy, Samples });
         var note = new Label
         {

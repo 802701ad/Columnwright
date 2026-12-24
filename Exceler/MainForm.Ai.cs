@@ -7,24 +7,21 @@ namespace Exceler
     // Handing the workbook to an AI assistant, and applying the edits it replies with.
     public partial class MainForm
     {
+        /// <summary>The wizard that takes a request to AI and brings back changes to look over and apply.</summary>
         private void AskAi()
         {
             if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
 
-            using var dialog = new AskAiDialog();
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            if (BuildAiExport(dialog.Request, dialog.Topics) is not { } text) return;
-            try
-            {
-                Clipboard.SetText(text);
-            }
-            catch (ExternalException ex)
-            {
-                MessageBox.Show(this, $"Could not use the clipboard:\n{ex.Message}", "Copy Prompt for AI",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-            _hint.Text = $"Prompt copied ({text.Length:N0} characters): paste it into your assistant, copy its reply, then choose Data > Apply AI Edits. Save before closing, to keep the row IDs.";
+            var tables = CollectTables();
+            EnsureRowIds(tables); // edits name rows by ID
+            ExecuteSqlQuietly(tables);
+
+            var (settings, error) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
+            using var dialog = new AiWizardDialog(
+                (request, maxRows, topics) => WorkbookExport.Build(tables, maxRows, request, topics),
+                reply => AiEdits.Run(tables, reply), settings, error, ReplyOnClipboard());
+            if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Result is { Tables: { } edited } result)
+                ApplyAiEdits(edited, result.RemovedTables);
         }
 
         private void ExportForAi()
@@ -54,7 +51,7 @@ namespace Exceler
         }
 
         /// <summary>The workbook as text, or null if there is nothing to export or the user cancels.</summary>
-        private string? BuildAiExport(string request = "", AiTopics topics = AiTopics.All)
+        private string? BuildAiExport()
         {
             if (!_hasOpenDocument || !CommitActiveViewToModel()) return null;
 
@@ -62,7 +59,7 @@ namespace Exceler
             EnsureRowIds(tables); // edits name rows by ID
             ExecuteSqlQuietly(tables);
 
-            string text = WorkbookExport.Build(tables, request: request, topics: topics);
+            string text = WorkbookExport.Build(tables);
             if (text.Length <= WorkbookExport.LargeExport) return text;
 
             var answer = MessageBox.Show(this,
@@ -72,21 +69,14 @@ namespace Exceler
                 "Large workbook", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
             return answer switch
             {
-                DialogResult.Yes => WorkbookExport.Build(tables, WorkbookExport.SampleRows, request, topics),
+                DialogResult.Yes => WorkbookExport.Build(tables, WorkbookExport.SampleRows),
                 DialogResult.No => text,
                 _ => null
             };
         }
 
-        private void ApplyAiEdits()
+        private void ApplyAiEdits(IReadOnlyList<TableEntry> edited, bool removedTables)
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
-
-            var tables = CollectTables();
-            EnsureRowIds(tables);
-            using var dialog = new AiEditsDialog(reply => AiEdits.Run(tables, reply), ReplyOnClipboard());
-            if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Result is not { Tables: { } edited } result) return;
-
             string? selected = _tableTabs.SelectedTab?.Name;
             SetTables(edited, _currentFilePath);
             for (int i = 0; i < _tableTabs.TabCount; i++)
@@ -97,10 +87,10 @@ namespace Exceler
             UpdateStatus();
 
             // Saving over a SQLite file leaves removed tables in it, with rows whose IDs the new ones may share.
-            if (result.RemovedTables && _currentFilePath != null && !IsTomlArchivePath(_currentFilePath))
+            if (removedTables && _currentFilePath != null && !IsTomlArchivePath(_currentFilePath))
                 MessageBox.Show(this,
                     "A table was deleted or renamed. Use Save As with a new file name: saving over this file would keep the old table in it.",
-                    "Apply AI Edits", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    "Ask AI", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         /// <summary>The clipboard's text if it looks like a reply with edits, so it needn't be pasted by hand.</summary>

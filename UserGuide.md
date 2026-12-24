@@ -132,15 +132,19 @@ Those three windows share one layout: a request box (**Enter** asks), **Ask AI**
 
 **Another service:** create `%APPDATA%\Exceler\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. It applies to every Ask AI button. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
 
-**The whole workbook** can also be handed to your own assistant, to make changes you then apply:
+**The whole workbook** can be given to either one, to make changes you then look over and apply. Choose **Data → Ask AI...**; a window takes you through three steps.
 
-1. Choose **Data → Copy Prompt for AI...**, type your request, and choose **Copy Prompt** (Ctrl+Enter). The check boxes say which parts of the reference go with it; all start checked. Unchecking one saves a little space, and the assistant is told it was left out so it can ask. Your rows are sent either way. Unchecking **External tables** also leaves out their current settings. **Export Workbook for AI...** always sends everything.
-2. Paste into a chat and send. (To upload a file instead, use **Export Workbook for AI...** and type your request in the chat.)
-3. Copy the reply's code block, then choose **Data → Apply AI Edits...**. Edits on the clipboard are filled in and checked for you; otherwise paste the reply (or **Load File...**) and choose **Check**.
-4. Read the list of changes and any new problems, then **Apply**, or **Cancel** to leave the workbook as it is. To have the assistant fix something, add a note, choose **Copy Report**, and paste it into the same chat.
+1. **Request:** say what you want, then **Next** (Ctrl+Enter). The check boxes say which parts of the reference go with it; all start checked. Unchecking one saves a little space, and the AI is told it was left out so it can ask. Your rows are sent either way. Unchecking **External tables** also leaves out their current settings. The window shows how much will be sent; for a very large workbook you can send only the first 50 rows of each table (the Library is always whole).
+2. **Reply:** choose **Ask AI**, which first asks you to confirm, because the built-in service gets your rows. Or choose **Copy Prompt**, paste it into your own assistant, copy the reply's code block, and choose **Paste Reply** (or **Load File...**).
+3. **Review:** read the changes and any new problems, then **Apply**, or **Cancel** to leave the workbook as it is. If something is wrong, or the reply asked a question, type your answer and choose **Ask AI Again**, or **Copy Follow-up** to paste into the same chat.
 
-After applying, use **Copy Prompt for AI...** again for your next request: new rows now have IDs the assistant hasn't seen.
+If you close the window while your assistant works, open it again and choose **Review It**: a reply with changes on the clipboard is offered there.
 
+After applying, use **Ask AI...** again for your next request: new rows now have IDs the AI hasn't seen.
+
+To upload a file to your assistant instead of pasting, use **Data → Export Workbook for AI...**, type your request in the chat, and bring the reply back with **Paste Reply** or **Load File...**.
+
+The built-in free models are limited in what they can read and write, so a large workbook or a long set of changes may be refused or cut off; your own assistant may manage it.
 The export holds every table, with formulas as typed, formula errors, `SQL()` answers, values and failing validations, after a short reference to the formula language and the reply format. It includes all your data, so only send it to a service you trust with it. For a very large workbook you can choose to send the first 50 rows of each table (the Library is always whole).
 
 - The edits can change several tables at once: cells, rows, columns, tables, functions, values and validations. If any one edit is wrong, none are applied.

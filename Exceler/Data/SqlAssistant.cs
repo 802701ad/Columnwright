@@ -65,7 +65,10 @@ internal static class SqlAssistant
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 
     // Redirects are not followed, so the question and table names only go to the address that is shown.
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false });
+    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = System.Threading.Timeout.InfiniteTimeSpan // each request sets its own limit
+    };
 
     /// <summary>Cancelling <paramref name="cancel"/> throws; every other failure is reported in the answer.</summary>
     public static async Task<SqlAnswer> AskAsync(SqlAssistantSettings settings, string dictionary, string question,
@@ -90,7 +93,7 @@ internal static class SqlAssistant
 
     /// <summary>Sends a conversation and gives the next reply, or says why there is none.</summary>
     internal static async Task<(string? Reply, string? Error)> ChatAsync(SqlAssistantSettings settings, JsonArray messages,
-        CancellationToken cancel, HttpClient? client = null)
+        CancellationToken cancel, HttpClient? client = null, TimeSpan? patience = null)
     {
         var body = new JsonObject
         {
@@ -100,7 +103,7 @@ internal static class SqlAssistant
         };
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        limit.CancelAfter(Timeout);
+        limit.CancelAfter(patience ?? Timeout);
         try
         {
             using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
