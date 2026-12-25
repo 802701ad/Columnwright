@@ -244,6 +244,29 @@ internal static class FormulaHelp
         return new SignatureHelp($"{call.Function}(", string.Empty, "...)", $"{call.Function} is not a function.{suggestion}");
     }
 
+    /// <summary>What goes through a whole column where these look at one row. In a spreadsheet the same names do both.</summary>
+    private static readonly Dictionary<string, string> WholeColumn = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SUM"] = "COLUMN_SUM", ["AVERAGE"] = "COLUMN_AVG", ["MIN"] = "COLUMN_MIN", ["MAX"] = "COLUMN_MAX", ["COUNT"] = "COLUMN_COUNT"
+    };
+
+    /// <summary>
+    /// For a formula with a call such as SUM(Amount), which gives just this row's amount: says so, and what gives the total.
+    /// Null if there is none.
+    /// </summary>
+    public static string? DescribeLoneColumn(string source, Func<string, bool> isColumn)
+    {
+        if (!FormulaSyntax.IsFormula(source)) return null;
+        foreach (var call in FormulaParser.ParseCell(source).Calls)
+        {
+            if (call.Args.Count != 1 || call.Args[0] is not ReferenceNode column || !isColumn(column.Name) ||
+                !WholeColumn.TryGetValue(call.Name, out string? whole)) continue;
+            string name = FormulaSyntax.QuoteColumnName(column.Name);
+            return $"{call.Name.ToUpperInvariant()}({name}) looks at this row only. For the whole column, use {whole}({name}).";
+        }
+        return null;
+    }
+
     /// <summary>The parameter an argument position belongs to; a repeating last parameter takes all the later ones.</summary>
     private static int ArgumentSlot(IReadOnlyList<ParameterInfo> parameters, int argumentIndex)
     {

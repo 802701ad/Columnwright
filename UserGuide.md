@@ -179,7 +179,7 @@ Every table is given an `ID` column when you save it, or when you switch between
 |---|---|
 | Switch table | Click its tab, or press **Ctrl+Page Up** / **Ctrl+Page Down** for the one before or after |
 | Move a table | Drag its tab along the strip and drop it where the blue line shows |
-| Add a table | Click **+** (new tables are named `Sheet1`, `Sheet2`, ... and start with 10 columns and 100 rows) |
+| Add a table | Click **+** (new tables are named `Sheet1`, `Sheet2`, ... and start with 100 rows and 10 columns, `Column1` to `Column10`. Rename a column as soon as you know what it holds: formulas read better, and follow the new name) |
 | Rename a table | Double-click its tab, or right-click it and choose **Rename...** |
 | Delete a table | Click the **✕** on a tab (shown on the selected tab and the one under the pointer), middle-click a tab, or right-click and choose **Delete**. You are always asked to confirm. In the Grid view, **Ctrl+Z** brings the table back |
 | Scroll many tabs | Click or hold the arrow buttons, or use the mouse wheel over the tab strip |
@@ -500,6 +500,21 @@ A formula refers to **other columns of the same row, by name**. So in the row fo
 - **Blanks** count as 0 in arithmetic and as nothing in text. Text that looks like a number (`"5"`, or a cell containing `5`) works as a number in arithmetic.
 - Numbers are shown with up to 15 significant digits, so `=0.1 + 0.2` shows `0.3`. A cell that just passes a value through shows it unchanged (`007` stays `007`).
 
+### Coming from Excel
+
+Formulas use the names of columns, not addresses of cells. There is no `A1` or `A1:A3`; a formula that has one shows an error that says what to write instead.
+
+| In Excel | Here |
+|---|---|
+| `=A2*B2` | `=Qty * Price`, the same in every row |
+| `=A1`, the cell one row up | `=LAG(Qty)` |
+| `=SUM(A:A)`, the total of a column | `=COLUMN_SUM(Qty)` |
+| `=SUM(A2:C2)`, several cells of one row | `=SUM(Jan, Feb, Mar)` |
+
+**`=SUM(Qty)` is not the total of the column.** `Qty` means the Qty of this row, so that is all it adds. The status bar says so. `AVERAGE`, `MIN`, `MAX` and `COUNT` work the same way, and have `COLUMN_AVG`, `COLUMN_MIN`, `COLUMN_MAX` and `COLUMN_COUNT` for a whole column.
+
+**Numbers are on the right, text is on the left.** A number that stays on the left, such as `1,5`, is text to formulas too. Dates are on the right in a column [shown as a date](#column-formats-dates).
+
 ### Picking cells instead of typing names
 
 While you type a formula, **click a cell** and Exceler writes what that cell is called. It works wherever a name can go: after `=`, an operator, `(` or a comma. The pointer turns into a cross, and the picked cell gets a dashed outline. Typing in row 5:
@@ -683,11 +698,11 @@ Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. Th
 | `SIN(angle)` | The sine of an angle given in radians. | `=ROUND(SIN(1), 4)` |
 | `COS(angle)` | The cosine of an angle given in radians. | `=COS(0)` |
 | `ATAN2(x, y)` | The angle, in radians, from the x axis to the point (x, y). | `=ATAN2(1, 1)` |
-| `SUM(number, ...)` | Adds the numbers; blanks are skipped. | `=SUM(1, 2, 3)` |
-| `AVERAGE(number, ...)` | The average of the numbers; blanks are skipped. | `=AVERAGE(2, 4, 9)` |
-| `MIN(number, ...)` | The smallest of the numbers; blanks are skipped. | `=MIN(3, 1, 2)` |
-| `MAX(number, ...)` | The largest of the numbers; blanks are skipped. | `=MAX(3, 1, 2)` |
-| `COUNT(value, ...)` | How many of the values are numbers. | `=COUNT(1, "a", 3)` |
+| `SUM(number, ...)` | Adds the numbers given; blanks are skipped. For a whole column, use COLUMN_SUM. | `=SUM(1, 2, 3)` |
+| `AVERAGE(number, ...)` | The average of the numbers given; blanks are skipped. For a whole column, use COLUMN_AVG. | `=AVERAGE(2, 4, 9)` |
+| `MIN(number, ...)` | The smallest of the numbers given; blanks are skipped. For a whole column, use COLUMN_MIN. | `=MIN(3, 1, 2)` |
+| `MAX(number, ...)` | The largest of the numbers given; blanks are skipped. For a whole column, use COLUMN_MAX. | `=MAX(3, 1, 2)` |
+| `COUNT(value, ...)` | How many of the values given are numbers. For a whole column, use COLUMN_COUNT. | `=COUNT(1, "a", 3)` |
 | `COUNTA(value, ...)` | How many of the values are not blank. | `=COUNTA(1, "a", 3)` |
 | `PRODUCT(number, ...)` | Multiplies the numbers; blanks are skipped. | `=PRODUCT(2, 3, 4)` |
 | `MEDIAN(number, ...)` | The middle number when they are put in order (the average of the two middle ones if there is an even count). | `=MEDIAN(5, 1, 9, 3)` |
@@ -1294,7 +1309,8 @@ Total = "Subtotal * (1 + TaxRate)"
 
 | Problem | What to try |
 |---|---|
-| A cell shows `#NAME?` and I'm sure the column exists | Names with spaces need brackets: `[Unit price]`. Check the explanation (select the cell): it may say "Did you mean ...?". If you dropped or renamed the column elsewhere, restore the name. |
+| A cell shows `#NAME?` and I'm sure the column exists | Names with spaces need brackets: `[Unit price]`. Check the explanation (select the cell): it may say "Did you mean ...?". Addresses such as `A1` are not used here; see [Coming from Excel](#coming-from-excel). If you dropped or renamed the column elsewhere, restore the name. |
+| `=SUM(Qty)` shows one row's number, not the total | `Qty` is the value in this row. The total of the column is `=COLUMN_SUM(Qty)`. |
 | `=SUM` shows `#NAME?` | A function needs parentheses: `=SUM(A, B)`. The explanation shows the usage. |
 | I typed `=1+1` as plain text and it calculated | A leading `=` makes a formula. Type `==1+1` to keep the text. |
 | `#VALUE!` in a column I thought was numbers | One of the inputs is text that isn't a number (like `n/a`). Select the cell: the explanation names the value. Use `IFERROR` to cope. |

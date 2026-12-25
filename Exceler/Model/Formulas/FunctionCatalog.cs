@@ -74,10 +74,10 @@ internal static class FunctionCatalog
         Add("Math", "POWER", new[] { P("base"), P("exponent") }, "The base raised to the exponent.", "=POWER(2, 10)");
         Add("Math", "MOD", new[] { P("number"), P("divisor") },
             "The remainder after division; it takes the sign of the divisor.", "=MOD(-1, 3)");
-        Add("Math", "SUM", new[] { Many("number") }, "Adds the numbers; blanks are skipped.", "=SUM(1, 2, 3)");
-        Add("Math", "AVERAGE", new[] { Many("number") }, "The average of the numbers; blanks are skipped.", "=AVERAGE(2, 4, 9)");
-        Add("Math", "MIN", new[] { Many("number") }, "The smallest of the numbers; blanks are skipped.", "=MIN(3, 1, 2)");
-        Add("Math", "MAX", new[] { Many("number") }, "The largest of the numbers; blanks are skipped.", "=MAX(3, 1, 2)");
+        Add("Math", "SUM", new[] { Many("number") }, "Adds the numbers given; blanks are skipped. For a whole column, use COLUMN_SUM.", "=SUM(1, 2, 3)");
+        Add("Math", "AVERAGE", new[] { Many("number") }, "The average of the numbers given; blanks are skipped. For a whole column, use COLUMN_AVG.", "=AVERAGE(2, 4, 9)");
+        Add("Math", "MIN", new[] { Many("number") }, "The smallest of the numbers given; blanks are skipped. For a whole column, use COLUMN_MIN.", "=MIN(3, 1, 2)");
+        Add("Math", "MAX", new[] { Many("number") }, "The largest of the numbers given; blanks are skipped. For a whole column, use COLUMN_MAX.", "=MAX(3, 1, 2)");
 
         // ── text ──
         Add("Text", "LEN", new[] { P("text") }, "The number of characters in the text.", "=LEN(\"hello\")");
@@ -115,7 +115,7 @@ internal static class FunctionCatalog
         Add("Math", "SIN", new[] { P("angle") }, "The sine of an angle in radians.", "=SIN(0)");
         Add("Math", "COS", new[] { P("angle") }, "The cosine of an angle in radians.", "=COS(0)");
         Add("Math", "ATAN2", new[] { P("x"), P("y") }, "The angle (radians) from the x axis to the point x, y.", "=ROUND(ATAN2(1, 1), 4)");
-        Add("Math", "COUNT", new[] { Many("value") }, "How many of the values are numbers.", "=COUNT(1, \"a\", 2)");
+        Add("Math", "COUNT", new[] { Many("value") }, "How many of the values given are numbers. For a whole column, use COLUMN_COUNT.", "=COUNT(1, \"a\", 2)");
         Add("Math", "COUNTA", new[] { Many("value") }, "How many of the values are not blank.", "=COUNTA(1, \"a\", 2)");
         Add("Math", "PRODUCT", new[] { Many("number") }, "Multiplies the numbers; blanks are skipped.", "=PRODUCT(2, 3, 4)");
         Add("Math", "MEDIAN", new[] { Many("number") }, "The middle one of the numbers; blanks are skipped.", "=MEDIAN(5, 1, 3)");

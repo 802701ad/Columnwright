@@ -1360,6 +1360,39 @@ public static class FormulaTests
         Check("an analytic written without parentheses", Err("=RUNNING_SUM"), "Unknown column 'RUNNING_SUM'. RUNNING_SUM is a function; write it as RUNNING_SUM(expr [BY key] [ORDER BY key])");
         Check("a custom function written without parentheses", Err("=Margin"), "Unknown column 'Margin'. Margin is a custom function; write it as Margin(price, cost)");
 
+        // habits from spreadsheets: addresses, ranges, and SUM for a column
+        Check("an address, by the column in that place", Err("=A1 + 1"), "Unknown column 'A1'. Cells go by their column's name: Qty, or COLUMN_SUM(Qty) for the total");
+        Check("an address, name with a space", Err("=b12").Contains("name: [Unit price], or"), true);
+        Check("an address past the last column", Err("=ZZ9").Contains("name: Amount, or"), true);
+        Check("letters alone are no address", Err("=ZZ"), "Unknown column 'ZZ'");
+        Check("nor is a longer name with a number", Err("=Total2"), "Unknown column 'Total2'");
+        Check("a range", Err("=SUM(A1:A3)"), "There are no ranges such as A1:A3 here: use the column's name, as in COLUMN_SUM(Amount) (at position 6)");
+        Check("a range by itself", Err("=A1:A3").StartsWith("There are no ranges such as A1:A3 here"), true);
+        Check("a range in parentheses", Err("=(A:A)").StartsWith("There are no ranges such as A:A here"), true);
+        Check("a stray colon is not a range", Err("=1:2"), "Unexpected ':' (at position 3)");
+        Check("a conditional still works", Err("=Qty > 1 ? Qty : [Unit price]"), "(no error)");
+        Check("$", Err("=$A$1").StartsWith("Unexpected character '$'. Cells have no addresses here"), true);
+
+        string Lone(string f) => FormulaHelp.DescribeLoneColumn(f, name => m.ResolveColumn(name) >= 0) ?? "-";
+        Check("SUM of one column", Lone("=sum(Qty)"), "SUM(Qty) looks at this row only. For the whole column, use COLUMN_SUM(Qty).");
+        Check("found inside a formula", Lone("=Qty / AVERAGE([Unit price])"), "AVERAGE([Unit price]) looks at this row only. For the whole column, use COLUMN_AVG([Unit price]).");
+        Check("SUM of several is meant for a row", Lone("=SUM(Qty, [Unit price])"), "-");
+        Check("so is one of a calculation", Lone("=SUM(Qty * 2)"), "-");
+        Check("the whole column already", Lone("=COLUMN_SUM(Qty)"), "-");
+        Check("not a column", Lone("=SUM(Subtotal)"), "-");
+        Check("not a formula", Lone("SUM(Qty)") + Lone("=SUM("), "--");
+
+        // what the grid puts on the right
+        var n = Sheet(new[] { "V", "When", "F" }, new[] { "1.50", "2026-03-04", "=V * 2" }, new[] { "1,5", "soon", "=\"5\" || \" kg\"" },
+            new[] { "", "", "=1 / 0" }, new[] { "-2e3", "12", "=V" });
+        n.SetColumnFormat(1, new ColumnFormat("date", "short"));
+        string Right(int c) => string.Concat(Enumerable.Range(0, n.RowCount).Select(r => n.ShowsNumber(r, c) ? "R" : "l"));
+        Check("numbers: as formulas read them", Right(0), "RllR");
+        Check("numbers: dates in a date column", Right(1), "RllR");
+        Check("numbers: results, not text or errors", Right(2), "RllR");
+        n.SetColumnFormat(1, null);
+        Check("numbers: a date that is only text", Right(1), "lllR");
+
         // argument counts show how to call the function
         Check("built-in arity", Err("=ROUND(1, 2, 3)"), "ROUND expects 1 to 2 argument(s) but got 3. Usage: ROUND(number [, digits])");
         Check("built-in arity (open ended)", Err("=SUM()"), "SUM expects at least 1 argument(s) but got 0. Usage: SUM(number, ...)");

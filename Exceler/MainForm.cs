@@ -1159,8 +1159,17 @@ namespace Exceler
             MarkDirty();
             UpdateStatus();
             if (sender is GridModel model && e.Row < model.RowCount && e.Column < model.ColumnCount)
+            {
                 AskForOrder(model, model.GetEffectiveSource(e.Row, e.Column));
+                // Just typed: said once the current cell has moved on, which rewrites the status bar.
+                if (_grid.IsEditing && ReferenceEquals(model, _grid.Model) && IsHandleCreated &&
+                    LoneColumnHint(model, model.GetEffectiveSource(e.Row, e.Column)) is { } hint)
+                    BeginInvoke(() => _hint.Text = hint);
+            }
         }
+
+        private static string? LoneColumnHint(GridModel model, string source) =>
+            FormulaHelp.DescribeLoneColumn(source, name => model.ResolveColumn(name) >= 0);
 
         private void MarkDirty()
         {
@@ -1294,6 +1303,7 @@ namespace Exceler
 
             string source = model.GetEffectiveSource(row, column).Replace('\n', ' ');
             string? error = model.GetCellError(row, column);
+            if (error == null && LoneColumnHint(model, source) is { } hint) return $"{hint}   Formula: {source}";
             return error == null
                 ? model.DescribeSources(row, column) is { } reads ? $"{reads}   Formula: {source}" : $"Formula: {source}"
                 : $"{model.GetCell(row, column)}  {error}   (Formula: {source})";
@@ -1307,7 +1317,7 @@ namespace Exceler
             var model = new GridModel();
             model.BeginUpdate();
             for (int c = 0; c < columnCount; c++)
-                model.AddColumn(((char)('A' + c)).ToString(), 110);
+                model.AddColumn($"Column{c + 1}", 110); // not A, B, C: that would promise cells called A1
 
             var emptyRow = new string[columnCount];
             for (int r = 0; r < rowCount; r++)

@@ -148,4 +148,11 @@ internal static class FormulaSyntax
     /// <summary>A column name as it is written inside a formula: bare when possible, otherwise [bracketed].</summary>
     public static string QuoteColumnName(string name) =>
         IsBareIdentifier(name) ? name : "[" + name.Replace("]", "]]") + "]";
+
+    /// <summary>True for what a spreadsheet would take as the address of a cell: A1, bc20.</summary>
+    public static bool LooksLikeAddress(string name)
+    {
+        int letters = name.TakeWhile(char.IsAsciiLetter).Count();
+        return letters is >= 1 and <= 3 && letters < name.Length && name.Skip(letters).All(char.IsAsciiDigit);
+    }
 }

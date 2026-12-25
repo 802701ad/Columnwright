@@ -757,7 +757,26 @@ public sealed partial class GridModel
             return $"{message}. {custom.Name} is a custom function; write it as {custom.Usage}";
 
         string hint = FunctionCatalog.DidYouMean(name, _columns.Select(c => c.Header).Concat(_values.Select(v => v.Key)));
-        return hint.Length == 0 ? message : message + "." + hint;
+        if (hint.Length > 0) return message + "." + hint;
+        if (!FormulaSyntax.LooksLikeAddress(name)) return message;
+
+        // The column that the letter would have been, if there is one, makes the best example.
+        int column = name.TakeWhile(char.IsAsciiLetter).Aggregate(0, (n, c) => n * 26 + char.ToUpperInvariant(c) - 'A' + 1) - 1;
+        string example = FormulaSyntax.QuoteColumnName(column < _columns.Count ? _columns[column].Header : "Amount");
+        return $"{message}. Cells go by their column's name: {example}, or COLUMN_SUM({example}) for the total";
+    }
+
+    /// <summary>
+    /// True where the cell holds what formulas take as a number, or a date in a date column: the grid puts those on the
+    /// right, so that a number that is only text can be told from one.
+    /// </summary>
+    internal bool ShowsNumber(int row, int column)
+    {
+        if (IsBacklinks(column) || IsLink(column)) return false;
+        if (IsFormula(row, column) && ResultsFor(row).Cells[column].Number != null) return true;
+        string text = GetCell(row, column);
+        return FormulaValue.ParseLiteral(text).Kind == FormulaValue.Kinds.Number ||
+               _columns[column].Format?.IsDate == true && ColumnFormat.TryReadIso(text, out _);
     }
 
     /// <summary>

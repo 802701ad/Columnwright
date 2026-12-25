@@ -48,7 +48,7 @@ internal static class TransformAssistant
         foreach (var column in model.Columns)
         {
             if (RowIds.IsIdColumn(column.Header)) continue;
-            if (unused && column.Header is [>= 'A' and <= 'J'] && !GridTomlSerializer.HasSettings(column)) continue;
+            if (unused && ExternalPull.IsPlaceholder(column)) continue;
             if (column.Formula != null || column.Format is { IsBacklinks: true } or { IsMultiLink: true }) leave.Add(column.Header);
             else fill.Add((column.Header, column.Format?.Type));
         }

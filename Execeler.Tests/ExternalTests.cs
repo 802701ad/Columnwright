@@ -71,8 +71,10 @@ internal static class ExternalTests
         string asked = TransformAssistant.Prompt("json", "", without, false, "", null, table);
         Check("assistant: told the table's columns", asked.Contains("\n\"When\"\n") &&
             asked.Contains("works out itself: \"Twice\"") && !asked.Contains("\"ID\"\n"), true);
-        var fresh = TransformAssistant.Columns(Table(new[] { "A", "B" }, new[] { "", "" }));
+        var fresh = TransformAssistant.Columns(Table(new[] { "Column1", "Column10", "A" }, new[] { "", "", "" }));
         Check("assistant: placeholder columns aren't wanted", fresh.Fill.Count, 0);
+        fresh = TransformAssistant.Columns(Table(new[] { "Column", "Columns2", "Column 1" }, new[] { "", "", "" }));
+        Check("assistant: columns that were named are", fresh.Fill.Count, 3);
     }
 
     private static void Transforms()
@@ -297,7 +299,7 @@ internal static class ExternalTests
         Check("a column that vanishes is refused", again.Model == null, true);
 
         // A new sheet: placeholder columns and unused rows make way.
-        var sheet = Table(new[] { "A", "B" }, new[] { "", "" }, new[] { "", "" });
+        var sheet = Table(new[] { "Column1", "Column2", "B" }, new[] { "", "", "" }, new[] { "", "", "" });
         sheet.External = Source("purge", "") with { Order = new[] { "V" } };
         result = ExternalPull.Apply(Doc(sheet), "T", "V\n10\n9");
         Check("first pull: columns", string.Join(",", result.Model!.Columns.Select(c => c.Header)), "V,ID");

@@ -370,7 +370,7 @@ internal sealed class FormulaParser
                 _pos++;
                 var inner = ParseExpression();
                 if (Peek.Kind != TokenKind.RParen)
-                    throw new FormulaSyntaxException($"Expected ')' but found {Describe(Peek)}", Peek.Start);
+                    throw Unexpected($"Expected ')' but found {Describe(Peek)}");
                 _pos++;
                 return inner;
             }
@@ -415,7 +415,7 @@ internal sealed class FormulaParser
             }
             if (Peek.Kind == TokenKind.Comma) { _pos++; continue; }
             if (Peek.Kind == TokenKind.RParen) { _pos++; break; }
-            throw new FormulaSyntaxException($"Expected ',' or ')' but found {Describe(Peek)}", Peek.Start);
+            throw Unexpected($"Expected ',' or ')' but found {Describe(Peek)}");
         }
         return Make(new CallNode(name.Text, args, by, step, order));
     }
@@ -470,14 +470,25 @@ internal sealed class FormulaParser
     private void ExpectCloseParen()
     {
         if (Peek.Kind != TokenKind.RParen)
-            throw new FormulaSyntaxException($"Expected ')' but found {Describe(Peek)}", Peek.Start);
+            throw Unexpected($"Expected ')' but found {Describe(Peek)}");
         _pos++;
     }
 
     private void ExpectEnd()
     {
         if (Peek.Kind != TokenKind.End)
-            throw new FormulaSyntaxException($"Unexpected {Describe(Peek)}", Peek.Start);
+            throw Unexpected($"Unexpected {Describe(Peek)}");
+    }
+
+    /// <summary>The error for the current token. For a range, as in a spreadsheet, it says what to write instead.</summary>
+    private FormulaSyntaxException Unexpected(string message)
+    {
+        if (Peek.Kind != TokenKind.Colon || _pos == 0) return new FormulaSyntaxException(message, Peek.Start);
+        Token from = _tokens[_pos - 1], to = _tokens[_pos + 1];
+        return from.Kind == TokenKind.Ident && to.Kind == TokenKind.Ident
+            ? new FormulaSyntaxException(
+                $"There are no ranges such as {from.Text}:{to.Text} here: use the column's name, as in COLUMN_SUM(Amount)", from.Start)
+            : new FormulaSyntaxException(message, Peek.Start);
     }
 
     private void Enter()

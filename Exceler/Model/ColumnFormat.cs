@@ -192,7 +192,7 @@ public sealed record ColumnFormat(string Type, string Format)
         return date.ToString(pattern, CultureInfo.InvariantCulture);
     }
 
-    private static bool TryReadIso(string text, out DateTime date) =>
+    internal static bool TryReadIso(string text, out DateTime date) =>
         DateTime.TryParseExact(text.Trim(), IsoPatterns, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 
     /// <summary>

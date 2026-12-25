@@ -1262,7 +1262,10 @@ public sealed class GridEditor : Control
                     string text = _model.GetDisplay(r, c);
                     if (text.Length == 0) continue;
                     int x = _rowHeaderW + _colLeft[c] - sx;
-                    DrawCellLines(g, text, x, y, _colLeft[c + 1] - _colLeft[c], h - 1, data.Right, CellTextColor(r, c));
+                    if (_model.ShowsNumber(r, c))
+                        DrawNumber(g, text, new Rectangle(x, y, _colLeft[c + 1] - _colLeft[c], h - 1), data, CellTextColor(r, c));
+                    else
+                        DrawCellLines(g, text, x, y, _colLeft[c + 1] - _colLeft[c], h - 1, data.Right, CellTextColor(r, c));
                 }
             }
 
@@ -1403,6 +1406,23 @@ public sealed class GridEditor : Control
             start = nl + 1;
             y += _lineH;
         }
+    }
+
+    /// <summary>Draws a number against the right edge of its cell, where digits line up. Nothing is drawn outside the data area.</summary>
+    private void DrawNumber(Graphics g, string text, Rectangle cell, Rectangle data, Color color)
+    {
+        var place = new Rectangle(cell.X + CellPad, cell.Y + TopPad, cell.Width - 2 * CellPad - 1, Math.Min(_lineH, cell.Height - TopPad));
+        if (place.Width <= 0 || place.Height <= 0) return;
+        if (place.Right <= data.Right)
+        {
+            TextRenderer.DrawText(g, text, Font, place, color, TopEllipsis | TextFormatFlags.Right);
+            return;
+        }
+
+        var before = g.Save();
+        g.IntersectClip(data);
+        TextRenderer.DrawText(g, text, Font, place, color, TopEllipsis | TextFormatFlags.Right | TextFormatFlags.PreserveGraphicsClipping);
+        g.Restore(before);
     }
 
     /// <summary>Ordinary text, a formula's result, or a formula's error.</summary>

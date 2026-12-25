@@ -296,6 +296,16 @@ internal static class ExternalPull
         return feed.Rows.Count > 0 ? feed : throw new FormatException(NoRows);
     }
 
+    /// <summary>
+    /// True for a column of a new sheet that nobody has named or set up: Column1, Column2... or, in files of earlier
+    /// versions, A to J.
+    /// </summary>
+    internal static bool IsPlaceholder(GridColumn column) =>
+        !GridTomlSerializer.HasSettings(column) &&
+        (column.Header is [>= 'A' and <= 'J'] ||
+         column.Header.StartsWith("Column", StringComparison.Ordinal) && column.Header.Length > 6 &&
+         column.Header.Skip(6).All(char.IsAsciiDigit));
+
     private static (GridModel Model, int Added, int Changed, int Removed) Merge(
         GridModel target, ExternalSource source, Feed incoming)
     {
@@ -311,13 +321,12 @@ internal static class ExternalPull
         result.BeginUpdate();
         for (int r = result.RowCount - 1; r >= 0; r--) result.RemoveRow(r);
 
-        // The placeholder columns A, B, C... of a new sheet make way on the first pull.
+        // The placeholder columns of a new sheet make way on the first pull.
         if (oldRows.Count == 0 && source.Fields.Count == 0)
             for (int c = result.ColumnCount - 1; c >= 0; c--)
             {
                 var column = result.Columns[c];
-                if (column.Header.Length == 1 && column.Header[0] is >= 'A' and <= 'J' &&
-                    !GridTomlSerializer.HasSettings(column) && !supplied.Contains(column.Header))
+                if (IsPlaceholder(column) && !supplied.Contains(column.Header))
                     result.RemoveColumn(c);
             }
 

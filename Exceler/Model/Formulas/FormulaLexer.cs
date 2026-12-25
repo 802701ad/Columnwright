@@ -173,6 +173,8 @@ internal static class FormulaLexer
                 case '!':
                     if (next == '=') { kind = TokenKind.Ne; length = 2; break; }
                     throw new FormulaSyntaxException("Unexpected character '!'", start);
+                case '$':
+                    throw new FormulaSyntaxException("Unexpected character '$'. Cells have no addresses here: use the column's name, as in =Amount", start);
                 default:
                     throw new FormulaSyntaxException($"Unexpected character '{c}'", start);
             }
