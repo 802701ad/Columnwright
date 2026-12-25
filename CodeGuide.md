@@ -64,6 +64,7 @@ Exceler/                          the application project
 │   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
 │   ├── GridModel.Validation.cs    validation rules and checking them
 │   ├── GridModel.Values.cs        named values: evaluation, loops, editing
+│   ├── GridModel.RowOrder.cs      ORDER BY: which columns may build on themselves; what goes by table order
 │   ├── GridColumn.cs              record: header + width + format
 │   │   ├── ColumnFormat.cs            how a column is shown, and how typed dates are read
 │   ├── TextLines.cs               line counting / newline normalising helpers
@@ -71,7 +72,7 @@ Exceler/                          the application project
 │   ├── StructureChangedEventArgs.cs
 │   ├── TOMLHeredoc.cs             the escape-free TOML value syntax ("HeredocToml")             (~370)
 │   └── Formulas/                  the formula engine
-│       ├── FormulaSyntax.cs       what makes text a formula; names; the BY keyword rule
+│       ├── FormulaSyntax.cs       what makes text a formula; names; the BY and ORDER BY keyword rules
 │       ├── FormulaLexer.cs        text -> tokens
 │       ├── FormulaNode.cs         the syntax tree (records)
 │       ├── FormulaParser.cs       tokens -> tree; also function definitions
@@ -250,7 +251,7 @@ To add a format, add it to `ExternalSource.Formats` and give `FeedTransform.Body
 | `_formulaCounts`, `_columnFormulaCounts` | formula cells per row / per column (kept up to date on every change) |
 | `_results` | per row: a `RowResult` (computed cells, whether the row used analytics, the generation, its line count), or `null` |
 | `_engine` | `FormulaEngine`: parse cache + the table's function table |
-| `_vectors`, `_vectorsInProgress`, `_cycles` | cached analytic results, and the bookkeeping that detects analytic cycles |
+| `_vectors`, `_computing`, `_cycles`, `_refusedOffsets` | cached analytic results, and the bookkeeping that detects analytic cycles |
 | `_generation` | a counter bumped by anything that can change an analytic result |
 | `_exactNames`, `_foldedNames` | column-name lookup (exact first, then ignoring case), rebuilt on column changes |
 
@@ -330,12 +331,13 @@ power       = unary [ "^" power ]               right-associative; unary binds t
 unary       = ("-" | "+") unary | primary
 primary     = number | "text" | name | [bracketed name] | call | lookup | "(" expression ")"
 lookup      = ("LookupByID" | "SumByID") "(" expression ")" "." (name | [bracketed name])
-call        = ident "(" [ args ] [ "BY" expression ] ")"
+call        = ident "(" [ args ] [ "BY" expression ] [ "ORDER" "BY" key { "," key } ] ")"
+key         = expression [ "ASC" | "DESC" ]
 ```
 
 * What a token **is** depends only on how it is written, never on which columns exist: a letter/underscore start is a name (or a function if `(` follows), `[...]` is always a name, quotes are text, digits are numbers. A typo can therefore never silently become a literal; it becomes `#NAME?`.
 * `BY` is a keyword only inside a call, directly after an argument or first in the list with a key after it. Everywhere else it is a column name. `FormulaSyntax.IsByKeyword` implements this and is shared by the parser and the rewriter so they cannot disagree. `FormulaHelp` has its own tolerant version (it must work on half-typed text).
-* `AND` and `OR` are operators only after a complete operand (`FormulaSyntax.IsOperatorKeyword`, shared with the rewriter); elsewhere they are column names.
+* `ORDER` is a keyword only before `BY`, after a complete argument or `BY` key, or first in a call without arguments; `ASC`/`DESC` only at the end of an order key. So `RUNNING_SUM(Order BY Region)` still means a column called Order. See `IsOrderKeyword` and `IsDirectionKeyword`, also shared with the rewriter. (`FormulaSyntax.IsOperatorKeyword`, shared with the rewriter); elsewhere they are column names.
 * `LookupByID(id).Column` parses to a `LookupNode`. `Model/TableLinks.cs` holds the tables that can see each other (`MainForm.RefreshLibrary` keeps it current), indexes rows by ID, carries a version number bumped by every change so that rows which looked elsewhere are recalculated, detects cycles, and rewrites `.Column` names on rename.
 * Depth is capped (`FormulaParser.MaxDepth` = 128, tracked per node as `FormulaNode.Depth`) so evaluation can't blow the stack, however hostile the formula.
 * Parse errors don't throw out of the parser's API: `ParseCell` returns a `ParsedFormula` holding either a tree or an error message with a position. `ParsedFormula` also lists the distinct names it references and every call it contains.
@@ -385,6 +387,7 @@ cell formula  =RUNNING_SUM(Amount BY Region)
       └─ GridModel.GetAnalyticVector(call, function, ownerColumn)
             ├─ cached in _vectors?  → return
             ├─ already in progress? → cycle: return a uniform #CYCLE! vector (and mark the outer computation)
+            ├─ LAG/LEAD with ORDER BY → RefusalOf(call), then AnalyticCompute.Prepare: an OffsetVector
             └─ AnalyticCompute.Run(function, call, rowCount, evaluateAt)
                   evaluateAt(expr, row) = scratch RowScope.Reset(row); Evaluate(expr)
 ```
@@ -392,7 +395,7 @@ cell formula  =RUNNING_SUM(Amount BY Region)
 `AnalyticCompute.Run`:
 
 1. `CheckArguments` validates the argument count and that LAG/LEAD offsets, MOVING windows and RANK orders are **literal** numbers (they shape one shared calculation). A problem becomes a uniform `#VALUE!` vector with a usage message.
-2. `BuildGroups` splits rows into partitions by evaluating the `BY` expression per row and keying equal values together (numbers by value, text upper-cased, blank together). Rows whose key is an error get that error and belong to no group.
+2. `BuildGroups` splits rows into partitions by evaluating the `BY` expression per row and keying equal values together (numbers by value, text upper-cased, blank together). Rows whose key is an error get that error and belong to no group. With `ORDER BY`, `Arrange` first sorts the rows, and the groups are filled in that sequence, so the algorithms below don't know about ordering.
 3. The argument expression is evaluated for every row; `Prepare` classifies each value as blank / usable / error, and for numeric aggregates turns non-numeric text into an error.
 4. Per group, the algorithm for the function kind runs in **O(m)** (or O(m log m) for `RANK`):
    * running and column aggregates accumulate; the first error sticks;
@@ -402,7 +405,11 @@ cell formula  =RUNNING_SUM(Amount BY Region)
 
 **Defaults when there is nothing to aggregate:** sum and count show 0; average, min and max show blank.
 
-**Cycles.** Acyclicity of analytic dependencies is **column-level**: a call whose argument (directly or through other formulas) depends on the call itself yields `#CYCLE!` for every row of that call. The marker is a per-call "in progress" set plus `_cycles`, which lets the *outer* computation turn its whole vector into the cycle error. This is why recurrences like `LAG(Balance) + Amount` are not supported (see [Known gaps](#17-known-gaps)).
+**Cycles.** Acyclicity of analytic dependencies is **column-level**: a call whose argument (directly or through other formulas) depends on the call itself yields `#CYCLE!` for every row of that call. The marker is `_computing`, the calls being computed, plus `_cycles`, which lets the *outer* computation turn its whole vector into the cycle error.
+
+**Recurrences** (`LAG(Balance ORDER BY Date) + Amount` in Balance) are the exception. `OffsetVector` evaluates the argument row by row in the stated order, only as far as asked, so on each row everything before it is known. It always goes forward instead of recursing from a row to the one before, so the nesting doesn't grow with the table. Whether a loop qualifies is decided **from the formulas, before calculating**: `GridModel.RefusalOf` builds the graph of columns, named values and analytic calls, finds its strongly connected parts, and accepts one only if every call in it is a `LAG` (or every one a `LEAD`) with the same `ORDER BY`, a non-zero offset, and keys outside the loop. Finding out during evaluation made results depend on which cell was asked for first. The rule is stricter than it has to be: it looks at columns, not at which rows really hold the formulas.
+
+**Table order.** `FunctionsInTableOrder` lists the functions used without `ORDER BY` whose results follow the stored order. `ExternalPull.OrderWarning` uses it to have a pull confirmed when it reorders existing rows, and sorting the grid to show a note.
 
 **Scale (measured):** 50,000 rows with six analytic columns load in ~35 ms, lay out in ~0.4 s, and an edit plus repaint costs ~0.2 s. Every edit discards all vectors, so cost grows with rows × analytic call sites.
 
@@ -473,6 +480,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 
   The sections are `columns` (key = column name, value = the inline table used in the Text view), `functions`, `values` and `validations` (key = name, value = formula text). Section `order` (key = `position`) holds the tab order, written only when it differs from the order of the tables in the database, which updating a file in place can't change. It is created **only when there is one of these to store**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
+* **Other programs' databases.** A file written from scratch gets `PRAGMA application_id` `0x584C5253`. `IsExcelerFile` accepts that mark or the `.xlrs` / `.xlrz` extension; for anything else `MainForm.Foreign.cs` warns on open and asks before saving in place. Saving in place never adds the mark.
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
 * **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save, when rendering the Text view and after applying edited text; loading and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
@@ -523,7 +531,7 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), or an inserted or deleted row. Cleared when the model is swapped and on column-schema changes.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `GetCellClipboard` returns the remembered source only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
-* **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. The menu commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`.
+* **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. The menu commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
 * **Events** the owner uses: `CurrentCellChanged`, `EditingChanged`, `EditTextChanged`, `ColumnContextMenuRequested`.
 
 ### `SheetTabBar`
@@ -550,7 +558,7 @@ Colours and the monospace font.
 | **Lenient evaluation** (errors shown in cells, never blocking) | Typing can't be trapped by a dialog; load never fails because of one bad formula; errors carry explanations and spread to dependents. |
 | **Lexical rules, no lookups** | A name is a column and a call is a function purely by how it's written, so typos fail loudly instead of becoming text. |
 | **Analytic results as per-call vectors** | Linear time for running totals and ranks; shared by all identical formulas. |
-| **Column-level acyclicity for analytics** | Keeps ordering simple and fast; recurrences would need cell-level ordering. |
+| **Column-level acyclicity for analytics** | Keeps ordering simple and fast. `LAG`/`LEAD` recurrences are the one exception, and need no cell-level graph because `ORDER BY` gives the order. |
 | **Generation counter for invalidation** | Any change can alter any analytic result; a counter plus a per-row "used analytics" flag invalidates precisely and lazily, with O(1) work per edit. |
 | **Parse cache by source text** | Thousands of identical formulas parse once, and the shared tree identifies a call site. |
 | **Escape-free TOML dialect** | Users edit this text; backslash escapes are hostile. Heredocs for the rare awkward value. |
@@ -583,7 +591,7 @@ The sample *Function reference* table and the status-bar help pick the function 
 
 1. Add it in `AnalyticFunctions`' static constructor (`Add("NAME", AnalyticKind.X, min, max)`); for a new family add an `AnalyticKind` and a `case` in `AnalyticCompute.Run` that fills `result` per partition from `values` / `Prepared`.
 2. If it takes a number that shapes the calculation, validate it as a literal in `CheckArguments`.
-3. Add the catalog entry (with `by: true`) and tests.
+3. If its answer doesn't depend on the order of the rows, say so in `AnalyticFunction.FollowsOrder`, which makes it refuse `ORDER BY`.
 
 ### Add a section to the Text view (and the database)
 
@@ -656,7 +664,7 @@ Behaviours and limits to be aware of (several are deliberate trade-offs):
 
 * **Sort and filter are not saved**, and are lost when a table's model is replaced (Text view edits, pulls, AI edits, undoing a structural change). Rows are inserted and deleted one at a time (`GridEditor.InsertRow` / `DeleteRow`, `MainForm.Rows.cs`).
 * **Saving over an existing file doesn't drop tables** that were deleted or renamed in the session; only *Save As* to a new file is clean. `SaveDocument` could drop tables absent from the open set.
-* **Analytic recurrences are unsupported** (a call depending on its own column gives `#CYCLE!`).
+* **Recurrences work only through `LAG`/`LEAD` with `ORDER BY`**, one direction and one order per loop (see [section 8](#8-analytic-functions)). A loop that also goes through `LookupByID` gives `#CYCLE!`.
 * **Row heights of other rows can lag** one relayout behind a change to a multi-line analytic result.
 * **A table with no rows has an empty Text view**, because columns are discovered from rows.
 * **`TableHasData` (delete-table confirmation) looks at displayed values**, so a table holding only formulas that show blanks wouldn't ask for confirmation. `ColumnHasData` uses source.

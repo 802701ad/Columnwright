@@ -60,6 +60,40 @@ internal static class FormulaSyntax
     }
 
     /// <summary>
+    /// True when the token at <paramref name="index"/> is the ORDER of an analytic call's ORDER BY rather than a column
+    /// called Order. It is followed by BY and comes straight after an argument or a BY key. First in the list it is a
+    /// column, as in <c>RUNNING_SUM(Order BY Region)</c>, unless the function takes no arguments: <c>ROW_NUMBER(ORDER BY Date)</c>.
+    /// </summary>
+    public static bool IsOrderKeyword(IReadOnlyList<Token> tokens, int index)
+    {
+        if (index < 1 || index + 1 >= tokens.Count || !IsWord(tokens[index], "ORDER") || !IsWord(tokens[index + 1], "BY"))
+            return false;
+
+        return tokens[index - 1].Kind == TokenKind.LParen
+            ? index >= 2 && tokens[index - 2].Kind == TokenKind.Ident
+                && AnalyticFunctions.TryGet(tokens[index - 2].Text, out var function) && function.MaxArgs == 0
+            : EndsOperand(tokens, index - 1);
+    }
+
+    /// <summary>
+    /// True when the token at <paramref name="index"/> is the ASC or DESC after an ORDER BY key rather than a column of
+    /// that name. Nothing else can stand between a complete operand and the ',' or ')' after it.
+    /// </summary>
+    public static bool IsDirectionKeyword(IReadOnlyList<Token> tokens, int index) =>
+        index >= 1 && index + 1 < tokens.Count
+        && (IsWord(tokens[index], "ASC") || IsWord(tokens[index], "DESC"))
+        && tokens[index + 1].Kind is TokenKind.Comma or TokenKind.RParen
+        && EndsOperand(tokens, index - 1) && !IsStepKeyword(tokens, index - 1);
+
+    /// <summary>True when the token can be the last one of an operand: a value, a closing ')' or a name that is not a keyword.</summary>
+    private static bool EndsOperand(IReadOnlyList<Token> tokens, int index) => tokens[index].Kind switch
+    {
+        TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen => true,
+        TokenKind.Ident => !IsByKeyword(tokens, index) && !IsOperatorKeyword(tokens, index),
+        _ => false
+    };
+
+    /// <summary>
     /// True when the token at <paramref name="index"/> is written like the STEP of <c>SQL(... STEP n)</c>: the word STEP
     /// straight after a complete argument, with something following it. Whether the call is SQL is for the caller to check.
     /// </summary>

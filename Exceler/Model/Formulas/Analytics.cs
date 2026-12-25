@@ -14,6 +14,7 @@ internal enum AggregateKind { Sum, Avg, Min, Max, Count }
 /// RUNNING_SUM(Amount BY Region)        ...restarting for each Region
 /// LAG(Price, 1, Price)                 the previous row's Price (this row's Price for the first row)
 /// Amount / COLUMN_SUM(Amount)          share of the column total
+/// LAG(Balance ORDER BY Date) + Amount  in Balance: each row builds on the one before it by date
 /// </code>
 /// </summary>
 /// <remarks>
@@ -23,6 +24,11 @@ internal enum AggregateKind { Sum, Avg, Min, Max, Count }
 internal sealed record AnalyticFunction(string Name, AnalyticKind Kind, AggregateKind Aggregate, int MinArgs, int MaxArgs)
 {
     public string ArgumentRange => MinArgs == MaxArgs ? MinArgs.ToString() : $"{MinArgs} to {MaxArgs}";
+
+    /// <summary>True when the answer depends on the order of the rows, which is the table's unless the call has ORDER BY.</summary>
+    public bool FollowsOrder => Kind is not (AnalyticKind.RowCount or AnalyticKind.Rank or AnalyticKind.Column);
+
+    public string OrderRefusal => $"{Name} gives the same answer whatever order the rows are in, so it can't take ORDER BY";
 }
 
 /// <summary>What one analytic call gives for one row. LAG/LEAD with nothing to look at ask for their default instead.</summary>
@@ -45,7 +51,7 @@ internal interface IAnalyticHost
 }
 
 /// <summary>The answer of one analytic call for every row of the table, computed once.</summary>
-internal sealed class AnalyticVector
+internal class AnalyticVector
 {
     private readonly FormulaValue[]? _values;
     private readonly bool[]? _useDefault;
@@ -57,12 +63,12 @@ internal sealed class AnalyticVector
         _useDefault = useDefault;
     }
 
-    private AnalyticVector(FormulaValue uniform) => _uniform = uniform;
+    protected AnalyticVector(FormulaValue uniform) => _uniform = uniform;
 
     /// <summary>The same value (typically an error) for every row.</summary>
     public static AnalyticVector Uniform(FormulaValue value) => new(value);
 
-    public AnalyticResult At(int row)
+    public virtual AnalyticResult At(int row)
     {
         if (_values == null) return new AnalyticResult(_uniform, false);
         if ((uint)row >= (uint)_values.Length) return new AnalyticResult(default, false);
@@ -70,6 +76,62 @@ internal sealed class AnalyticVector
     }
 }
 
+/// <summary>
+/// The answer of a LAG or LEAD with ORDER BY. Its argument is evaluated row by row in that order (backwards for LEAD),
+/// as far as has been asked for, so a column can build on its own earlier rows: <c>LAG(Balance ORDER BY Date) + Amount</c>
+/// in Balance.
+/// </summary>
+/// <remarks>
+/// While the argument is evaluated for one row, all the rows before it are known, which is all that the same call can ask
+/// for on that row (GridModel.RefusalOf rules out the loops where that is not so). Always going forward, not from a row
+/// back to the one it needs, keeps the nesting shallow however long the table is.
+/// </remarks>
+internal sealed class OffsetVector : AnalyticVector
+{
+    private readonly int[] _sources;             // for each row, the row it looks at; -1 = none
+    private readonly FormulaValue[] _keyErrors;  // rows whose BY or ORDER BY key is an error hold that error
+    private readonly int[] _sequence;            // the rows in the order they are evaluated
+    private readonly int[] _positions;           // row -> its place in the sequence
+    private readonly Func<int, FormulaValue> _argumentAt;
+    private readonly Func<FormulaValue> _loop;
+    private readonly FormulaValue[] _values;     // the argument on each row, known for the first _known of the sequence
+    private int _known;
+    private bool _busy;
+
+    public OffsetVector(int[] sources, FormulaValue[] keyErrors, int[] sequence, Func<int, FormulaValue> argumentAt, Func<FormulaValue> loop)
+        : base(default(FormulaValue))
+    {
+        _sources = sources;
+        _keyErrors = keyErrors;
+        _sequence = sequence;
+        _positions = new int[sources.Length];
+        for (int i = 0; i < sequence.Length; i++) _positions[sequence[i]] = i;
+        _argumentAt = argumentAt;
+        _loop = loop;
+        _values = new FormulaValue[sources.Length];
+    }
+
+    public override AnalyticResult At(int row)
+    {
+        if ((uint)row >= (uint)_sources.Length) return new AnalyticResult(default, false);
+        if (_keyErrors[row].IsError) return new AnalyticResult(_keyErrors[row], false);
+
+        int source = _sources[row];
+        if (source < 0) return new AnalyticResult(default, true);
+        if (_positions[source] >= _known)
+        {
+            if (_busy) return new AnalyticResult(_loop(), false); // a loop through LookupByID
+            _busy = true;
+            try
+            {
+                for (int last = _positions[source]; _known <= last; _known++)
+                    _values[_sequence[_known]] = _argumentAt(_sequence[_known]);
+            }
+            finally { _busy = false; }
+        }
+        return new AnalyticResult(_values[source], false);
+    }
+}
 internal static class AnalyticFunctions
 {
     private static readonly Dictionary<string, AnalyticFunction> Table = new(StringComparer.OrdinalIgnoreCase);
@@ -105,14 +167,38 @@ internal static class AnalyticFunctions
 }
 
 /// <summary>
-/// Computes an analytic call for the whole table at once. Rows are processed in table order; with a BY clause they are
-/// first split into partitions (rows whose key is equal), and each partition is processed on its own.
+/// Computes an analytic call for the whole table at once. Rows are processed in table order, or that of the ORDER BY
+/// clause; with a BY clause they are first split into partitions (rows whose key is equal), and each partition is
+/// processed on its own.
 /// </summary>
 internal static class AnalyticCompute
 {
     /// <summary>Evaluates an expression as it stands on a given row.</summary>
     public delegate FormulaValue EvaluateAt(FormulaNode expression, int row);
 
+    /// <summary>True for the calls that <see cref="Prepare(AnalyticFunction, CallNode, int, EvaluateAt, Func{int, FormulaValue}, Func{FormulaValue})"/> handles.</summary>
+    public static bool IsRowByRow(AnalyticFunction function, CallNode call) =>
+        function.Kind is AnalyticKind.Lag or AnalyticKind.Lead && call.Order != null;
+
+    /// <summary>
+    /// Prepares a LAG or LEAD with ORDER BY: which row each row looks at. The argument is evaluated later, by
+    /// <paramref name="argumentAt"/>; <paramref name="loop"/> gives the error for a row that turns out to need itself.
+    /// </summary>
+    public static AnalyticVector Prepare(AnalyticFunction function, CallNode call, int rowCount, EvaluateAt evaluateAt,
+        Func<int, FormulaValue> argumentAt, Func<FormulaValue> loop)
+    {
+        string? problem = CheckArguments(function, call);
+        if (problem != null)
+            return AnalyticVector.Uniform(FormulaValue.Error(FormulaErrors.Value, problem));
+
+        var keyErrors = new FormulaValue[rowCount];
+        var sequence = Arrange(call.Order, rowCount, evaluateAt, keyErrors);
+        var sources = Sources(function, call, BuildGroups(call.By, sequence, evaluateAt, keyErrors), rowCount);
+        if (function.Kind == AnalyticKind.Lead) Array.Reverse(sequence);
+        return new OffsetVector(sources, keyErrors, sequence, argumentAt, loop);
+    }
+
+    /// <summary>Computes a call for every row.</summary>
     public static AnalyticVector Run(AnalyticFunction function, CallNode call, int rowCount, EvaluateAt evaluateAt)
     {
         string? problem = CheckArguments(function, call);
@@ -120,7 +206,8 @@ internal static class AnalyticCompute
             return AnalyticVector.Uniform(FormulaValue.Error(FormulaErrors.Value, problem));
 
         var result = new FormulaValue[rowCount];
-        var groups = BuildGroups(call.By, rowCount, evaluateAt, result); // rows whose key is an error get that error
+        // Rows whose key is an error get that error.
+        var groups = BuildGroups(call.By, Arrange(call.Order, rowCount, evaluateAt, result), evaluateAt, result);
 
         if (function.Kind == AnalyticKind.RowNumber || function.Kind == AnalyticKind.RowCount)
         {
@@ -140,7 +227,12 @@ internal static class AnalyticCompute
             case AnalyticKind.Lag:
             case AnalyticKind.Lead:
                 useDefault = new bool[rowCount];
-                Offset(function, call, groups, values, result, useDefault);
+                var sources = Sources(function, call, groups, rowCount);
+                for (int r = 0; r < rowCount; r++)
+                {
+                    if (sources[r] >= 0) result[r] = values[sources[r]];
+                    else useDefault[r] = !result[r].IsError;
+                }
                 break;
 
             case AnalyticKind.First:
@@ -179,6 +271,8 @@ internal static class AnalyticCompute
         int n = call.Args.Count;
         if (n < function.MinArgs || n > function.MaxArgs)
             return $"{function.Name} expects {function.ArgumentRange} argument(s) but got {n}.{usage}";
+        if (call.Order != null && !function.FollowsOrder)
+            return $"{function.OrderRefusal}.{usage}";
 
         switch (function.Kind)
         {
@@ -226,24 +320,84 @@ internal static class AnalyticCompute
         return value;
     }
 
+    // ── the order of the rows ───────────────────────────────────────────
+
+    private readonly record struct SortKey(int Kind, double Number, string Text); // 0 = number, 1 = text, 2 = blank
+
+    /// <summary>
+    /// The rows in the order of the ORDER BY keys, or as they are without one: numbers and dates by value, then text the
+    /// way people read it ("Year 2" before "Year 10"), and blanks last whichever way it goes, as when sorting the grid.
+    /// Equal rows stay in table order. A row whose key is an error is left out; its result is set to that error.
+    /// </summary>
+    private static int[] Arrange(IReadOnlyList<OrderKey>? order, int rowCount, EvaluateAt evaluateAt, FormulaValue[] result)
+    {
+        var rows = new List<int>(rowCount);
+        if (order == null)
+        {
+            for (int r = 0; r < rowCount; r++) rows.Add(r);
+            return rows.ToArray();
+        }
+
+        int n = order.Count;
+        var keys = new SortKey[rowCount * n];
+        for (int r = 0; r < rowCount; r++)
+        {
+            for (int k = 0; k < n && !result[r].IsError; k++)
+            {
+                var value = evaluateAt(order[k].Key, r);
+                if (value.IsError) result[r] = value;
+                else keys[r * n + k] = ToSortKey(value);
+            }
+            if (!result[r].IsError) rows.Add(r);
+        }
+
+        int CompareRows(int a, int b)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                var x = keys[a * n + k];
+                var y = keys[b * n + k];
+                int cmp = x.Kind != y.Kind ? x.Kind.CompareTo(y.Kind)
+                    : x.Kind == 0 ? x.Number.CompareTo(y.Number)
+                    : x.Kind == 1 ? NaturalText.Compare(x.Text, y.Text, CultureInfo.InvariantCulture) // results are the same on every computer
+                    : 0;
+                if (cmp != 0) return order[k].Descending && x.Kind != 2 && y.Kind != 2 ? -cmp : cmp;
+            }
+            return a.CompareTo(b);
+        }
+
+        // Most tables are in order already, and comparing text is slow, so look before sorting.
+        for (int i = 1; i < rows.Count; i++)
+        {
+            if (CompareRows(rows[i - 1], rows[i]) < 0) continue;
+            rows.Sort(CompareRows);
+            break;
+        }
+        return rows.ToArray();
+    }
+
+    private static SortKey ToSortKey(FormulaValue value)
+    {
+        string text = value.ToDisplay();
+        if (string.IsNullOrWhiteSpace(text)) return new SortKey(2, 0, string.Empty);
+        return value.TryGetNumber(out double number) || FormulaDates.TryParseAnyIso(text, out number)
+            ? new SortKey(0, number, string.Empty)
+            : new SortKey(1, 0, text);
+    }
+
     // ── partitions ──────────────────────────────────────────────────────
 
     /// <summary>
-    /// The rows of each partition, in table order. Without BY there is one partition holding every row. A row whose
+    /// The rows of each partition, in the order given. Without BY there is one partition holding every row. A row whose
     /// key is an error belongs to no partition; its result is set to that error.
     /// </summary>
-    private static List<int[]> BuildGroups(FormulaNode? by, int rowCount, EvaluateAt evaluateAt, FormulaValue[] result)
+    private static List<int[]> BuildGroups(FormulaNode? by, int[] sequence, EvaluateAt evaluateAt, FormulaValue[] result)
     {
-        if (by == null)
-        {
-            var all = new int[rowCount];
-            for (int i = 0; i < all.Length; i++) all[i] = i;
-            return new List<int[]> { all };
-        }
+        if (by == null) return new List<int[]> { sequence };
 
         var byKey = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var ordered = new List<List<int>>();
-        for (int r = 0; r < rowCount; r++)
+        foreach (int r in sequence)
         {
             var key = evaluateAt(by, r);
             if (key.IsError) { result[r] = key; continue; }
@@ -350,24 +504,22 @@ internal static class AnalyticCompute
 
     // ── the functions ───────────────────────────────────────────────────
 
-    private static void Offset(AnalyticFunction function, CallNode call, List<int[]> groups,
-        FormulaValue[] values, FormulaValue[] result, bool[] useDefault)
+    /// <summary>For LAG and LEAD: the row that each row looks at, or -1 if there is none.</summary>
+    private static int[] Sources(AnalyticFunction function, CallNode call, List<int[]> groups, int rowCount)
     {
-        long offset = 1;
-        if (call.Args.Count >= 2) TryWhole(call.Args[1], out offset);
+        long offset = call.Args.Count >= 2 ? WholeNumber(call.Args[1]) : 1;
         if (function.Kind == AnalyticKind.Lag) offset = -offset;
 
+        var sources = new int[rowCount];
+        Array.Fill(sources, -1);
         foreach (var rows in groups)
-        {
             for (int pos = 0; pos < rows.Length; pos++)
             {
                 long target = pos + offset;
-                if (target >= 0 && target < rows.Length) result[rows[pos]] = values[rows[target]];
-                else useDefault[rows[pos]] = true;
+                if (target >= 0 && target < rows.Length) sources[rows[pos]] = rows[target];
             }
-        }
+        return sources;
     }
-
     private static void Running(AggregateKind aggregate, List<int[]> groups, Prepared p, FormulaValue[] result)
     {
         foreach (var rows in groups)

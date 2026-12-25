@@ -1,4 +1,4 @@
-﻿namespace Exceler;
+namespace Exceler;
 
 /// <summary>Tests for external tables: reading feeds, merging them, validation, ID formulas and saving the settings.</summary>
 internal static class ExternalTests
@@ -10,6 +10,7 @@ internal static class ExternalTests
         Check = check;
         Reading();
         Modes();
+        RowOrder();
         Validation();
         Ids();
         Shaping();
@@ -301,6 +302,27 @@ internal static class ExternalTests
         result = ExternalPull.Apply(Doc(sheet), "T", "V\n10\n9");
         Check("first pull: columns", string.Join(",", result.Model!.Columns.Select(c => c.Header)), "V,ID");
         Check("first pull: ordered as numbers", Cells(result.Model, "V"), "9/10");
+        result = ExternalPull.Apply(Doc(sheet), "T", "V\nYear 10\nYear 2\nYear 1");
+        Check("first pull: numbers inside text too", Cells(result.Model!, "V"), "Year 1/Year 2/Year 10");
+    }
+
+    private static void RowOrder()
+    {
+        // The rows arrive in another order than the table has them in.
+        string? Warned(string formula, string text, string mode = "purge", params string[] order)
+        {
+            var model = Table(new[] { "Date", "V", "Calc", "ID" }, new[] { "d2", "2", formula, "i2" }, new[] { "d3", "3", "", "i3" });
+            model.External = Source(mode) with { Order = order };
+            var result = ExternalPull.Apply(Doc(model), "T", text);
+            Check("row order: still pulled", result.Error, null);
+            return result.Warning;
+        }
+        const string Swapped = "Date,V\nd3,3\nd2,2", Same = "Date,V\nd1,1\nd2,2\nd3,3";
+        Check("row order: warned", Warned("=LAG(V)", Swapped)?.Contains("use LAG without ORDER BY"), true);
+        Check("row order: said in the formula", Warned("=LAG(V ORDER BY Date)", Swapped), null);
+        Check("row order: nothing goes by it", Warned("=COLUMN_SUM(V)", Swapped), null);
+        Check("row order: only new rows", Warned("=LAG(V)", Same, "upsert", "Date"), null);
+        Check("row order: sorted by the pull", Warned("=LAG(V)", "Date,V\nd2,9\nd3,1", "upsert", "V")?.Length > 0, true);
     }
 
     private static void Validation()

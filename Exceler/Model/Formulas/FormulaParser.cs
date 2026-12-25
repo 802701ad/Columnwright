@@ -91,6 +91,8 @@ internal static class FormulaAnalysis
                 foreach (var arg in c.Args) Collect(arg, references, calls, lookups);
                 if (c.By != null) Collect(c.By, references, calls, lookups);
                 if (c.Step != null) Collect(c.Step, references, calls, lookups);
+                if (c.Order != null)
+                    foreach (var order in c.Order) Collect(order.Key, references, calls, lookups);
                 break;
             case LookupNode l:
                 lookups?.Add(l);
@@ -387,6 +389,7 @@ internal sealed class FormulaParser
         var args = new List<FormulaNode>();
         FormulaNode? by = null;
         FormulaNode? step = null;
+        List<OrderKey>? order = null;
         bool isSql = FormulaSyntax.IsWord(name, SqlStatement.FunctionName);
 
         if (Peek.Kind == TokenKind.RParen)
@@ -395,23 +398,14 @@ internal sealed class FormulaParser
             return Make(new CallNode(name.Text, args));
         }
 
-        // f(BY key): no arguments, just a partition (ROW_NUMBER(BY Region))
-        if (FormulaSyntax.IsByKeyword(_tokens, _pos))
-        {
-            by = ParseByClause();
-            ExpectCloseParen();
-            return Make(new CallNode(name.Text, args, by));
-        }
+        // f(BY key ORDER BY key): no arguments, just the clauses (ROW_NUMBER(BY Region))
+        if (ParseRowClauses(ref by, ref order))
+            return Make(new CallNode(name.Text, args, by, Order: order));
 
         while (true)
         {
             args.Add(ParseExpression());
-            if (FormulaSyntax.IsByKeyword(_tokens, _pos))
-            {
-                by = ParseByClause();
-                ExpectCloseParen();
-                break;
-            }
+            if (ParseRowClauses(ref by, ref order)) break;
             if (isSql && FormulaSyntax.IsStepKeyword(_tokens, _pos))
             {
                 _pos++; // STEP
@@ -423,7 +417,7 @@ internal sealed class FormulaParser
             if (Peek.Kind == TokenKind.RParen) { _pos++; break; }
             throw new FormulaSyntaxException($"Expected ',' or ')' but found {Describe(Peek)}", Peek.Start);
         }
-        return Make(new CallNode(name.Text, args, by, step));
+        return Make(new CallNode(name.Text, args, by, step, order));
     }
 
     /// <summary>Parses "(id).column" after LookupByID, with the current token on '('.</summary>
@@ -440,11 +434,37 @@ internal sealed class FormulaParser
         return Make(new LookupNode(id, column.Text, column.Start, column.End, sum));
     }
 
-    /// <summary>Parses "BY key", with the current token on BY.</summary>
-    private FormulaNode ParseByClause()
+    /// <summary>
+    /// Parses "[BY key] [ORDER BY key [DESC], ...])" to the end of the call. Returns false, having read nothing, when the
+    /// current token starts neither.
+    /// </summary>
+    private bool ParseRowClauses(ref FormulaNode? by, ref List<OrderKey>? order)
     {
-        _pos++; // BY
-        return ParseExpression();
+        // The BY of ORDER BY also looks like a keyword, but the current token is never that one here.
+        if (FormulaSyntax.IsByKeyword(_tokens, _pos))
+        {
+            _pos++; // BY
+            by = ParseExpression();
+        }
+        if (FormulaSyntax.IsOrderKeyword(_tokens, _pos))
+        {
+            _pos += 2; // ORDER BY
+            order = new List<OrderKey>();
+            while (true)
+            {
+                var key = ParseExpression();
+                bool directed = FormulaSyntax.IsDirectionKeyword(_tokens, _pos);
+                order.Add(new OrderKey(key, directed && FormulaSyntax.IsWord(Peek, "DESC")));
+                if (directed) _pos++;
+                if (Peek.Kind != TokenKind.Comma) break;
+                _pos++;
+            }
+            if (FormulaSyntax.IsWord(Peek, "BY"))
+                throw new FormulaSyntaxException("BY goes before ORDER BY", Peek.Start);
+        }
+        if (by == null && order == null) return false;
+        ExpectCloseParen();
+        return true;
     }
 
     private void ExpectCloseParen()

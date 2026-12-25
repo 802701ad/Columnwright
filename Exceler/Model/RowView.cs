@@ -123,7 +123,7 @@ public sealed class RowView
         {
             if (operand.Length == 0 && op is not ("=" or "<>")) return true; // the operand is still to be typed
             if (value.Length == 0 && operand.Length > 0) return op == "<>";
-            cmp = string.Compare(value, operand, StringComparison.CurrentCultureIgnoreCase);
+            cmp = NaturalText.Compare(value, operand, CultureInfo.CurrentCulture); // as the column sorts
         }
         return op switch
         {
@@ -255,7 +255,7 @@ public sealed class RowView
         if (a.Kind == 2 || b.Kind == 2) return a.Kind.CompareTo(b.Kind);
         int cmp = a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind)
             : a.Kind == 0 ? a.Number.CompareTo(b.Number)
-            : string.Compare(a.Text, b.Text, StringComparison.CurrentCultureIgnoreCase);
+            : NaturalText.Compare(a.Text, b.Text, CultureInfo.CurrentCulture);
         return descending ? -cmp : cmp;
     }
 }

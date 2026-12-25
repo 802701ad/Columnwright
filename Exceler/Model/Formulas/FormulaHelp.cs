@@ -1,7 +1,7 @@
 namespace Exceler;
 
 /// <summary>The function call the caret is inside of, and which argument it is in.</summary>
-internal readonly record struct CallContext(string Function, int ArgumentIndex, bool InBy);
+internal readonly record struct CallContext(string Function, int ArgumentIndex, bool InBy, bool InOrder = false);
 
 /// <summary>
 /// What to show while a formula is being typed: the usage line split around the argument at the caret (so it can be
@@ -21,6 +21,7 @@ internal static class FormulaHelp
         public string? Function;   // null for a parenthesis that only groups
         public int Argument;
         public bool InBy;
+        public bool InOrder;
     }
 
     /// <summary>
@@ -70,7 +71,16 @@ internal static class FormulaHelp
                 while (i < caret && FormulaSyntax.IsIdentifierPart(text[i])) i++;
                 string word = text.Substring(start, i - start);
 
-                if (stack.Count > 0 && stack[^1].Function != null && IsByHere(text, i, word, prev))
+                if (stack.Count > 0 && stack[^1].Function is { } function && IsOrderHere(text, i, word, prev, function))
+                {
+                    stack[^1].InBy = false;
+                    stack[^1].InOrder = true;
+                    pendingName = null;
+                    prev = Prev.Operator;
+                    while (i < caret && char.IsWhiteSpace(text[i])) i++;
+                    if (i + 1 < caret && text[i] is 'B' or 'b' && text[i + 1] is 'Y' or 'y') i += 2; // its BY, once typed
+                }
+                else if (stack.Count > 0 && stack[^1].Function != null && IsByHere(text, i, word, prev))
                 {
                     stack[^1].InBy = true; // the trailing clause: BY, or STEP below
                     pendingName = null;
@@ -115,7 +125,7 @@ internal static class FormulaHelp
                     break;
 
                 case ',':
-                    if (stack.Count > 0 && stack[^1].Function != null)
+                    if (stack.Count > 0 && stack[^1].Function != null && !stack[^1].InOrder) // ORDER BY takes a list
                     {
                         stack[^1].Argument++;
                         stack[^1].InBy = false;
@@ -134,8 +144,20 @@ internal static class FormulaHelp
 
         for (int k = stack.Count - 1; k >= 0; k--)
             if (stack[k].Function != null)
-                return new CallContext(stack[k].Function!, stack[k].Argument, stack[k].InBy);
+                return new CallContext(stack[k].Function!, stack[k].Argument, stack[k].InBy, stack[k].InOrder);
         return null;
+    }
+
+    /// <summary>
+    /// Is this word the ORDER of an ORDER BY? Mirrors <see cref="FormulaSyntax.IsOrderKeyword"/>, but the BY may still be
+    /// to come: after an argument nothing else can be meant.
+    /// </summary>
+    private static bool IsOrderHere(string text, int wordEnd, string word, Prev prev, string function)
+    {
+        if (!word.Equals("ORDER", StringComparison.OrdinalIgnoreCase)) return false;
+        if (prev == Prev.Operand) return true;
+        return prev == Prev.OpenParen && AnalyticFunctions.TryGet(function, out var analytic) && analytic.MaxArgs == 0
+            && wordEnd < text.Length && char.IsWhiteSpace(text[wordEnd]);
     }
 
     /// <summary>
@@ -167,7 +189,9 @@ internal static class FormulaHelp
 
         if (FunctionCatalog.TryGet(call.Function, out var info))
         {
-            int slot = call.InBy && (info.AcceptsBy || info.Name == SqlStatement.FunctionName) ? info.Parameters.Count : ArgumentSlot(info.Parameters, call.ArgumentIndex);
+            int slot = call.InOrder ? info.Parameters.Count + 1
+                : call.InBy && (info.AcceptsBy || info.Name == SqlStatement.FunctionName) ? info.Parameters.Count
+                : ArgumentSlot(info.Parameters, call.ArgumentIndex);
             var signature = FunctionCatalog.FormatSignature(info.Name, info.Parameters, info.AcceptsBy, slot);
             return new SignatureHelp(signature.Before, signature.Active, signature.After, info.Summary);
         }

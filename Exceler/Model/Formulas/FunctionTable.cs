@@ -126,10 +126,13 @@ internal sealed class FunctionTable
             {
                 if (n < analytic.MinArgs || n > analytic.MaxArgs)
                     return $"{analytic.Name} expects {analytic.ArgumentRange} argument(s) but is given {n}. Usage: {FunctionCatalog.Usage(analytic.Name)}";
+                if (call.Order != null && !analytic.FollowsOrder) return analytic.OrderRefusal;
                 continue; // the offset / window / order rules are checked when the call is expanded and its numbers are known
             }
             if (call.By != null)
                 return $"BY can only be used with analytic functions, not with {call.Name}";
+            if (call.Order != null)
+                return $"ORDER BY can only be used with analytic functions, not with {call.Name}";
 
             if (BuiltIns.TryGet(call.Name, out var builtIn))
             {
@@ -231,7 +234,9 @@ internal sealed class FunctionTable
                 changed |= !ReferenceEquals(by, c.By);
                 var step = c.Step == null ? null : Substitute(c.Step, arguments);
                 changed |= !ReferenceEquals(step, c.Step);
-                return changed ? new CallNode(c.Name, args, by, step) : c;
+                var order = c.Order?.Select(o => o with { Key = Substitute(o.Key, arguments) }).ToList();
+                changed |= order != null && order.Where((o, i) => !ReferenceEquals(o.Key, c.Order![i].Key)).Any();
+                return changed ? new CallNode(c.Name, args, by, step, order) : c;
             }
 
             case LookupNode l:
@@ -260,6 +265,8 @@ internal sealed class FunctionTable
                 foreach (var arg in c.Args) size += TreeSize(arg, memo);
                 if (c.By != null) size += TreeSize(c.By, memo);
                 if (c.Step != null) size += TreeSize(c.Step, memo);
+                if (c.Order != null)
+                    foreach (var order in c.Order) size += TreeSize(order.Key, memo);
                 break;
         }
 

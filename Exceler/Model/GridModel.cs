@@ -22,6 +22,7 @@ namespace Exceler;
 /// Analytic functions (RUNNING_SUM, LAG, RANK, ...) look at other rows. Each distinct call is computed once for
 /// the whole table, as a vector, the first time any row needs it. Any change to the table bumps a generation counter
 /// that discards those vectors and, lazily, every cached row that used one; rows that used none keep their cache.
+/// LAG and LEAD with ORDER BY are computed row by row in that order, so that a column can build on its own earlier rows.
 /// </para>
 /// </remarks>
 public sealed partial class GridModel
@@ -38,7 +39,7 @@ public sealed partial class GridModel
     private readonly List<RowResult?> _results = new();      // computed cells of each row; null = not computed yet
     private readonly FormulaEngine _engine = new();
     private readonly Dictionary<CallNode, AnalyticVector> _vectors = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<CallNode> _vectorsInProgress = new(ReferenceEqualityComparer.Instance);
+    private readonly List<CallNode> _computing = new();      // calls being computed, outermost first
     private readonly Dictionary<CallNode, FormulaValue> _cycles = new(ReferenceEqualityComparer.Instance); // calls reached again while being computed
     private int _generation;                                 // bumped by every change that can alter an analytic result
     private RowScope? _evalScope;                            // reused to evaluate one row at a time
@@ -489,6 +490,7 @@ public sealed partial class GridModel
         for (int r = 0; r < _results.Count; r++)
             _results[r] = null;
         _vectors.Clear();
+        _refusedOffsets = null;
         _valueCache.Clear();
         _generation++;
     }
@@ -763,6 +765,7 @@ public sealed partial class GridModel
     {
         _generation++;
         if (_vectors.Count > 0) _vectors.Clear();
+        _refusedOffsets = null;
         if (_valueCache.Count > 0) _valueCache.Clear();
         _links?.Changed();
     }
@@ -806,44 +809,69 @@ public sealed partial class GridModel
     /// <summary>
     /// The answer of an analytic call for the whole table. It is computed the first time any row needs it and shared by
     /// every cell whose formula contains the same call. Reaching a call that is still being computed means its argument
-    /// depends on the very cells it feeds, which every affected cell reports as #CYCLE!.
+    /// depends on the very cells it feeds, which every affected cell reports as #CYCLE!. The exception is LAG or LEAD with
+    /// ORDER BY, which may be reached again for the rows it has already done (see <see cref="OffsetVector"/>).
     /// </summary>
     private AnalyticVector GetAnalyticVector(CallNode call, AnalyticFunction function, string? ownerColumn)
     {
         SyncLookups();
         if (_vectors.TryGetValue(call, out var cached)) return cached;
+        if (IsComputing(call)) return AnalyticVector.Uniform(Loop());
 
-        if (!_vectorsInProgress.Add(call))
+
+        var scratch = new RowScope(this); // separate from the row being evaluated, which is mid-calculation
+        bool rowByRow = AnalyticCompute.IsRowByRow(function, call);
+        return _vectors[call] = rowByRow && RefusalOf(call) is { } refusal
+            ? AnalyticVector.Uniform(FormulaValue.Error(FormulaErrors.Cycle, refusal))
+            : Compute(() => rowByRow
+                ? AnalyticCompute.Prepare(function, call, _rows.Count, EvaluateAt,
+                    row => Compute(() => EvaluateAt(call.Args[0], row), cycle => cycle), Loop)
+                : AnalyticCompute.Run(function, call, _rows.Count, EvaluateAt), AnalyticVector.Uniform);
+
+        FormulaValue EvaluateAt(FormulaNode expression, int row)
         {
-            string where = ownerColumn == null ? string.Empty : $" in column '{ownerColumn}'";
-            var cycle = FormulaValue.Error(FormulaErrors.Cycle,
-                $"Circular reference through {function.Name}(){where}: its argument depends on its own result");
-            _cycles[call] = cycle; // remembered so the outer computation can mark the whole call, not just some rows
-            return AnalyticVector.Uniform(cycle);
+            scratch.Reset(row);
+            return scratch.Evaluate(expression);
         }
 
-        try
+        // Runs part of the computation. If that reached the call itself, the outcome is the cycle, whatever the formulas
+        // made of it on the way (IFERROR, for one, would hide it).
+        T Compute<T>(Func<T> part, Func<FormulaValue, T> inLoop)
         {
-            var scratch = new RowScope(this); // separate from the row being evaluated, which is mid-calculation
-            var vector = AnalyticCompute.Run(function, call, _rows.Count, (expression, row) =>
+            _computing.Add(call);
+            try
             {
-                scratch.Reset(row);
-                return scratch.Evaluate(expression);
-            });
-
-            // If computing it reached itself, every row is in the loop, including a LAG's first row that would
-            // otherwise slip through on its default value.
-            if (_cycles.Remove(call, out var cycle))
-                vector = AnalyticVector.Uniform(cycle);
-
-            _vectors[call] = vector;
-            return vector;
+                T outcome = part();
+                return _cycles.Remove(call, out var cycle) ? inLoop(cycle) : outcome;
+            }
+            finally
+            {
+                _computing.RemoveAt(_computing.Count - 1);
+                _cycles.Remove(call);
+            }
         }
-        finally
+
+        // The call was reached again too early. It and every call computed on the way are in the loop, so that the
+        // answers don't depend on which of them was asked for first.
+        FormulaValue Loop()
         {
-            _vectorsInProgress.Remove(call);
-            _cycles.Remove(call);
+            int start = _computing.FindIndex(c => ReferenceEquals(c, call));
+            var members = _computing.Skip(start).ToList();
+
+            // Looking only at earlier (or only at later) rows is fine once it is said which those are.
+            bool offsets = members.All(c => AnalyticFunctions.TryGet(c.Name, out var f) && f.Kind is AnalyticKind.Lag or AnalyticKind.Lead);
+            var cycle = FormulaValue.Error(FormulaErrors.Cycle, offsets && call.Order == null
+                ? DescribeUnordered(call, ownerColumn)
+                : DescribeLoop(call, ownerColumn));
+            foreach (var member in members) _cycles[member] = cycle;
+            return cycle;
         }
+    }
+    private bool IsComputing(CallNode call)
+    {
+        foreach (var other in _computing)
+            if (ReferenceEquals(other, call)) return true; // CallNode is a record, so == would compare contents
+        return false;
     }
 
     /// <summary>

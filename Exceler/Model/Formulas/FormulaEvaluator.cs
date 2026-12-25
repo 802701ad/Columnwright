@@ -242,6 +242,10 @@ internal sealed class FormulaEvaluator
             return FormulaValue.Error(FormulaErrors.Value,
                 $"BY can only be used with analytic functions such as RUNNING_SUM, not with {call.Name}");
 
+        if (call.Order != null)
+            return FormulaValue.Error(FormulaErrors.Value,
+                $"ORDER BY can only be used with analytic functions such as LAG, not with {call.Name}");
+
         if (call.Name.Equals(SqlStatement.FunctionName, StringComparison.OrdinalIgnoreCase))
             return EvalSql(call);
 

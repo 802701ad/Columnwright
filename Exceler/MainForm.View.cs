@@ -3,8 +3,16 @@ namespace Exceler
     // Sorting and filtering what the grid shows. The table itself is not changed, so none of this marks it unsaved.
     public partial class MainForm
     {
-        private void SortColumn(int column, bool descending) =>
+        private void SortColumn(int column, bool descending)
+        {
             ChangeView(column, view => view.Sort(column, descending));
+
+            // Nothing changes, but "the previous row" is no longer the one above, which is worth saying.
+            if (CurrentModel is not { View.IsSorted: true } model) return;
+            var functions = model.FunctionsInTableOrder();
+            if (functions.Count > 0)
+                _hint.Text = $"Results are unchanged: {string.Join(", ", functions)} without ORDER BY follow the table's own row order, not this sort.";
+        }
 
         private void FilterColumn(int column)
         {

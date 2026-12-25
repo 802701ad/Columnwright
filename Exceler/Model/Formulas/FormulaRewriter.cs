@@ -26,6 +26,7 @@ internal static class FormulaRewriter
             bool isReference = (token.Kind == TokenKind.Bracket
                     || (token.Kind == TokenKind.Ident && tokens[i + 1].Kind != TokenKind.LParen
                         && !FormulaSyntax.IsByKeyword(tokens, i) && !FormulaSyntax.IsOperatorKeyword(tokens, i)
+                        && !FormulaSyntax.IsOrderKeyword(tokens, i) && !FormulaSyntax.IsDirectionKeyword(tokens, i)
                         && !(FormulaSyntax.IsStepKeyword(tokens, i) && IsInSqlCall(tokens, i))))
                 && !(i > 0 && tokens[i - 1].Kind == TokenKind.Dot);
             if (!isReference || resolve(token.Text) != targetIndex) continue;

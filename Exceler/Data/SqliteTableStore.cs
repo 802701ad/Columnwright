@@ -19,6 +19,8 @@ namespace Exceler;
 /// </remarks>
 internal static class SqliteTableStore
 {
+    // "XLRS", kept in the database header (PRAGMA application_id) of every file written from scratch.
+    private const int ApplicationId = 0x584C5253;
     private const string MetaTableName = "table_meta";
     private const string FunctionsSection = "functions";
     private const string ValidationsSection = "validations";
@@ -30,6 +32,23 @@ internal static class SqliteTableStore
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
     private enum MetaTableState { Missing, Ours, Foreign }
+
+    /// <summary>
+    /// Whether Exceler made this file: it has Exceler's own extension (which covers files saved before they were
+    /// marked) or the mark in its header. Saving over any other database can change what another program put there.
+    /// </summary>
+    public static bool IsExcelerFile(string path)
+    {
+        string extension = Path.GetExtension(path);
+        if (extension.Equals(".xlrs", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".xlrz", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        using var connection = OpenConnection(path, readOnly: true);
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA application_id";
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) == ApplicationId;
+    }
 
     /// <summary>Reads every user table (in file order) into a <see cref="TableEntry"/>.</summary>
     public static IReadOnlyList<TableEntry> Load(string databasePath)
@@ -127,7 +146,14 @@ internal static class SqliteTableStore
             try
             {
                 using (var tempConnection = OpenConnection(tempPath))
+                {
+                    using (var mark = tempConnection.CreateCommand())
+                    {
+                        mark.CommandText = $"PRAGMA application_id = {ApplicationId}";
+                        mark.ExecuteNonQuery();
+                    }
                     WriteTablesToConnection(tempConnection, tables, replaceExistingTables: true);
+                }
                 File.Move(tempPath, databasePath, overwrite: true);
             }
             catch

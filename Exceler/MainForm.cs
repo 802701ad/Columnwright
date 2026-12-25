@@ -378,6 +378,7 @@ namespace Exceler
 
                 LoadDatabaseFile(fullPath);
                 RememberFile(fullPath);
+                WarnIfForeign();
                 return true;
             }
             catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidDataException or FormatException or CsTomlSerializeException or ArgumentException or NotSupportedException)
@@ -395,6 +396,8 @@ namespace Exceler
 
             if (string.IsNullOrEmpty(_currentFilePath))
                 return SaveDocumentAs();
+            if (_foreignFile)
+                return SaveForeignFile();
 
             return WriteCurrentDocument(_currentFilePath, overwriteTarget: false);
         }
@@ -419,7 +422,9 @@ namespace Exceler
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;
 
-            bool overwriteDifferentFile = !string.Equals(dialog.FileName, _currentFilePath, StringComparison.OrdinalIgnoreCase);
+            bool overwriteDifferentFile = !IsSameFile(dialog.FileName, _currentFilePath);
+            if (!overwriteDifferentFile && _foreignFile)
+                return SaveForeignFile();
             return WriteCurrentDocument(dialog.FileName, overwriteTarget: overwriteDifferentFile);
         }
 
@@ -959,6 +964,8 @@ namespace Exceler
                     TomlArchiveStore.Save(targetPath, tables);
                 else
                     SqliteTableStore.Save(targetPath, tables, overwriteTarget);
+                if (!IsSameFile(targetPath, _currentFilePath))
+                    _foreignFile = false; // what was just written is Exceler's own
                 _currentFilePath = targetPath;
                 _isDirty = false;
                 _restore = null;
@@ -1008,7 +1015,9 @@ namespace Exceler
             var tables = IsTomlArchivePath(databasePath)
                 ? TomlArchiveStore.Load(databasePath)
                 : SqliteTableStore.Load(databasePath);
+            bool foreign = !SqliteTableStore.IsExcelerFile(databasePath);
             SetTables(tables, databasePath);
+            _foreignFile = foreign;
         }
 
         private static bool IsTomlArchivePath(string? path) =>
@@ -1029,6 +1038,7 @@ namespace Exceler
                     selectedIndex: tables.Count > 0 ? 0 : -1);
 
                 _currentFilePath = filePath;
+                if (filePath == null) _foreignFile = false;
                 _hasOpenDocument = true;
                 _isDirty = false;
                 _textDirty = false;
@@ -1050,6 +1060,7 @@ namespace Exceler
             {
                 ClearTables();
                 _currentFilePath = null;
+                _foreignFile = false;
                 _hasOpenDocument = false;
                 _isDirty = false;
                 _textDirty = false;

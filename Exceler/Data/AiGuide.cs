@@ -173,8 +173,11 @@ internal static class AiGuide
             bool analytic = category.Any(f => f.AcceptsBy);
             if (analytic && !analytics) continue;
             if (analytic)
-                sb.AppendLine($"{category.Key}: these look at other rows, in table order. All accept [BY key] to work per group. " +
-                    "n, window and order must be literal numbers. A column can't depend on itself (no running recurrences). " +
+                sb.AppendLine($"{category.Key}: these look at other rows. All accept [BY key] to work per group. " +
+                    "LAG, LEAD, FIRST, LAST, ROW_NUMBER, RUNNING_* and MOVING_* also accept [ORDER BY key [DESC], ...] after BY, " +
+                    "e.g. LAG(Amount,1,0 BY Region ORDER BY Date); without it they go by table order, so prefer to give it. " +
+                    "A column can build on its own earlier rows only through LAG (or LEAD) with ORDER BY, the same one throughout: " +
+                    "in Balance, =LAG(Balance,1,0 ORDER BY Date) + Amount. n, window and order must be literal numbers. " +
                     "A [values] formula has no current row: it reaches columns only through COLUMN_* and ROW_COUNT, without BY. RANK: 1 = largest, order 1 = smallest.");
             else
                 sb.Append(category.Key).Append(": ");

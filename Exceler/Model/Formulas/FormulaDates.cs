@@ -29,15 +29,14 @@ internal static class FormulaDates
     public static DateTime ToDateTime(double serial) => Epoch.AddDays(serial);
 
     /// <summary>Reads text such as <c>2025-01-03</c> or <c>2025-01-03 14:30</c> as a serial number.</summary>
-    public static bool TryParseIso(string text, out double serial)
+    public static bool TryParseIso(string text, out double serial) => TryParseAnyIso(text, out serial) && InRange(serial);
+
+    /// <summary>The same for dates of any year. Good for putting dates in order; other functions can't take those before 1900.</summary>
+    public static bool TryParseAnyIso(string text, out double serial)
     {
-        if (DateTime.TryParseExact(text.Trim(), IsoFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-        {
-            serial = ToSerial(date);
-            return InRange(serial);
-        }
-        serial = 0;
-        return false;
+        bool isDate = DateTime.TryParseExact(text.Trim(), IsoFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date);
+        serial = isDate ? ToSerial(date) : 0;
+        return isDate;
     }
 
     /// <summary>

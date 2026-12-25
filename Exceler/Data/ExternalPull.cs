@@ -15,10 +15,13 @@ internal sealed record PullResult(string Table, GridModel? Model, int Added, int
     /// <summary>What was asked for and received, if the pull got that far.</summary>
     public Exchange? Exchange { get; init; }
 
+    /// <summary>What the user should agree to before the pulled table takes the place of theirs, or null.</summary>
+    public string? Warning { get; init; }
+
     public static PullResult Refused(string table, string error) => new(table, null, 0, 0, 0, error);
 
     public string Describe() => Error == null
-        ? $"{Table}: {Added:N0} added, {Changed:N0} changed, {Removed:N0} removed"
+        ? $"{Table}: {Added:N0} added, {Changed:N0} changed, {Removed:N0} removed" + (Warning == null ? string.Empty : "\n" + Warning)
         : $"{Table}: not pulled. {Error}";
 }
 
@@ -246,13 +249,37 @@ internal static class ExternalPull
             if (failures.Count > 0)
                 return PullResult.Refused(tableName, "Validation failed, so nothing was changed:\n  " + string.Join("\n  ", failures));
 
-            return new PullResult(tableName, after.Single(t => t.Name == tableName).Model,
-                merged.Added, merged.Changed, merged.Removed, null);
+            var model = after.Single(t => t.Name == tableName).Model;
+            return new PullResult(tableName, model, merged.Added, merged.Changed, merged.Removed, null)
+            {
+                Warning = OrderWarning(target, model)
+            };
         }
         catch (Exception ex) when (ex is FormatException or SQLiteException or InvalidOperationException)
         {
             return PullResult.Refused(tableName, ex.Message + from);
         }
+    }
+
+    /// <summary>
+    /// A warning if rows that were there before are now in another order and formulas go by that order without saying so:
+    /// their results change, and nothing in the table would show it. New rows alone are no reason to warn.
+    /// </summary>
+    private static string? OrderWarning(GridModel before, GridModel after)
+    {
+        var functions = after.FunctionsInTableOrder();
+        if (functions.Count == 0) return null;
+
+        static IEnumerable<string> Ids(GridModel model) =>
+            Enumerable.Range(0, model.RowCount).Where(r => !model.IsBlankRow(r)).Select(r => model.GetSource(r, model.IdColumn));
+        var old = Ids(before).ToHashSet(StringComparer.Ordinal);
+        var kept = Ids(after).Where(old.Contains).ToList();
+        var still = kept.ToHashSet(StringComparer.Ordinal);
+        if (Ids(before).Where(still.Contains).SequenceEqual(kept)) return null;
+
+        return $"This pull changes the order of the rows, and formulas here use {string.Join(", ", functions)} without ORDER BY, " +
+            "so they go by that order and their results may change. To fix the order they use, add ORDER BY and a column, " +
+            $"as in {functions[0]}(... ORDER BY Date).";
     }
 
     private static string Supplied(IReadOnlyList<string> names) => "\nThe columns there are: " + string.Join(", ", names);
@@ -470,7 +497,8 @@ internal static class ExternalPull
 
         int ra = Rank(a, out double x), rb = Rank(b, out double y);
         if (ra != rb) return ra.CompareTo(rb);
-        return ra == 1 ? x.CompareTo(y) : string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+        // Not the user's culture: this order is saved, so it must be the same on every computer.
+        return ra == 1 ? x.CompareTo(y) : NaturalText.Compare(a, b, CultureInfo.InvariantCulture);
     }
 
     /// <summary>

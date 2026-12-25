@@ -37,6 +37,8 @@ public static class FormulaTests
         AnalyticPartitions();
         AnalyticEdgeCases();
         AnalyticCycles();
+        RowOrder();
+        Recurrences();
         AnalyticInvalidation();
         AnalyticSyntax();
         AnalyticScale();
@@ -868,9 +870,9 @@ public static class FormulaTests
         // wrong arguments are errors with an explanation, not crashes
         var w = Sales();
         Check("no argument", Col(w, "=RUNNING_SUM()"), "#VALUE!|#VALUE!|#VALUE!|#VALUE!|#VALUE!");
-        Check("no argument, detail", w.GetCellError(0, 2), "RUNNING_SUM expects 1 argument(s) but got 0. Usage: RUNNING_SUM(expr [BY key])");
+        Check("no argument, detail", w.GetCellError(0, 2), "RUNNING_SUM expects 1 argument(s) but got 0. Usage: RUNNING_SUM(expr [BY key] [ORDER BY key])");
         Check("too many", Col(w, "=ROW_NUMBER(1)").StartsWith("#VALUE!"), true);
-        Check("too many, detail", w.GetCellError(0, 2), "ROW_NUMBER expects 0 argument(s) but got 1. Usage: ROW_NUMBER([BY key])");
+        Check("too many, detail", w.GetCellError(0, 2), "ROW_NUMBER expects 0 argument(s) but got 1. Usage: ROW_NUMBER([BY key] [ORDER BY key])");
         Col(w, "=LAG(Amount, Amount)");
         Check("offset must be literal", w.GetCellError(0, 2)!.StartsWith("The offset of LAG must be a whole number"), true);
         Col(w, "=LAG(Amount, -1)");
@@ -894,8 +896,6 @@ public static class FormulaTests
         var m = Sales();
         Check("RUNNING_SUM of itself", Col(m, "=RUNNING_SUM(out)"), "#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!");
         Check("cycle explains itself", m.GetCellError(0, 2), "Circular reference through RUNNING_SUM() in column 'out': its argument depends on its own result");
-
-        Check("LAG recurrence is a cycle", Col(m, "=LAG(out, 1, 0) + Amount"), "#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!");
 
         // indirectly: Q feeds the total, and Q reads the total
         var q = Sheet(new[] { "Q", "Total" },
@@ -927,6 +927,185 @@ public static class FormulaTests
         Check("custom function can't take an analytic's name", all.Contains("Function 'LAG': the name is already a built-in function"), true);
     }
 
+    static string Shown(GridModel g, int col) => string.Join("|", Enumerable.Range(0, g.RowCount).Select(r => g.GetCell(r, col)));
+
+    /// <summary>ORDER BY: the order of the rows is said in the formula, not taken from the table.</summary>
+    static void RowOrder()
+    {
+        // Stored in no useful order; by day the amounts are 5, 10, 20, 40.
+        GridModel Days() => Sheet(new[] { "Day", "Amount", "out", "Region" },
+            new[] { "Day 10", "20", "", "E" }, new[] { "Day 2", "10", "", "W" }, new[] { "Day 11", "40", "", "W" }, new[] { "Day 1", "5", "", "E" });
+        var m = Days();
+        Check("order: LAG", Col(m, "=LAG(Amount ORDER BY Day)"), "10|5|20|");
+        Check("order: LEAD", Col(m, "=LEAD(Amount ORDER BY Day)"), "40|20||10");
+        Check("order: descending", Col(m, "=LAG(Amount ORDER BY Day DESC)"), "40|20||10");
+        Check("order: ascending said", Col(m, "=lag(Amount order by Day asc)"), "10|5|20|");
+        Check("order: with a default", Col(m, "=LAG(Amount, 2, -1 ORDER BY Day)"), "5|-1|10|-1");
+        Check("order: within groups", Col(m, "=LAG(Amount, 1, 0 BY Region ORDER BY Day)"), "5|0|10|0");
+        Check("order: RUNNING_SUM", Col(m, "=RUNNING_SUM(Amount ORDER BY Day)"), "35|15|75|5");
+        Check("order: MOVING_SUM", Col(m, "=MOVING_SUM(Amount, 2 ORDER BY Day)"), "30|15|60|5");
+        Check("order: FIRST", Col(m, "=FIRST(Amount ORDER BY Day)"), "5|5|5|5");
+        Check("order: LAST", Col(m, "=LAST(Amount BY Region ORDER BY Day)"), "20|40|40|20");
+        Check("order: ROW_NUMBER", Col(m, "=ROW_NUMBER(ORDER BY Day)"), "3|2|4|1");
+        Check("order: ROW_NUMBER within groups", Col(m, "=ROW_NUMBER(BY Region ORDER BY Day)"), "2|1|2|1");
+        Check("order: an expression", Col(m, "=ROW_NUMBER(ORDER BY -Amount)"), "2|3|1|4");
+        Check("order: several keys", Col(m, "=ROW_NUMBER(ORDER BY Region DESC, Day)"), "4|1|2|3");
+
+        // What goes before what.
+        string Rank(string direction, params string[] keys)
+        {
+            var g = new GridModel();
+            g.AddColumn("K"); g.AddColumn("N");
+            foreach (string key in keys) g.AddRow(key, $"=ROW_NUMBER(ORDER BY K{direction})");
+            return Shown(g, 1);
+        }
+        Check("order: numbers, text, then blanks", Rank("", "", "b", "10", "a", "9"), "5|4|2|3|1");
+        Check("order: blanks stay last descending", Rank(" DESC", "", "b", "10", "a", "9"), "5|1|3|2|4");
+        Check("order: dates of any century", Rank("", "2025-01-03", "1899-05-01", "=DATE(2024, 1, 1)"), "3|1|2");
+        Check("order: equal rows keep the table's order", Rank("", "a", "A", "a"), "1|2|3");
+        Check("order: equal rows, descending too", Rank(" DESC", "a", "A", "a"), "1|2|3");
+        var bad = Sheet(new[] { "K", "V", "out" }, new[] { "2", "b", "" }, new[] { "=1/0", "x", "" }, new[] { "1", "a", "" });
+        Check("order: a row whose key is an error is left out", Col(bad, "=LAG(V ORDER BY K)"), "a|#DIV/0!|");
+        Check("order: and from totals", Col(bad, "=RUNNING_COUNT(V ORDER BY K)"), "2|#DIV/0!|1");
+
+        // Where it makes no difference it is refused, not ignored.
+        Col(m, "=RANK(Amount ORDER BY Day)");
+        Check("order: not for RANK", m.GetCellError(0, 2)!.StartsWith("RANK gives the same answer whatever order the rows are in, so it can't take ORDER BY."), true);
+        Col(m, "=COLUMN_SUM(Amount ORDER BY Day)");
+        Check("order: not for totals", m.GetCell(0, 2), "#VALUE!");
+        Col(m, "=ABS(Amount ORDER BY Day)");
+        Check("order: not for ordinary functions", m.GetCellError(0, 2), "ORDER BY can only be used with analytic functions such as LAG, not with ABS");
+        Col(m, "=LAG(Amount ORDER BY Day BY Region)");
+        Check("order: BY comes first", m.GetCellError(0, 2)!.StartsWith("BY goes before ORDER BY"), true);
+        Col(m, "=LAG(Amount ORDER BY)");
+        Check("order: needs a key", m.GetCell(0, 2), "#PARSE!");
+
+        // ORDER, ASC and DESC are still fine names for columns.
+        var names = Sheet(new[] { "Order", "Desc", "out" }, new[] { "3", "2", "" }, new[] { "1", "1", "" }, new[] { "2", "1", "" });
+        Check("column Order, grouped", Col(names, "=RUNNING_SUM(Order BY Desc)"), "3|1|3");
+        Check("column Order, ordered by itself", Col(names, "=LAG(Order ORDER BY Order)"), "2||1");
+        Check("column Desc, descending", Col(names, "=ROW_NUMBER(ORDER BY Desc DESC, Order DESC)"), "1|3|2");
+        Check("column Order as a key", Col(names, "=RUNNING_COUNT(1 BY Order)"), "1|1|1");
+        Check("columns in ordinary formulas", Col(names, "=Order + Desc"), "5|2|3");
+        names.SetCell(0, 2, "=LAG(Order BY Desc ORDER BY Order DESC, Desc)");
+        names.RenameColumn(0, "Seq no");
+        Check("rename: columns, not keywords", names.GetSource(0, 2), "=LAG([Seq no] BY Desc ORDER BY [Seq no] DESC, Desc)");
+        names.RenameColumn(1, "Dir");
+        Check("rename: the direction is a keyword", names.GetSource(0, 2), "=LAG([Seq no] BY Dir ORDER BY [Seq no] DESC, Dir)");
+
+        // Through custom functions, which can take the order as an argument.
+        var f = Days();
+        f.SetFunctionDefinitions(new[] { KeyValuePair.Create("Since", "x, order => x - LAG(x, 1, x ORDER BY order)") });
+        Check("order: as an argument", Col(f, "=Since(Amount, Day)"), "10|5|20|0");
+        Check("order: refused in a definition", string.Join("", f.SetFunctionDefinitions(new[] { KeyValuePair.Create("F", "x => COLUMN_SUM(x ORDER BY x)") }))
+            .Contains("can't take ORDER BY"), true);
+
+        // Which formulas depend on how the rows are stored.
+        string Stored(string formula, string? definition = null)
+        {
+            var g = Days();
+            if (definition != null) g.SetFunctionDefinitions(new[] { KeyValuePair.Create("Fn", definition) });
+            g.SetCell(1, 2, formula);
+            return string.Join(",", g.FunctionsInTableOrder());
+        }
+        Check("table order: said in the formula", Stored("=LAG(Amount ORDER BY Day) + COLUMN_SUM(Amount) + RANK(Amount)"), "");
+        Check("table order: not said", Stored("=RUNNING_SUM(Amount) - LAG(Amount BY Region)"), "LAG,RUNNING_SUM");
+        Check("table order: inside a custom function", Stored("=Fn(Amount)", "x => x - LAG(x)"), "LAG");
+    }
+
+    /// <summary>LAG and LEAD on a column that builds on its own results in other rows.</summary>
+    static void Recurrences()
+    {
+        const string Step = "=LAG(Value ORDER BY Period) - LAG(Depreciation ORDER BY Period)";
+        GridModel Table(IEnumerable<int> years, string step = Step) =>
+            Sheet(new[] { "Period", "Value", "Depreciation", "Gift to" }, years.Select(y =>
+                new[] { "Year " + y, y == 1 ? "1000" : step, "=Value * 0.2", "" }).ToArray());
+
+        // Declining balance: each value is the last one less its depreciation.
+        var d = Table(Enumerable.Range(1, 11));
+        Check("recurrence: last row, asked for first", d.GetCell(10, 1), "107.3741824");
+        Check("recurrence: values", Shown(d, 1).StartsWith("1000|800|640|512|409.6|"), true);
+        Check("recurrence: the column it goes through", Shown(d, 2).StartsWith("200|160|128|102.4|"), true);
+
+        // The rows can be anywhere: sorted by whom a gift goes to, say.
+        var gifts = Table(new[] { 3, 5, 1, 6, 2, 4 });
+        Check("recurrence: stored in another order", Shown(gifts, 1), "640|409.6|1000|327.68|800|512");
+        gifts.View.Sort(0, true);
+        Check("recurrence: sorting the grid changes nothing", Shown(gifts, 1), "640|409.6|1000|327.68|800|512");
+
+        d.SetCell(0, 1, "2000");
+        Check("recurrence: an edit runs down the column", d.GetCell(2, 1), "1280");
+        d.SetCell(2, 1, "100");
+        Check("recurrence: a typed value takes over from there", string.Join("|", Enumerable.Range(1, 3).Select(r => d.GetCell(r, 1))), "1600|100|80");
+        d.SetCell(2, 1, "x");
+        Check("recurrence: an error runs down, not up", string.Join("|", Enumerable.Range(1, 3).Select(r => d.GetCell(r, 1))), "1600|x|#VALUE!");
+        d.RenameColumn(0, "Year no");
+        Check("recurrence: still works after a rename", d.GetCell(1, 1), "1600");
+
+        // The same through a column formula, which the first row overrides with its own value.
+        var rule = Sheet(new[] { "Period", "Value" }, new[] { "1", "1000" }, new[] { "2", "" }, new[] { "3", "" });
+        rule.SetColumnRules(1, "=LAG(Value ORDER BY Period) / 2", null);
+        Check("recurrence: column formula", Shown(rule, 1), "1000|500|250");
+
+        var m = Sheet(new[] { "Region", "Amount", "out", "Seq" },
+            new[] { "East", "10", "", "1" }, new[] { "West", "5", "", "2" }, new[] { "East", "20", "", "3" },
+            new[] { "West", "15", "", "4" }, new[] { "East", "5", "", "5" });
+        Check("recurrence: running balance", Col(m, "=LAG(out, 1, 0 ORDER BY Seq) + Amount"), "10|15|35|50|55");
+        Check("recurrence: per group", Col(m, "=LAG(out, 1, 0 BY Region ORDER BY Seq) + Amount"), "10|5|30|20|35");
+        Check("recurrence: further back (Fibonacci)", Col(m, "=LAG(out, 1, 1 ORDER BY Seq) + LAG(out, 2, 0 ORDER BY [seq])"), "1|1|2|3|5");
+        Check("recurrence: inside an expression", Col(m, "=LAG(out * 2, 1, 1 ORDER BY Seq)"), "1|2|4|8|16");
+        Check("recurrence: backwards with LEAD", Col(m, "=LEAD(out, 1, 0 ORDER BY Seq) + Amount"), "55|45|40|20|5");
+        Check("recurrence: backwards with DESC", Col(m, "=LAG(out, 1, 0 ORDER BY Seq DESC) + Amount"), "55|45|40|20|5");
+        m.SetFunctionDefinitions(new[] { KeyValuePair.Create("Grow", "x, rate, order => LAG(x, 1, 100 ORDER BY order) * (1 + rate)") });
+        Check("recurrence: through a custom function", Col(m, "=Grow(out, 1, Seq)"), "200|400|800|1600|3200");
+        m.InsertColumn(4, "Total");
+        Check("recurrence: total of the result", Do(() => { m.SetCell(0, 4, "=COLUMN_SUM(out)"); return m.GetCell(0, 4); }), "6200");
+
+        // Without ORDER BY it isn't said which row is the previous one, and a wrong guess would run down the column.
+        const string Cycles = "#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!";
+        Check("no order: refused", Col(m, "=LAG(out, 1, 0) + Amount"), Cycles);
+        Check("no order: says what to add", m.GetCellError(0, 2),
+            "LAG() in column 'out' builds on its own results in other rows, so it must say which order the rows go in: add ORDER BY and a column, as in LAG(... ORDER BY Date)");
+        var half = Table(Enumerable.Range(1, 4), "=LAG(Value ORDER BY Period) - LAG(Depreciation)");
+        Check("no order: on one of two", Shown(half, 1), "1000|#CYCLE!|#CYCLE!|#CYCLE!");
+        Check("no order: on one of two, says so", half.GetCellError(1, 1)!.Contains("add ORDER BY"), true);
+
+        // Real loops are still loops.
+        Check("loop: 0 rows back is the row itself", Col(m, "=LAG(out, 0 ORDER BY Seq) + 1"), Cycles);
+        Check("loop: the group depends on the result", Col(m, "=LAG(Amount BY out ORDER BY Seq)"), Cycles);
+        Check("loop: the order depends on the result", Col(m, "=LAG(Amount ORDER BY out)"), Cycles);
+        Check("loop: up and down", Col(m, "=LAG(out ORDER BY Seq) + LEAD(out ORDER BY Seq)"), Cycles);
+        Check("loop: up and down, explained", m.GetCellError(0, 2)!.Contains("with the same ORDER BY"), true);
+        Check("loop: two orders", Col(m, "=LAG(out ORDER BY Seq) + LAG(out ORDER BY Amount)"), Cycles);
+        foreach (int first in new[] { 1, 3 })
+        {
+            var loop = Sheet(new[] { "Seq", "Bal", "Fee" }, Enumerable.Range(0, 4).Select(r =>
+                new[] { r.ToString(), r == 0 ? "100" : "=LAG(Bal ORDER BY Seq) - RUNNING_SUM(Fee ORDER BY Seq)", "=Bal * 0.1" }).ToArray());
+            loop.GetCell(first, first == 1 ? 1 : 2);
+            Check($"loop: through a running total, row {first} first", Shown(loop, 1), "100|#CYCLE!|#CYCLE!|#CYCLE!");
+            Check($"loop: what reads it, row {first} first", Shown(loop, 2), "10|#CYCLE!|#CYCLE!|#CYCLE!");
+        }
+
+        // Long tables neither run out of stack nor slow down, even stored backwards.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var big = Table(Enumerable.Range(1, 50_000).Reverse());
+        big.SetCell(49_999, 1, "0");
+        Check("recurrence: 50,000 rows, last first", big.GetCell(0, 1), "0");
+        for (int r = 0; r < big.RowCount; r++) big.GetCell(r, 2);
+        long backwards = clock.ElapsedMilliseconds;
+        big = Table(Enumerable.Range(1, 50_000));
+        for (int r = 0; r < big.RowCount; r++) big.GetCell(r, 2);
+        clock.Restart();
+        big.SetCell(0, 1, "500");
+        big.GetCell(49_999, 1);
+        Console.WriteLine($"   50,000 rows of a two-column recurrence: stored backwards {backwards} ms, edit {clock.ElapsedMilliseconds} ms");
+        Check("recurrence: 50,000 rows in reasonable time", backwards < 10_000, true);
+
+        // Every row with a formula text of its own: no call is shared, and none may nest inside the one before.
+        var distinct = Sheet(new[] { "N", "V" }, Enumerable.Range(0, 1000).Select(r =>
+            new[] { r.ToString(), r == 0 ? "0" : $"=LAG(V ORDER BY N) + 1 + 0 * {r}" }).ToArray());
+        Check("recurrence: all formulas different", distinct.GetCell(999, 1), "999");
+    }
     static void AnalyticInvalidation()
     {
         var m = Sales();
@@ -1115,10 +1294,10 @@ public static class FormulaTests
         Check("ROUND", Sig("ROUND"), "ROUND(number [, digits])");
         Check("SUM repeats", Sig("SUM"), "SUM(number, ...)");
         Check("MID", Sig("MID"), "MID(text, start, count)");
-        Check("LAG", Sig("LAG"), "LAG(expr [, n] [, default] [BY key])");
-        Check("ROW_NUMBER", Sig("ROW_NUMBER"), "ROW_NUMBER([BY key])");
-        Check("RUNNING_SUM", Sig("RUNNING_SUM"), "RUNNING_SUM(expr [BY key])");
-        Check("MOVING_AVG", Sig("MOVING_AVG"), "MOVING_AVG(expr, window [BY key])");
+        Check("LAG", Sig("LAG"), "LAG(expr [, n] [, default] [BY key] [ORDER BY key])");
+        Check("ROW_NUMBER", Sig("ROW_NUMBER"), "ROW_NUMBER([BY key] [ORDER BY key])");
+        Check("RUNNING_SUM", Sig("RUNNING_SUM"), "RUNNING_SUM(expr [BY key] [ORDER BY key])");
+        Check("MOVING_AVG", Sig("MOVING_AVG"), "MOVING_AVG(expr, window [BY key] [ORDER BY key])");
         Check("RANK", Sig("RANK"), "RANK(expr [, order] [BY key])");
         Check("SQL", Sig("SQL"), "SQL(query [, value, ...] [STEP n])");
 
@@ -1137,7 +1316,7 @@ public static class FormulaTests
             ["CHAR"] = "A", ["CODE"] = "65", ["TEXT"] = "1,234.50", ["TEXTJOIN"] = "a, b",
             ["DATE"] = "2025-01-03", ["DATEVALUE"] = "2", ["YEAR"] = "2025", ["MONTH"] = "5", ["DAY"] = "17", ["WEEKDAY"] = "6",
         };
-        var docs = Sheet(new[] { "Region", "Amount", "Notes", "out" },
+        var docs = Sheet(new[] { "Region", "Amount", "Notes", "out", "Date" },
             new[] { "East", "10", "", "" }, new[] { "West", "5", "", "" }, new[] { "East", "20", "", "" },
             new[] { "West", "15", "", "" }, new[] { "East", "5", "", "" });
         var broken = new List<string>();
@@ -1176,14 +1355,14 @@ public static class FormulaTests
         Check("unknown column, with a hint", Err("=Qtty * 2"), "Unknown column 'Qtty'. Did you mean Qty?");
         Check("unknown column, nothing to suggest", Err("=Zebra * 2"), "Unknown column 'Zebra'");
         Check("a function written without parentheses", Err("=SUM"), "Unknown column 'SUM'. SUM is a function; write it as SUM(number, ...)");
-        Check("an analytic written without parentheses", Err("=RUNNING_SUM"), "Unknown column 'RUNNING_SUM'. RUNNING_SUM is a function; write it as RUNNING_SUM(expr [BY key])");
+        Check("an analytic written without parentheses", Err("=RUNNING_SUM"), "Unknown column 'RUNNING_SUM'. RUNNING_SUM is a function; write it as RUNNING_SUM(expr [BY key] [ORDER BY key])");
         Check("a custom function written without parentheses", Err("=Margin"), "Unknown column 'Margin'. Margin is a custom function; write it as Margin(price, cost)");
 
         // argument counts show how to call the function
         Check("built-in arity", Err("=ROUND(1, 2, 3)"), "ROUND expects 1 to 2 argument(s) but got 3. Usage: ROUND(number [, digits])");
         Check("built-in arity (open ended)", Err("=SUM()"), "SUM expects at least 1 argument(s) but got 0. Usage: SUM(number, ...)");
         Check("custom arity", Err("=Margin(1)"), "Margin expects 2 argument(s) but got 1. Usage: Margin(price, cost)");
-        Check("analytic offset", Err("=LAG(Qty, Qty)").StartsWith("The offset of LAG must be a whole number such as 1, written in the formula. Usage: LAG(expr [, n] [, default] [BY key])"), true);
+        Check("analytic offset", Err("=LAG(Qty, Qty)").StartsWith("The offset of LAG must be a whole number such as 1, written in the formula. Usage: LAG(expr [, n] [, default] [BY key] [ORDER BY key])"), true);
 
         // and in the definitions of custom functions
         var problems = m.SetFunctionDefinitions(new[]
@@ -1250,8 +1429,12 @@ public static class FormulaTests
         Check("optional argument is emphasised", Help("=ROUND(1, "), "ROUND(number[ [, digits]])");
         Check("repeating argument stays emphasised", Help("=SUM(1, 2, 3, "), "SUM([number, ...])");
         Check("extra argument: nothing to emphasise", Help("=ABS(1, "), "ABS(number)[]");
-        Check("BY clause is emphasised", Help("=RUNNING_SUM(Amount BY "), "RUNNING_SUM(expr[ [BY key]])");
-        Check("zero-argument analytic", Help("=ROW_NUMBER("), "ROW_NUMBER([BY key])[]");
+        Check("BY clause is emphasised", Help("=RUNNING_SUM(Amount BY "), "RUNNING_SUM(expr[ [BY key]] [ORDER BY key])");
+        Check("ORDER BY is emphasised", Help("=RUNNING_SUM(Amount BY Region ORDER BY Date, "), "RUNNING_SUM(expr [BY key][ [ORDER BY key]])");
+        Check("ORDER BY is emphasised before its BY", Help("=LAG(Amount, 1 ORDER "), "LAG(expr [, n] [, default] [BY key][ [ORDER BY key]])");
+        Check("ORDER BY first", Help("=ROW_NUMBER(ORDER BY "), "ROW_NUMBER([BY key][ [ORDER BY key]])");
+        Check("a column called Order", Help("=RUNNING_SUM(Order BY "), "RUNNING_SUM(expr[ [BY key]] [ORDER BY key])");
+        Check("zero-argument analytic", Help("=ROW_NUMBER("), "ROW_NUMBER([BY key] [ORDER BY key])[]");
         Check("no help outside a call", Help("=1 + 2"), "-");
         Check("summary", FormulaHelp.Describe("=ROUND(", 7, none)!.Summary, FunctionCatalog.All.First(f => f.Name == "ROUND").Summary);
 

@@ -9,11 +9,11 @@ internal sealed record ParameterInfo(string Name, bool Optional = false, bool Re
 /// What a user needs to know about a function: how to call it, what it does, and an example that works.
 /// This is the single source for signature help, error messages and the sample "Function reference" sheet.
 /// </summary>
-/// <param name="Example">A formula (starting with '='). Analytic examples use the Amount and Region columns of the sample Analytics sheet.</param>
+/// <param name="Example">A formula (starting with '='). Analytic examples use the Amount, Region and Date columns of the sample Analytics sheet.</param>
 internal sealed record FunctionInfo(
     string Name, string Category, IReadOnlyList<ParameterInfo> Parameters, bool AcceptsBy, string Summary, string Example)
 {
-    /// <summary>The usage line, for example <c>LAG(expr [, n] [, default] [BY key])</c>.</summary>
+    /// <summary>The usage line, for example <c>LAG(expr [, n] [, default] [BY key] [ORDER BY key])</c>.</summary>
     public string Signature => FunctionCatalog.FormatSignature(Name, Parameters, AcceptsBy, activeSlot: -1).ToString();
 }
 
@@ -157,8 +157,8 @@ internal static class FunctionCatalog
 
         // ── analytic: they look at other rows, and can restart per group with BY ──
         Add("Analytic", "LAG", new[] { P("expr"), Opt("n"), Opt("default") },
-            "The value of expr n rows earlier (default 1) in the group; default (blank) when there is none.",
-            "=LAG(Amount, 1, 0)", by: true);
+            "The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. With ORDER BY, a column can build on its own earlier rows.",
+            "=LAG(Amount, 1, 0 ORDER BY Date)", by: true);
         Add("Analytic", "LEAD", new[] { P("expr"), Opt("n"), Opt("default") },
             "The value of expr n rows later (default 1) in the group; default (blank) when there is none.",
             "=LEAD(Amount, 1, 0)", by: true);
@@ -199,7 +199,7 @@ internal static class FunctionCatalog
 
     /// <summary>
     /// Builds the usage line. <paramref name="activeSlot"/> picks the piece to emphasise: a parameter's index, the number of
-    /// parameters for the BY clause, or -1 for none.
+    /// parameters for the BY clause, one more for ORDER BY, or -1 for none.
     /// </summary>
     public static SignatureText FormatSignature(string name, IReadOnlyList<ParameterInfo> parameters, bool acceptsBy, int activeSlot)
     {
@@ -215,6 +215,8 @@ internal static class FunctionCatalog
             pieces.Add((text, i));
         }
         if (acceptsBy) pieces.Add(((parameters.Count == 0 ? "" : " ") + "[BY key]", parameters.Count));
+        if (acceptsBy && AnalyticFunctions.TryGet(name, out var analytic) && analytic.FollowsOrder)
+            pieces.Add((" [ORDER BY key]", parameters.Count + 1));
         if (name == SqlStatement.FunctionName) pieces.Add((" [STEP n]", parameters.Count));
         pieces.Add((")", -1));
 

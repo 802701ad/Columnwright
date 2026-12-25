@@ -1,6 +1,6 @@
-﻿# Exceler User Guide
+# Exceler User Guide
 
-Exceler is a table editor for SQLite database files, with spreadsheet-style formulas: Excel, and then some. You open a database, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the sample tables, built entirely from the program's core functions.
+Exceler is a table editor with spreadsheet-style formulas: Excel, and then some. Its files are SQLite databases, but it is [not a general database editor](#databases-made-by-other-programs). You open a file, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the sample tables, built entirely from the program's core functions.
 
 This guide is organised by task. If you just want to see what it can do, start with [Quick start](#1-quick-start) and read the example sheets.
 
@@ -95,6 +95,14 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 ## 3. Files
 
 An Exceler "file" is a SQLite database. Each **table** in the database is one sheet, shown as a tab. Every column is stored as text.
+
+### Databases made by other programs
+
+**Exceler is not a database editor.** It can open another program's SQLite database, but saving over it can change the data: empty (NULL) values become blank text, binary data becomes text, and every table gets an [ID column](#the-id-column). A table whose columns you change is rebuilt, losing its column types, indexes and constraints.
+
+So when you open a file that Exceler didn't create, it tells you and offers **Save a Copy...**, which leaves the original as it is. If you carry on without copying, **Save** asks again: **Save a Copy...**, **Overwrite Original** or **Cancel**.
+
+Exceler knows its own files by the `.xlrs` or `.xlrz` extension, or by a mark it puts in new files. A file saved as `.db` or `.sqlite` by an earlier version has no mark and is treated as another program's; save a copy once and the copy is recognised.
 
 | To do this | Use | Shortcut |
 |---|---|---|
@@ -259,7 +267,7 @@ A new row starts blank. Columns with a [column formula](#column-formulas-and-def
 
 Right-click a column header or cell, or use the **Data** menu.
 
-- **Sort Ascending / Descending** orders the rows by the column: numbers first, then text, with blank cells always last. The column sorted by before decides between equal values. **▲** or **▼** marks the column.
+- **Sort Ascending / Descending** orders the rows by the column: numbers first, then text, with blank cells always last. Numbers inside text go by value, so `Year 2` comes before `Year 10`. The column sorted by before decides between equal values. **▲** or **▼** marks the column.
 - **Filter...** shows only the rows with the values you leave checked, marked **▽**. The search box narrows the list to values containing what you type, or comparing with it: `>100`, `<=5`, `<>done`. **OK** keeps the checked values that are listed. Filters on several columns combine.
 - **Clear Sort and Filters** shows the whole table again.
 
@@ -563,7 +571,7 @@ A formula that can't produce a value shows an error code instead. Select the cel
 | `#DIV/0!` | Division by zero (or averaging nothing). | Guard it: `=IF(Qty = 0, 0, Net / Qty)`, or wrap it in `IFERROR`. |
 | `#NUM!` | The result isn't a usable number (for example `SQRT(-1)`, or a number too large). | Check the inputs. |
 | `#N/A` | `IFS` found no true condition, or `SWITCH` found no match and had no default. | Add a final catch-all: `IFS(..., 1, "other")`, or a default value for `SWITCH`. |
-| `#CYCLE!` | Formulas depend on each other in a loop (`A` uses `B`, and `B` uses `A`), or an analytic function depends on its own column. | The explanation shows the loop, such as `A -> B -> A`. Break it. |
+| `#CYCLE!` | Formulas depend on each other in a loop (`A` uses `B`, and `B` uses `A`), or an analytic function depends on its own column. | The explanation shows the loop, such as `A -> B -> A`. Break it. For a `LAG` on its own column, add [`ORDER BY`](#columns-that-build-on-themselves). |
 
 An error in one cell **spreads** to every formula that uses it, so look for the first one in the chain. `IFERROR(value, fallback)` lets a formula recover.
 
@@ -676,23 +684,23 @@ Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. Th
 
 | Function | What it does | Example |
 |---|---|---|
-| `LAG(expr [, n] [, default] [BY key])` | The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. | `=LAG(Amount, 1, 0)` |
-| `LEAD(expr [, n] [, default] [BY key])` | The value of expr n rows later (default 1) in the group; default (blank) when there is none. | `=LEAD(Amount, 1, 0)` |
-| `FIRST(expr [BY key])` | The value of expr on the first row of the group. | `=FIRST(Amount BY Region)` |
-| `LAST(expr [BY key])` | The value of expr on the last row of the group. | `=LAST(Amount BY Region)` |
-| `ROW_NUMBER([BY key])` | The position of the row within its group, starting at 1. | `=ROW_NUMBER(BY Region)` |
+| `LAG(expr [, n] [, default] [BY key] [ORDER BY key])` | The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. With ORDER BY, a column can build on its own earlier rows. | `=LAG(Amount, 1, 0 ORDER BY Date)` |
+| `LEAD(expr [, n] [, default] [BY key] [ORDER BY key])` | The value of expr n rows later (default 1) in the group; default (blank) when there is none. | `=LEAD(Amount, 1, 0)` |
+| `FIRST(expr [BY key] [ORDER BY key])` | The value of expr on the first row of the group. | `=FIRST(Amount BY Region)` |
+| `LAST(expr [BY key] [ORDER BY key])` | The value of expr on the last row of the group. | `=LAST(Amount BY Region)` |
+| `ROW_NUMBER([BY key] [ORDER BY key])` | The position of the row within its group, starting at 1. | `=ROW_NUMBER(BY Region)` |
 | `ROW_COUNT([BY key])` | The number of rows in the group. | `=ROW_COUNT(BY Region)` |
 | `RANK(expr [, order] [BY key])` | Rank of expr in the group: 1 is the largest (or the smallest when order is 1); ties share a rank. | `=RANK(Amount BY Region)` |
-| `RUNNING_SUM(expr [BY key])` | Running total of expr, from the first row of the group to this row. | `=RUNNING_SUM(Amount BY Region)` |
-| `RUNNING_AVG(expr [BY key])` | Running average of expr, from the first row of the group to this row. | `=RUNNING_AVG(Amount BY Region)` |
-| `RUNNING_MIN(expr [BY key])` | Smallest so far of expr, from the first row of the group to this row. | `=RUNNING_MIN(Amount BY Region)` |
-| `RUNNING_MAX(expr [BY key])` | Largest so far of expr, from the first row of the group to this row. | `=RUNNING_MAX(Amount BY Region)` |
-| `RUNNING_COUNT(expr [BY key])` | Running count of non-blank values of expr, from the first row of the group to this row. | `=RUNNING_COUNT(Amount BY Region)` |
-| `MOVING_SUM(expr, window [BY key])` | Sum of expr over this row and the window - 1 rows before it in the group. | `=MOVING_SUM(Amount, 3)` |
-| `MOVING_AVG(expr, window [BY key])` | Average of expr over this row and the window - 1 rows before it in the group. | `=MOVING_AVG(Amount, 3)` |
-| `MOVING_MIN(expr, window [BY key])` | Smallest value of expr over this row and the window - 1 rows before it in the group. | `=MOVING_MIN(Amount, 3)` |
-| `MOVING_MAX(expr, window [BY key])` | Largest value of expr over this row and the window - 1 rows before it in the group. | `=MOVING_MAX(Amount, 3)` |
-| `MOVING_COUNT(expr, window [BY key])` | Count of non-blank values of expr over this row and the window - 1 rows before it in the group. | `=MOVING_COUNT(Amount, 3)` |
+| `RUNNING_SUM(expr [BY key] [ORDER BY key])` | Running total of expr, from the first row of the group to this row. | `=RUNNING_SUM(Amount BY Region)` |
+| `RUNNING_AVG(expr [BY key] [ORDER BY key])` | Running average of expr, from the first row of the group to this row. | `=RUNNING_AVG(Amount BY Region)` |
+| `RUNNING_MIN(expr [BY key] [ORDER BY key])` | Smallest so far of expr, from the first row of the group to this row. | `=RUNNING_MIN(Amount BY Region)` |
+| `RUNNING_MAX(expr [BY key] [ORDER BY key])` | Largest so far of expr, from the first row of the group to this row. | `=RUNNING_MAX(Amount BY Region)` |
+| `RUNNING_COUNT(expr [BY key] [ORDER BY key])` | Running count of non-blank values of expr, from the first row of the group to this row. | `=RUNNING_COUNT(Amount BY Region)` |
+| `MOVING_SUM(expr, window [BY key] [ORDER BY key])` | Sum of expr over this row and the window - 1 rows before it in the group. | `=MOVING_SUM(Amount, 3)` |
+| `MOVING_AVG(expr, window [BY key] [ORDER BY key])` | Average of expr over this row and the window - 1 rows before it in the group. | `=MOVING_AVG(Amount, 3)` |
+| `MOVING_MIN(expr, window [BY key] [ORDER BY key])` | Smallest value of expr over this row and the window - 1 rows before it in the group. | `=MOVING_MIN(Amount, 3)` |
+| `MOVING_MAX(expr, window [BY key] [ORDER BY key])` | Largest value of expr over this row and the window - 1 rows before it in the group. | `=MOVING_MAX(Amount, 3)` |
+| `MOVING_COUNT(expr, window [BY key] [ORDER BY key])` | Count of non-blank values of expr over this row and the window - 1 rows before it in the group. | `=MOVING_COUNT(Amount, 3)` |
 | `COLUMN_SUM(expr [BY key])` | Total of expr over the whole column (or the group). | `=COLUMN_SUM(Amount BY Region)` |
 | `COLUMN_AVG(expr [BY key])` | Average of expr over the whole column (or the group). | `=COLUMN_AVG(Amount BY Region)` |
 | `COLUMN_MIN(expr [BY key])` | Smallest value of expr over the whole column (or the group). | `=COLUMN_MIN(Amount BY Region)` |
@@ -704,7 +712,7 @@ Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. Th
 
 ## 10. Analytic functions: looking at other rows
 
-Ordinary functions see only their own row. **Analytic functions** look down the whole column, in the order the rows appear in the table. They are the ones in the *Analytic* group above.
+Ordinary functions see only their own row. **Analytic functions** look down the whole column, in the order the rows appear in the table or in an [order you give](#the-order-of-the-rows-with-order-by). They are the ones in the *Analytic* group above.
 
 The first argument is an **expression**, calculated for every row. It can be a column name (`Amount`), or any formula (`Qty * Price`), even one that uses other formulas.
 
@@ -721,11 +729,40 @@ Add `BY key` after the arguments to work **separately within each group of rows 
 
 Rows belong to the same group when their keys are equal (numbers by value, text ignoring case, all blanks together). A row whose key is an error shows that error.
 
+### The order of the rows with ORDER BY
+
+"The previous row" and "so far" depend on the order of the rows. Without anything more, that is the order they are stored in. Add `ORDER BY key` to say which order you mean; then it no longer matters where the rows are:
+
+```
+=LAG(Amount ORDER BY Date)                       the Amount of the date before
+=RUNNING_SUM(Amount BY Region ORDER BY Date)     running total by date within each Region
+=ROW_NUMBER(ORDER BY Amount DESC, Name)          1 for the largest Amount; equal ones by Name
+```
+
+- `BY` goes before `ORDER BY`. Each key can be followed by `DESC` for the largest first.
+- Numbers and dates come first, by value, then text (`Year 2` before `Year 10`), then blanks, which stay last with `DESC` too. Rows with equal keys keep the table's order. A row whose key is an error shows that error and is left out for the others.
+- `RANK`, `ROW_COUNT` and the `COLUMN_` functions give the same answer in any order, so they don't take `ORDER BY`.
+
+### Columns that build on themselves
+
+With `ORDER BY`, a `LAG` can look at the results of its own column in earlier rows. A value that loses its depreciation each year:
+
+| Period | Value | Depreciation |
+|---|---|---|
+| Year 1 | `1000` | `=Value * 0.2` |
+| Year 2 | `=LAG(Value ORDER BY Period) - LAG(Depreciation ORDER BY Period)` | `=Value * 0.2` |
+| Year 3 | *the same formula* | `=Value * 0.2` |
+
+The values are 1000, 800, 640 and so on. They stay with their years if you sort the grid, or if the rows are stored in another order.
+
+Here `ORDER BY` is **required**. Without it every such cell shows `#CYCLE!`, and the explanation says what to add. The `LAG`s that build on each other must all have the same `ORDER BY`. `LEAD` works the same way, from the last row up, but the two can't be mixed in one loop.
+
 ### Recipes
 
 | You want | Write |
 |---|---|
-| A running total | `=RUNNING_SUM(Amount)` |
+| A running balance with interest | `=LAG(Balance, 1, 0 ORDER BY Date) * 1.01 + Amount` in the Balance column |
+| A running total | `=RUNNING_SUM(Amount)`, or by date `=RUNNING_SUM(Amount ORDER BY Date)` |
 | ...restarting for each group | `=RUNNING_SUM(Amount BY Region)` |
 | The previous row's value | `=LAG(Amount)` (blank on the first row) |
 | ...with a value for the first row | `=LAG(Amount, 1, 0)` |
@@ -744,8 +781,8 @@ Rows belong to the same group when their keys are equal (numbers by value, text 
 - **Fixed numbers must be written in the formula.** The offset of `LAG`/`LEAD`, the window of the `MOVING_` functions and the order of `RANK` have to be plain numbers such as `1` or `3`, not other columns, because one calculation serves every row.
 - **Blanks are skipped.** `RUNNING_AVG`, `_MIN` and `_MAX` show nothing until a number has been seen; `_SUM` and `_COUNT` show 0.
 - **Text that isn't a number** in a column being summed or averaged gives `#VALUE!` from that row on. (`COUNT` and `LAG`/`LEAD`/`FIRST`/`LAST` accept any value.) An error in a row affects every result that includes that row.
-- **Row order is the table order.** Exceler has no sorting; the results follow the order of the rows as they stand.
-- **An analytic function can't depend on its own column.** `=LAG(Balance, 1, 0) + Amount` in the Balance column would need each row's answer before it can be calculated, so every row shows `#CYCLE!`. For a running balance, use `=RUNNING_SUM(Amount)` (plus an opening balance if you need one).
+- **Without `ORDER BY`, row order is the table order.** [Sorting](#sorting-and-filtering) changes only what you see, so the results don't change; the status bar says so when it matters. A [pull](#external-tables-pulling-from-a-file-or-a-url) can really reorder the rows, and asks first if formulas go by their order.
+- **Only `LAG` and `LEAD` can depend on their own column,** and only with `ORDER BY`. Any other analytic function that does shows `#CYCLE!`, because it would need its own row's answer first.
 - **Everything recalculates after every edit.** Editing a cell, adding a row, or changing a formula updates results in every row. This is instant for ordinary tables and takes a fraction of a second on very large ones.
 
 ---
@@ -971,7 +1008,7 @@ mode = "upsert"
 | `format` | `json`, `xml`, `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). |
 | `transform` | The query that makes the rows; its column names become the table's columns. Required for `json` and `xml`. |
 | `key` | The columns that identify a row. |
-| `order` | Columns to sort the table by after the pull: numbers by value, then text. |
+| `order` | Columns to sort the table by after the pull: numbers by value, then text (`Year 2` before `Year 10`). |
 | `mode` | `upsert`: update rows with the same key, add the rest (needs a key). `add`: add only new keys (without a key, every row). `purge`: replace the rows; where the key matches, the ID and your own columns are kept. |
 | `fields` | Written by Exceler: what the last pull supplied. A pull that lacks one of these is refused. |
 
@@ -994,6 +1031,7 @@ mode = "upsert"
 - **Nothing is run.** Incoming text starting with `=` stays text.
 - **An empty result is an error**, so `purge` can't empty a table because a server had a bad day. A blank or repeated key is also an error.
 - Columns you add beside the imported ones (notes, formulas) stay. A column with a column formula can't also be imported.
+- **Formulas that go by the order of the rows are protected.** If a pull would change the order of rows you already had, and formulas use functions such as `LAG` without `ORDER BY`, you are asked before the rows are put in place.
 - **Ctrl+Z** undoes a pull until you change something else.
 
 **Dates** are stored as `yyyy-mm-dd`, so have the query turn year and month fields, or Unix times (`date(t, 'unixepoch')`), into that.
@@ -1174,7 +1212,7 @@ Undo does not cover changes made in the panel.
 - **Links:** see [Names and links](#names-and-links-between-tables). A friendship (same at both ends) is stored on one of its two rows; nothing stops loops such as someone being their own grandparent; and there is no limit on how many rows a list holds.
 - **Undo covers cell edits**, and is cleared on table switches and column changes. Importing, Paste as New Table, a paste that adds columns, Make a Table and the linked-row totals can each be undone only until you change something else or save. Other column and table changes can't be undone.
 - **Whole tables are held in memory.** Very large files take memory in proportion to their size.
-- **Analytic functions can't refer to their own column** (see [section 10](#10-analytic-functions-looking-at-other-rows)), so recurrences like `previous balance + amount` need `RUNNING_SUM`.
+- **Only `LAG` and `LEAD` with `ORDER BY` can refer to their own column** (see [section 10](#columns-that-build-on-themselves)).
 - **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.
 - **No ranges,** so no `VLOOKUP` or `INDEX`/`MATCH`, and no random or clock functions apart from `TODAY()`. Conditional totals are `SumIf` and `CountIf` from the library.
 - **Dates start on 1 March 1900,** and `TEXT` supports one block of digits per format.
@@ -1191,8 +1229,8 @@ Undo does not cover changes made in the panel.
 | `=SUM` shows `#NAME?` | A function needs parentheses: `=SUM(A, B)`. The explanation shows the usage. |
 | I typed `=1+1` as plain text and it calculated | A leading `=` makes a formula. Type `==1+1` to keep the text. |
 | `#VALUE!` in a column I thought was numbers | One of the inputs is text that isn't a number (like `n/a`). Select the cell: the explanation names the value. Use `IFERROR` to cope. |
-| `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path. |
-| A running total or rank looks wrong | Analytic functions follow the table's row order, and skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
+| `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path, or says to add `ORDER BY`. |
+| A running total or rank looks wrong | Without `ORDER BY`, analytic functions follow the table's row order, not the sort you see. They skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
 | "Could not parse TOML" | The Text view couldn't be read; the message says where. Common causes: a missing closing quote, a `<<EOT` block with no matching `EOT` line, a `[functions]` entry that isn't a definition (`name = "params => expression"`), or a custom function definition with a problem (the message lists each one). |
 | A link shows in red | The row it pointed to has gone, or a name was pasted or imported that matches no row or several. Rest the mouse on it for the reason, then choose again. |
 | A table isn't offered to link to | It needs a column called **Name**. |

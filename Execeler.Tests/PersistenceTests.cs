@@ -16,6 +16,46 @@ internal static class PersistenceTests
         XlrzInMemoryRoundTrip();
         XlrzRoundTripAndZipLayout();
         XlrzEdgeCases();
+        ExcelerFileMark();
+    }
+
+    // Exceler warns before saving over a database it didn't create, so it has to know its own.
+    private static void ExcelerFileMark()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            var model = new GridModel();
+            model.AddColumn("A");
+            model.AddRow(new[] { "1" });
+            var tables = new[] { new TableEntry("T", model) };
+
+            string own = Path.Combine(dir, "own.db");
+            SqliteTableStore.Save(own, tables, overwriteTarget: true);
+            Check("own: marked under any extension", SqliteTableStore.IsExcelerFile(own), true);
+            SqliteTableStore.Save(own, tables, overwriteTarget: false);
+            Check("own: still marked after a save in place", SqliteTableStore.IsExcelerFile(own), true);
+
+            string other = Path.Combine(dir, "other.db");
+            using (var connection = new System.Data.SQLite.SQLiteConnection($"Data Source={other};Pooling=False"))
+            {
+                connection.Open();
+                using var create = connection.CreateCommand();
+                create.CommandText = "CREATE TABLE T (A INTEGER)";
+                create.ExecuteNonQuery();
+            }
+            Check("own: another program's database", SqliteTableStore.IsExcelerFile(other), false);
+            SqliteTableStore.Save(other, tables, overwriteTarget: false);
+            Check("own: saving over it doesn't claim it", SqliteTableStore.IsExcelerFile(other), false);
+
+            string older = Path.Combine(dir, "older.xlrs");
+            File.Copy(other, older);
+            Check("own: an unmarked .xlrs", SqliteTableStore.IsExcelerFile(older), true);
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
     }
 
     private static void XlrsRoundTrip()

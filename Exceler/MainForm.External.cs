@@ -78,7 +78,9 @@
             {
                 _pulling = false;
             }
-            var pulled = results.Where(r => r.Model != null).ToList();
+            var pulled = results.Where(r => r.Model != null && (r.Warning == null ||
+                MessageBox.Show(this, $"{r.Table}\n\n{r.Warning}\n\nPut the pulled rows in place anyway?", "Row order",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)).ToList();
             if (pulled.Count > 0)
                 RunReversibly("Pull", () =>
                 {

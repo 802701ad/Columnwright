@@ -40,6 +40,16 @@ internal static class RowViewTests
         Check("view: positions", m.View.ViewRow(0), 3);
         m.View.ClearSort();
         Check("view: cleared", m.View.IsActive, false);
+
+        m = new GridModel();
+        m.AddColumn("Period");
+        foreach (var period in new[] { "Year 10", "Year 2", "year 1", "Year 11", "Total", "Year 02", "" }) m.AddRow(period);
+        m.View.Sort(0, false);
+        Check("view: numbers inside text sort by value", Shown(m), "Total|year 1|Year 02|Year 2|Year 10|Year 11|");
+        m.View.Sort(0, true);
+        Check("view: and descending", Shown(m), "Year 11|Year 10|Year 2|Year 02|year 1|Total|");
+        Check("view: filter choices in the same order", string.Join("|", m.View.FilterChoices(0)),
+            "Total|year 1|Year 02|Year 2|Year 10|Year 11|");
     }
 
     private static void Filtering()
@@ -89,6 +99,8 @@ internal static class RowViewTests
         Check("view: a blank is not less than a number", RowView.Matches("", "<5"), false);
         Check("view: not equal", RowView.Matches("done", "<>done"), false);
         Check("view: half typed", RowView.Matches("x", ">"), true);
+        Check("view: greater, as the column sorts", RowView.Matches("Year 10", ">Year 2"), true);
+        Check("view: leading zeros are not equal", RowView.Matches("Year 02", "=Year 2"), false);
     }
 
     private static void FillingAndPasting()
