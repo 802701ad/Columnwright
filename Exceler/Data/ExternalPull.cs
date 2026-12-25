@@ -245,6 +245,7 @@ internal static class ExternalPull
             var merged = Merge(target, source, incoming);
 
             var after = AiEdits.Copy(before.Select(t => t.Name == tableName ? t with { Model = merged.Model } : t).ToList());
+            RowOrders.ArrangeAll(after); // whatever order the source gives, the table's own is kept
             var failures = NewFailures(before, after);
             if (failures.Count > 0)
                 return PullResult.Refused(tableName, "Validation failed, so nothing was changed:\n  " + string.Join("\n  ", failures));
@@ -262,8 +263,8 @@ internal static class ExternalPull
     }
 
     /// <summary>
-    /// A warning if rows that were there before are now in another order and formulas go by that order without saying so:
-    /// their results change, and nothing in the table would show it. New rows alone are no reason to warn.
+    /// A warning if rows that were there before are now in another order and formulas go by that order, which nobody has
+    /// declared: their results change, and nothing in the table would show it. New rows alone are no reason to warn.
     /// </summary>
     private static string? OrderWarning(GridModel before, GridModel after)
     {
@@ -277,9 +278,9 @@ internal static class ExternalPull
         var still = kept.ToHashSet(StringComparer.Ordinal);
         if (Ids(before).Where(still.Contains).SequenceEqual(kept)) return null;
 
-        return $"This pull changes the order of the rows, and formulas here use {string.Join(", ", functions)} without ORDER BY, " +
-            "so they go by that order and their results may change. To fix the order they use, add ORDER BY and a column, " +
-            $"as in {functions[0]}(... ORDER BY Date).";
+        return $"This pull changes the order of the rows, and formulas here use {string.Join(", ", functions)}, " +
+            "which go by that order, so their results may change. To settle which order they use, choose the table's order " +
+            "in the bar above the grid.";
     }
 
     private static string Supplied(IReadOnlyList<string> names) => "\nThe columns there are: " + string.Join(", ", names);
@@ -294,6 +295,7 @@ internal static class ExternalPull
         // Never an empty pull: a server having a bad day mustn't empty a table.
         return feed.Rows.Count > 0 ? feed : throw new FormatException(NoRows);
     }
+
     private static (GridModel Model, int Added, int Changed, int Removed) Merge(
         GridModel target, ExternalSource source, Feed incoming)
     {
@@ -435,7 +437,7 @@ internal static class ExternalPull
         foreach (var row in cells)
         {
             int at = result.AddRow(row);
-            if (fresh.Contains(row)) result.ApplyDefaults(at);
+            if (fresh.Contains(row)) result.ApplyDefaults(at, number: false);
         }
 
         if (source.Order.Count > 0) Sort(result, source.Order);

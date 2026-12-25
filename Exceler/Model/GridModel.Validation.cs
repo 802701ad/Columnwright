@@ -57,6 +57,7 @@ public sealed partial class GridModel
             .ThenBy(d => d.Key, StringComparer.Ordinal)
             .ToList();
         _report = null;
+        _goingByRows = null;
         RaiseStructureChanged(false, 0);
 
         var problems = new List<string>();

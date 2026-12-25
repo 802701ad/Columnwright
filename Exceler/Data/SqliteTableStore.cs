@@ -13,7 +13,8 @@ namespace Exceler;
 /// <para>
 /// Per-table settings that aren't cell data live in one generic key/value table, <c>table_meta</c>, created only when
 /// there is something to put in it. Its sections are <c>columns</c> (column formats), <c>functions</c> (a table's custom functions) and
-/// <c>values</c> (its named values) and <c>validations</c> (its validation rules), one row per entry: key = name, value = formula text. A table that has this
+/// <c>values</c> (its named values) and <c>validations</c> (its validation rules), one row per entry: key = name, value = formula text;
+/// <c>external</c> and <c>row_order</c> hold the section of that kind in the Text view as one entry. A table that has this
 /// name but a different structure is left alone and is loaded as an ordinary sheet.
 /// </para>
 /// </remarks>
@@ -27,7 +28,8 @@ internal static class SqliteTableStore
     private const string ValuesSection = "values";
     private const string ColumnsSection = "columns";
     private const string ExternalSection = "external";
-    private const string OrderSection = "order";
+    private const string OrderSection = "order";        // where the table's tab is
+    private const string RowOrderSection = "row_order"; // the order declared for its rows
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
 
     /// <summary>Whether cells are written as their source text (a real save) or as what they display (a snapshot to query).</summary>
@@ -76,6 +78,7 @@ internal static class SqliteTableStore
         var values = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var columns = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var external = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var rowOrders = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         if (GetMetaTableState(connection, null) == MetaTableState.Ours)
         {
             tableNames.RemoveAll(name => string.Equals(name, MetaTableName, StringComparison.OrdinalIgnoreCase));
@@ -84,6 +87,7 @@ internal static class SqliteTableStore
             ReadSection(connection, ValuesSection, values);
             ReadSection(connection, ColumnsSection, columns);
             ReadSection(connection, ExternalSection, external);
+            ReadSection(connection, RowOrderSection, rowOrders);
 
             var order = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
             ReadSection(connection, OrderSection, order);
@@ -106,8 +110,12 @@ internal static class SqliteTableStore
                 ApplyColumnFormats(model, formats);
             if (external.TryGetValue(tableName, out var source))
                 model.External = GridTomlSerializer.ParseExternal(source[0].Value);
+            if (rowOrders.TryGetValue(tableName, out var rowOrder))
+                model.SetRowOrder(GridTomlSerializer.ParseOrder(rowOrder[0].Value, model));
             tables.Add(new TableEntry(tableName, model));
         }
+
+        RowOrders.ArrangeAll(tables);
 
         return tables;
     }
@@ -209,7 +217,8 @@ internal static class SqliteTableStore
             model.SetFunctionDefinitions(functionDefinitions);
 
         using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM {QuoteIdentifier(tableName)}";
+        // In the order the rows were written, where the table has rowids; without this SQLite may give any order.
+        command.CommandText = $"SELECT * FROM {QuoteIdentifier(tableName)}{(RowIdName(connection, tableName) is { } id ? $" ORDER BY {id}" : string.Empty)}";
 
         using var reader = command.ExecuteReader();
         model.BeginUpdate();
@@ -233,6 +242,28 @@ internal static class SqliteTableStore
         }
         model.EndUpdate();
         return model;
+    }
+
+    /// <summary>A name that means the table's rowid, or null: it has none, or columns of its own by all three names.</summary>
+    private static string? RowIdName(SQLiteConnection connection, string tableName)
+    {
+        foreach (string name in new[] { "rowid", "_rowid_", "oid" })
+        {
+            using var columns = connection.CreateCommand();
+            columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info(@table) WHERE name = @name COLLATE NOCASE";
+            columns.Parameters.AddWithValue("@table", tableName);
+            columns.Parameters.AddWithValue("@name", name);
+            if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) > 0) continue;
+            try
+            {
+                using var probe = connection.CreateCommand();
+                probe.CommandText = $"SELECT {name} FROM {QuoteIdentifier(tableName)} LIMIT 0";
+                probe.ExecuteNonQuery();
+                return name;
+            }
+            catch (SQLiteException) { return null; } // WITHOUT ROWID, or a virtual table
+        }
+        return null;
     }
 
     private static void WriteTablesToConnection(
@@ -358,7 +389,7 @@ internal static class SqliteTableStore
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
         bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
-            t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.Columns.Any(GridTomlSerializer.HasSettings));
+            t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.RowOrder != null || t.Model.Columns.Any(GridTomlSerializer.HasSettings));
         string meta = QuoteIdentifier(MetaTableName);
         bool reordered = StoredOrderDiffers(connection, transaction, written);
 
@@ -367,7 +398,7 @@ internal static class SqliteTableStore
             case MetaTableState.Foreign:
                 if (anyEntries)
                     throw new InvalidOperationException(
-                        $"The column formats, custom functions, values and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
+                        $"The column formats, row orders, custom functions, values and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
                         "with a different structure. Rename that table and save again.");
                 return;
 
@@ -395,6 +426,9 @@ internal static class SqliteTableStore
                 .ToList());
             WriteSection(connection, transaction, tableName, ExternalSection, model.External is { } source
                 ? new[] { new KeyValuePair<string, string>("config", source.ToToml()) }
+                : Array.Empty<KeyValuePair<string, string>>());
+            WriteSection(connection, transaction, tableName, RowOrderSection, model.RowOrder is { } rowOrder
+                ? new[] { new KeyValuePair<string, string>("config", rowOrder.ToToml()) }
                 : Array.Empty<KeyValuePair<string, string>>());
         }
 

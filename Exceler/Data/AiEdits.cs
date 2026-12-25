@@ -214,6 +214,7 @@ internal static class AiEdits
             if (Errors.Count > 0) return;
 
             FunctionLibrary.Apply(Tables);
+            RowOrders.ArrangeAll(Tables); // rows added or changed go to their places
 
             // Checked at the end: a definition may use one that a later edit provides.
             foreach (var (name, model) in Tables)
@@ -337,6 +338,7 @@ internal static class AiEdits
                     model.SetValidationDefinitions(Without(name, model.ValidationDefinitions, "validation", rule));
                     break;
                 }
+                case "set_order": SetOrder(name, model); break;
                 case "set_external": SetExternal(name, model); break;
                 case "delete_external":
                     if (model.External == null) throw new EditException($"Table '{name}' has no external source.");
@@ -474,6 +476,43 @@ internal static class AiEdits
             if (other >= 0 && other != existing) throw new EditException($"A column named '{name}' already exists.");
             if (model.HasValue(name)) throw new EditException($"A value is already named '{name}'.");
             if (existing >= 0 && existing == model.IdColumn) throw new EditException("The ID column can't be renamed.");
+        }
+
+        // ── the order of the rows ───────────────────────────────────────
+
+        /// <summary>Declares the order of the table. What is not given is left out of it: an order is replaced whole.</summary>
+        private void SetOrder(string name, GridModel model)
+        {
+            IReadOnlyList<string> List(string key)
+            {
+                _used.Add(key);
+                if (!_edit.TryGetValue(key, out var value)) return Array.Empty<string>();
+                return value is object[] items ? items.Select(item => Scalar(item, key)).ToList() : new[] { Scalar(value, key) };
+            }
+            bool Flag(string key)
+            {
+                _used.Add(key);
+                if (!_edit.TryGetValue(key, out var value)) return false;
+                return value is bool flag ? flag : throw new EditException($"'{key}' must be true or false.");
+            }
+
+            bool entered = Flag("then_as_entered");
+            var by = List("by");
+            if (entered)
+                by = by.Append(model.RowOrder is { Numbered: true } old ? old.By[^1] : model.NewRowNumberName())
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var order = new TableOrder
+            {
+                By = by, Separate = List("separate"), LastFirst = Flag("last_first"), Numbered = entered,
+                First = _edit.ContainsKey("first") ? Text("first").Trim() : null
+            };
+            // The column of row numbers is still to be made, so it can't be checked.
+            bool isNew = entered && model.ResolveColumn(by[^1]) < 0;
+            var check = isNew ? order with { By = by.Take(by.Count - 1).ToList(), Numbered = false } : order;
+            if ((check.By.Count > 0 || !entered) && model.CheckRowOrder(check) is { } problem) throw new EditException(problem);
+
+            model.DeclareRowOrder(order);
+            Changes.Add($"{name}: rows go by {model.RowOrder!.Describe()}");
         }
 
         // ── external sources ────────────────────────────────────────────

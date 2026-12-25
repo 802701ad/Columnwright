@@ -51,7 +51,7 @@ internal static class AiGuide
 
     private const string Data = """
         DATA
-        Each table starts "#=== table: Name ===", then optional [columns] (per column: display format (type date; currency with format "symbol:decimals"; function with format = a one-argument custom function{linktype}), and formula or default; currency cells stay plain numbers; date cells stay yyyy-mm-dd. A blank cell "" in a formula column shows that formula: leave it blank. A default is copied into new rows), [functions], [values] (table-wide results) and [validations] (rules, met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
+        Each table starts "#=== table: Name ===", then optional [columns] (per column: display format (type date; currency with format "symbol:decimals"; function with format = a one-argument custom function{linktype}), and formula or default; currency cells stay plain numbers; date cells stay yyyy-mm-dd. A blank cell "" in a formula column shows that formula: leave it blank. A default is copied into new rows), [order] (what the rows go by: by = columns; separate = columns whose every value starts over; shown = "last first"; first = month a year starts with; numbered = true: the last by column numbers rows as entered), [functions], [values] (table-wide results) and [validations] (rules, met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
         """;
 
     private const string Links = """
@@ -106,6 +106,7 @@ internal static class AiGuide
         rename_column: column, to (formulas follow; text inside SQL("...") does not, so edit it)
         drop_column: column
         add_table: columns = ["A","B"]
+        set_order: by = ["Year","Month"], [separate], [last_first = true], [first = "April"], [then_as_entered = true] (adds a column of row numbers; by may then be left out). Rows are put in this order. Give every table you add one, and any table without one before formulas use LAG, FIRST, RUNNING_* and the like
         rename_table: to (also fix SQL text naming it)
         delete_table
         set_function: name, definition | delete_function: name
@@ -174,10 +175,11 @@ internal static class AiGuide
             if (analytic && !analytics) continue;
             if (analytic)
                 sb.AppendLine($"{category.Key}: these look at other rows. All accept [BY key] to work per group. " +
-                    "LAG, LEAD, FIRST, LAST, ROW_NUMBER, RUNNING_* and MOVING_* also accept [ORDER BY key [DESC], ...] after BY, " +
-                    "e.g. LAG(Amount,1,0 BY Region ORDER BY Date); without it they go by table order, so prefer to give it. " +
-                    "A column can build on its own earlier rows only through LAG (or LEAD) with ORDER BY, the same one throughout: " +
-                    "in Balance, =LAG(Balance,1,0 ORDER BY Date) + Amount. n, window and order must be literal numbers. " +
+                    "LAG, LEAD, FIRST, LAST, ROW_NUMBER, RUNNING_* and MOVING_* go by the order declared for the table (set_order), " +
+                    "so formulas needn't repeat it; [ORDER BY key [DESC], ...] after BY is only for a different one, " +
+                    "e.g. LAG(Amount,1,0 BY Region ORDER BY Price). " +
+                    "A column can build on its own earlier rows only through LAG (or LEAD), in one order throughout: " +
+                    "in Balance, =LAG(Balance,1,0) + Amount. n, window and order must be literal numbers. " +
                     "A [values] formula has no current row: it reaches columns only through COLUMN_* and ROW_COUNT, without BY. RANK: 1 = largest, order 1 = smallest.");
             else
                 sb.Append(category.Key).Append(": ");

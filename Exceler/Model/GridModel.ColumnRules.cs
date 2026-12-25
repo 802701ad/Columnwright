@@ -126,9 +126,10 @@ public sealed partial class GridModel
 
     /// <summary>
     /// Fills the blank cells of a row with their columns' default values; call when a row that was unused gets its first
-    /// content. Returns what changed, so that it can be undone.
+    /// content. Returns what changed, so that it can be undone. The row is numbered too, if the table's order needs that;
+    /// leave it out with <paramref name="number"/> when adding many, which <see cref="ArrangeRows"/> then does at once.
     /// </summary>
-    internal List<(int Column, string Value)> ApplyDefaults(int row)
+    internal List<(int Column, string Value)> ApplyDefaults(int row, bool number = true)
     {
         var applied = new List<(int, string)>();
         for (int c = 0; c < _columns.Count; c++)
@@ -139,6 +140,13 @@ public sealed partial class GridModel
             if (value.Length == 0) continue;
             SetCell(row, c, value);
             applied.Add((c, value));
+        }
+
+        if (number && RowNumberColumn is var at && at >= 0 && string.IsNullOrWhiteSpace(_rows[row][at]))
+        {
+            string next = RowNumberFor(row, at, LastRowNumber(at));
+            SetCell(row, at, next);
+            applied.Add((at, next));
         }
         return applied;
     }

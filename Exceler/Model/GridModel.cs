@@ -22,7 +22,8 @@ namespace Exceler;
 /// Analytic functions (RUNNING_SUM, LAG, RANK, ...) look at other rows. Each distinct call is computed once for
 /// the whole table, as a vector, the first time any row needs it. Any change to the table bumps a generation counter
 /// that discards those vectors and, lazily, every cached row that used one; rows that used none keep their cache.
-/// LAG and LEAD with ORDER BY are computed row by row in that order, so that a column can build on its own earlier rows.
+/// LAG and LEAD are computed row by row when it is known which order the rows go in (the table declares it, see
+/// <see cref="TableOrder"/>, or the call has ORDER BY), so that a column can build on its own earlier rows.
 /// </para>
 /// </remarks>
 public sealed partial class GridModel
@@ -131,6 +132,7 @@ public sealed partial class GridModel
         if (column < 0 || column >= _columns.Count)
             throw new ArgumentOutOfRangeException(nameof(column));
 
+        _rowOrder = _rowOrder?.Without(_columns[column].Header);
         _columns.RemoveAt(column);
         _columnFormulaCounts.RemoveAt(column);
         _exactNames = _foldedNames = null;
@@ -206,6 +208,7 @@ public sealed partial class GridModel
 
         string oldHeader = _columns[column].Header;
         _columns[column] = _columns[column] with { Header = header };
+        _rowOrder = _rowOrder?.WithRenamed(oldHeader, header);
         _exactNames = _foldedNames = null;
         foreach (var table in Links.Tables)
             table.RenameBacklinkColumn(TableName, oldHeader, header);
@@ -766,6 +769,11 @@ public sealed partial class GridModel
         _generation++;
         if (_vectors.Count > 0) _vectors.Clear();
         _refusedOffsets = null;
+        if (_inTableOrder.Count > 0)
+        {
+            _inTableOrder.Clear();
+            _linkKeys.Clear();
+        }
         if (_valueCache.Count > 0) _valueCache.Clear();
         _links?.Changed();
     }
@@ -815,9 +823,9 @@ public sealed partial class GridModel
     private AnalyticVector GetAnalyticVector(CallNode call, AnalyticFunction function, string? ownerColumn)
     {
         SyncLookups();
+        call = InTableOrder(call, function);
         if (_vectors.TryGetValue(call, out var cached)) return cached;
         if (IsComputing(call)) return AnalyticVector.Uniform(Loop());
-
 
         var scratch = new RowScope(this); // separate from the row being evaluated, which is mid-calculation
         bool rowByRow = AnalyticCompute.IsRowByRow(function, call);
@@ -830,6 +838,7 @@ public sealed partial class GridModel
 
         FormulaValue EvaluateAt(FormulaNode expression, int row)
         {
+            if (_linkKeys.Contains(expression)) return LinkKey(expression, row);
             scratch.Reset(row);
             return scratch.Evaluate(expression);
         }
@@ -867,6 +876,7 @@ public sealed partial class GridModel
             return cycle;
         }
     }
+
     private bool IsComputing(CallNode call)
     {
         foreach (var other in _computing)

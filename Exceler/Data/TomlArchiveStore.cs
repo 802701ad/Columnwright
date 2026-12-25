@@ -85,6 +85,7 @@ internal static class TomlArchiveStore
         for (int i = 0; i < manifest.Tables.Count; i++)
             result.Add(new TableEntry(manifest.Tables[i].Name, models[i]));
 
+        RowOrders.ArrangeAll(result);
         return result;
     }
 

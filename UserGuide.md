@@ -68,6 +68,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 │ File  Edit  Table  Data  View  Help     ▶ Run SQL (F9)                             │  menu bar
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ [ Grid ]  [ Text ]                                                                 │  view tabs
+│ Order  ↑ Item   Change                                                             │  order bar
 │ ┌────┬──────────┬──────────┬─────────────┐                                         │
 │ │    │ Item     │ Qty      │ Net       ƒ │                                         │  column headers (ƒ = has formulas)
 │ ├────┼──────────┼──────────┼─────────────┤                                         │
@@ -84,6 +85,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 - **Menu bar.** **File** (including *New from Samples*), **Edit** (undo, redo, cut, copy, paste, clear), **Table** (tables and columns), **Data** (Run SQL, query with SQL) and **View** (Grid, Text).
 - **Run SQL button.** At the end of the menu bar. It runs the `SQL()` formulas, as **F9** does, and is greyed out when the file has none.
 - **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
+- **Order bar (above the grid).** Shows the columns that decide which row of the table comes first, or asks. Rest the pointer on it for a whole sentence. See [The order of the rows](#the-order-of-the-rows).
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
@@ -192,6 +194,39 @@ Table names cannot be empty, cannot be used twice (case is ignored), and cannot 
 
 Each table has its own columns, its own formulas and, if it wants, its own [functions](#11-custom-functions-and-the-library). A table named **Library** is special: its functions are shared by every table.
 
+### The order of the rows
+
+Every table has an order that **you** choose: by Date, say, or by Year and then Month. "The previous row", running totals, exports and the saved file all go by it. The bar above the grid shows it:
+
+| The bar | Meaning |
+|---|---|
+| Order ↑ Year ↑ Month | By Year, then by Month, going up |
+| Order ↓ Date | By Date, the last rows shown first |
+| Order per Account ↑ Date | By Date, starting over for each Account |
+| Order ↑ Date? **Yes** **Other** | A suggestion: nothing is chosen yet |
+
+**Choosing it.** Once a few rows are filled in, the bar suggests what they seem to go by; click **Yes** to agree. For anything else, click **Other** or **Change** (or **Table → Row Order...**):
+
+| Choice | Meaning |
+|---|---|
+| **Rows go by / then by** | The columns that decide. If one has the same value in several rows, add another: Year, then Month. Names of months and weekdays go in calendar order. |
+| **The order I enter them in** | For a list whose columns say nothing about the order. It adds a column called **Row**, which Exceler fills with 1, 2, 3... as you go. A row you insert between 3 and 4 gets 3.5; change a number to move its row. |
+| **The year starts in** | For a column of month names, when your year starts in another month. |
+| **What is the row before 2025 January?** | Whether the rows go straight on, or start over for each year, account and so on. When they start over, `LAG` finds nothing before the first row of each, and running totals begin again. |
+| **Show the last rows first** | Puts the newest on top. Formulas still count from the oldest. |
+
+Exceler asks for the order when you enter a formula that needs it, such as `=LAG(Amount)`, and at the latest when you save: one window lists every table that has none, each with a suggestion. The Library and Reports tables don't need one.
+
+**Keeping it.** Fill in rows wherever you like. When you leave a row, it goes to its place, and the status bar says where; **Ctrl+Z** puts it back. Rows you paste, pull or edit as text go to their places too. The bar tells you when
+
+- a formula depends on the order and you haven't chosen one;
+- some rows are out of place, for example after filling a column (**Put in order** moves them);
+- two rows have the same value in the columns that decide, or one of them is blank. Then nothing says which comes first. Correct it, or add a column to the order.
+
+[Sorting](#sorting-and-filtering) the grid is something else: it changes what you see, not the table. The bar then shows both orders: **Clear sort** goes back to the table's, and **Keep this order** makes what you see the order of the table.
+
+Files made before tables had an order open as they always did. The bar shows a suggestion or "Order not set", and you are asked the next time you save.
+
 ---
 
 ## 5. Editing cells
@@ -202,7 +237,7 @@ Each table has its own columns, its own formulas and, if it wants, its own [func
 |---|---|
 | Arrow keys | The neighbouring cell |
 | Enter / Shift+Enter | Down / up |
-| Tab / Shift+Tab | Next / previous cell, wrapping onto the next or previous row |
+| Tab / Shift+Tab | Next / previous cell, wrapping onto the next or previous row (passing over the column of [row numbers](#the-order-of-the-rows)) |
 | Page Up / Page Down | A screenful up / down |
 | Home / End | First / last column of the row |
 | Ctrl+Home / Ctrl+End | First column of the first row / last column of the last row |
@@ -237,7 +272,7 @@ A formula refers to columns by name, so each copy works on its own row. Filling 
 
 ### Undo and redo
 
-**Ctrl+Z** and **Ctrl+Y** undo and redo cell edits. Undo history is cleared when you switch to another table, and when the columns of the table change (adding, inserting or dropping a column, or renaming one that formulas use).
+**Ctrl+Z** and **Ctrl+Y** undo and redo cell edits, and rows going to their places. Undo history is cleared when you switch to another table, and when the columns of the table change (adding, inserting or dropping a column, or renaming one that formulas use).
 
 ### Sizes
 
@@ -250,7 +285,7 @@ A formula refers to columns by name, so each copy works on its own row. Filling 
 |---|---|
 | Insert a row below the current one | **Ctrl+Enter** |
 | Insert a row above the current one | **Ctrl+Shift+Enter** |
-| Add a row after the last one | **Tab** from the last cell of the last row, or **Table → Add Row at End** |
+| Add a row (it goes to its [place](#the-order-of-the-rows) when you leave it) | **Tab** from the last cell of the last row, or **Table → Add Row at End** |
 | Edit the current row as text | **Shift+F2**, or **Table → Edit Row as Text...** |
 | Write a new row as text | **Table → New Row as Text...** (inserted below the current row) |
 | Delete the current row | **Ctrl+-**, or **Table → Delete Row** |
@@ -271,7 +306,7 @@ Right-click a column header or cell, or use the **Data** menu.
 - **Filter...** shows only the rows with the values you leave checked, marked **▽**. The search box narrows the list to values containing what you type, or comparing with it: `>100`, `<=5`, `<>done`. **OK** keeps the checked values that are listed. Filters on several columns combine.
 - **Clear Sort and Filters** shows the whole table again.
 
-Sorting and filtering change only what you see. The rows stay where they are in the table, so row numbers go with their rows, running totals and other functions still follow the table's order, and nothing changes in the saved file, the Text view or SQL. They are not saved with the file.
+Sorting and filtering change only what you see. The rows stay where they are in the table, so row numbers go with their rows, running totals and other functions still follow the [table's order](#the-order-of-the-rows), and nothing changes in the saved file, the Text view or SQL. They are not saved with the file. The bar above the grid shows both orders while the grid is sorted.
 
 Editing a cell doesn't move or hide its row; choose **Reapply Sort and Filter** to do that. Rows you add stay visible. Filling a column and pasting a block go into the rows shown, in the order shown.
 
@@ -422,6 +457,7 @@ Net = "=Qty * [Unit price]"
 - Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
 - The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. A following cell is written as `""`.
+- The `[order]` section says [what the rows go by](#the-order-of-the-rows): `by = ["Year", "Month"]`, and where needed `separate = ["Account"]` (starting over for each), `first = "April"`, `shown = "last first"` and `numbered = true` (the last column of `by` is numbered as rows are entered). The rows are put in this order when you apply the text, so new ones can be written anywhere.
 - The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validation rules](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
 
@@ -571,7 +607,7 @@ A formula that can't produce a value shows an error code instead. Select the cel
 | `#DIV/0!` | Division by zero (or averaging nothing). | Guard it: `=IF(Qty = 0, 0, Net / Qty)`, or wrap it in `IFERROR`. |
 | `#NUM!` | The result isn't a usable number (for example `SQRT(-1)`, or a number too large). | Check the inputs. |
 | `#N/A` | `IFS` found no true condition, or `SWITCH` found no match and had no default. | Add a final catch-all: `IFS(..., 1, "other")`, or a default value for `SWITCH`. |
-| `#CYCLE!` | Formulas depend on each other in a loop (`A` uses `B`, and `B` uses `A`), or an analytic function depends on its own column. | The explanation shows the loop, such as `A -> B -> A`. Break it. For a `LAG` on its own column, add [`ORDER BY`](#columns-that-build-on-themselves). |
+| `#CYCLE!` | Formulas depend on each other in a loop (`A` uses `B`, and `B` uses `A`), or an analytic function depends on its own column. | The explanation shows the loop, such as `A -> B -> A`. Break it. A `LAG` on its own column needs the table to have [an order](#the-order-of-the-rows). |
 
 An error in one cell **spreads** to every formula that uses it, so look for the first one in the chain. `IFERROR(value, fallback)` lets a formula recover.
 
@@ -684,7 +720,7 @@ Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. Th
 
 | Function | What it does | Example |
 |---|---|---|
-| `LAG(expr [, n] [, default] [BY key] [ORDER BY key])` | The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. With ORDER BY, a column can build on its own earlier rows. | `=LAG(Amount, 1, 0 ORDER BY Date)` |
+| `LAG(expr [, n] [, default] [BY key] [ORDER BY key])` | The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. A column can build on its own earlier rows. | `=LAG(Amount, 1, 0)` |
 | `LEAD(expr [, n] [, default] [BY key] [ORDER BY key])` | The value of expr n rows later (default 1) in the group; default (blank) when there is none. | `=LEAD(Amount, 1, 0)` |
 | `FIRST(expr [BY key] [ORDER BY key])` | The value of expr on the first row of the group. | `=FIRST(Amount BY Region)` |
 | `LAST(expr [BY key] [ORDER BY key])` | The value of expr on the last row of the group. | `=LAST(Amount BY Region)` |
@@ -712,7 +748,7 @@ Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. Th
 
 ## 10. Analytic functions: looking at other rows
 
-Ordinary functions see only their own row. **Analytic functions** look down the whole column, in the order the rows appear in the table or in an [order you give](#the-order-of-the-rows-with-order-by). They are the ones in the *Analytic* group above.
+Ordinary functions see only their own row. **Analytic functions** look down the whole column, in the [order of the table](#the-order-of-the-rows). They are the ones in the *Analytic* group above.
 
 The first argument is an **expression**, calculated for every row. It can be a column name (`Amount`), or any formula (`Qty * Price`), even one that uses other formulas.
 
@@ -729,14 +765,17 @@ Add `BY key` after the arguments to work **separately within each group of rows 
 
 Rows belong to the same group when their keys are equal (numbers by value, text ignoring case, all blanks together). A row whose key is an error shows that error.
 
-### The order of the rows with ORDER BY
+### Which row is "the previous one"
 
-"The previous row" and "so far" depend on the order of the rows. Without anything more, that is the order they are stored in. Add `ORDER BY key` to say which order you mean; then it no longer matters where the rows are:
+"The previous row" and "so far" go by the [order you chose for the table](#the-order-of-the-rows). You say it once, for the table, and the formulas don't mention it. If you haven't, Exceler asks when you enter the first formula that depends on it. If the order starts over for each account, say, then so do these functions, unless the formula has a `BY` of its own.
+
+### Another order with ORDER BY
+
+Now and then one formula needs a different order from the rest of the table. Add `ORDER BY key`:
 
 ```
-=LAG(Amount ORDER BY Date)                       the Amount of the date before
-=RUNNING_SUM(Amount BY Region ORDER BY Date)     running total by date within each Region
 =ROW_NUMBER(ORDER BY Amount DESC, Name)          1 for the largest Amount; equal ones by Name
+=RUNNING_SUM(Amount BY Region ORDER BY Amount)   running total from the smallest up, within each Region
 ```
 
 - `BY` goes before `ORDER BY`. Each key can be followed by `DESC` for the largest first.
@@ -745,24 +784,24 @@ Rows belong to the same group when their keys are equal (numbers by value, text 
 
 ### Columns that build on themselves
 
-With `ORDER BY`, a `LAG` can look at the results of its own column in earlier rows. A value that loses its depreciation each year:
+A `LAG` can look at the results of its own column in earlier rows. A value that loses its depreciation each year:
 
 | Period | Value | Depreciation |
 |---|---|---|
 | Year 1 | `1000` | `=Value * 0.2` |
-| Year 2 | `=LAG(Value ORDER BY Period) - LAG(Depreciation ORDER BY Period)` | `=Value * 0.2` |
+| Year 2 | `=LAG(Value) - LAG(Depreciation)` | `=Value * 0.2` |
 | Year 3 | *the same formula* | `=Value * 0.2` |
 
-The values are 1000, 800, 640 and so on. They stay with their years if you sort the grid, or if the rows are stored in another order.
+The table goes by Period, and the values are 1000, 800, 640 and so on. They stay with their years if you sort the grid. Enter Year 5 before Year 4, and Year 4 goes to its place and both are worked out again.
 
-Here `ORDER BY` is **required**. Without it every such cell shows `#CYCLE!`, and the explanation says what to add. The `LAG`s that build on each other must all have the same `ORDER BY`. `LEAD` works the same way, from the last row up, but the two can't be mixed in one loop.
+Here the table **must** have an order. Until you choose it, every such cell shows `#CYCLE!`. If some of the `LAG`s have an `ORDER BY`, all that build on each other need the same one. `LEAD` works the same way, from the last row up, but the two can't be mixed in one loop.
 
 ### Recipes
 
 | You want | Write |
 |---|---|
-| A running balance with interest | `=LAG(Balance, 1, 0 ORDER BY Date) * 1.01 + Amount` in the Balance column |
-| A running total | `=RUNNING_SUM(Amount)`, or by date `=RUNNING_SUM(Amount ORDER BY Date)` |
+| A running balance with interest | `=LAG(Balance, 1, 0) * 1.01 + Amount` in the Balance column |
+| A running total | `=RUNNING_SUM(Amount)` |
 | ...restarting for each group | `=RUNNING_SUM(Amount BY Region)` |
 | The previous row's value | `=LAG(Amount)` (blank on the first row) |
 | ...with a value for the first row | `=LAG(Amount, 1, 0)` |
@@ -781,8 +820,8 @@ Here `ORDER BY` is **required**. Without it every such cell shows `#CYCLE!`, and
 - **Fixed numbers must be written in the formula.** The offset of `LAG`/`LEAD`, the window of the `MOVING_` functions and the order of `RANK` have to be plain numbers such as `1` or `3`, not other columns, because one calculation serves every row.
 - **Blanks are skipped.** `RUNNING_AVG`, `_MIN` and `_MAX` show nothing until a number has been seen; `_SUM` and `_COUNT` show 0.
 - **Text that isn't a number** in a column being summed or averaged gives `#VALUE!` from that row on. (`COUNT` and `LAG`/`LEAD`/`FIRST`/`LAST` accept any value.) An error in a row affects every result that includes that row.
-- **Without `ORDER BY`, row order is the table order.** [Sorting](#sorting-and-filtering) changes only what you see, so the results don't change; the status bar says so when it matters. A [pull](#external-tables-pulling-from-a-file-or-a-url) can really reorder the rows, and asks first if formulas go by their order.
-- **Only `LAG` and `LEAD` can depend on their own column,** and only with `ORDER BY`. Any other analytic function that does shows `#CYCLE!`, because it would need its own row's answer first.
+- **They follow the order of the table, not the sort you see.** [Sorting](#sorting-and-filtering) the grid doesn't change any result.
+- **Only `LAG` and `LEAD` can depend on their own column,** and only once the table has an order. Any other analytic function that does shows `#CYCLE!`, because it would need its own row's answer first.
 - **Everything recalculates after every edit.** Editing a cell, adding a row, or changing a formula updates results in every row. This is instant for ordinary tables and takes a fraction of a second on very large ones.
 
 ---
@@ -1031,7 +1070,7 @@ mode = "upsert"
 - **Nothing is run.** Incoming text starting with `=` stays text.
 - **An empty result is an error**, so `purge` can't empty a table because a server had a bad day. A blank or repeated key is also an error.
 - Columns you add beside the imported ones (notes, formulas) stay. A column with a column formula can't also be imported.
-- **Formulas that go by the order of the rows are protected.** If a pull would change the order of rows you already had, and formulas use functions such as `LAG` without `ORDER BY`, you are asked before the rows are put in place.
+- **Formulas that go by the order of the rows are protected.** Pulled rows go to their places in the [table's order](#the-order-of-the-rows). If you haven't chosen one, and the pull would change the order of rows that functions such as `LAG` go by, you are asked first.
 - **Ctrl+Z** undoes a pull until you change something else.
 
 **Dates** are stored as `yyyy-mm-dd`, so have the query turn year and month fields, or Unix times (`date(t, 'unixepoch')`), into that.
@@ -1210,9 +1249,9 @@ Undo does not cover changes made in the panel.
 - **Column widths and row heights aren't saved.**
 - **A table with zero columns isn't saved.** Every table needs at least one column.
 - **Links:** see [Names and links](#names-and-links-between-tables). A friendship (same at both ends) is stored on one of its two rows; nothing stops loops such as someone being their own grandparent; and there is no limit on how many rows a list holds.
-- **Undo covers cell edits**, and is cleared on table switches and column changes. Importing, Paste as New Table, a paste that adds columns, Make a Table and the linked-row totals can each be undone only until you change something else or save. Other column and table changes can't be undone.
+- **Undo covers cell edits**, and is cleared on table switches and column changes. Importing, Paste as New Table, a paste that adds columns, choosing a table's order, Make a Table and the linked-row totals can each be undone only until you change something else or save. Other column and table changes can't be undone.
 - **Whole tables are held in memory.** Very large files take memory in proportion to their size.
-- **Only `LAG` and `LEAD` with `ORDER BY` can refer to their own column** (see [section 10](#columns-that-build-on-themselves)).
+- **Only `LAG` and `LEAD` can refer to their own column**, in a table that has an order (see [section 10](#columns-that-build-on-themselves)).
 - **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.
 - **No ranges,** so no `VLOOKUP` or `INDEX`/`MATCH`, and no random or clock functions apart from `TODAY()`. Conditional totals are `SumIf` and `CountIf` from the library.
 - **Dates start on 1 March 1900,** and `TEXT` supports one block of digits per format.
@@ -1229,8 +1268,9 @@ Undo does not cover changes made in the panel.
 | `=SUM` shows `#NAME?` | A function needs parentheses: `=SUM(A, B)`. The explanation shows the usage. |
 | I typed `=1+1` as plain text and it calculated | A leading `=` makes a formula. Type `==1+1` to keep the text. |
 | `#VALUE!` in a column I thought was numbers | One of the inputs is text that isn't a number (like `n/a`). Select the cell: the explanation names the value. Use `IFERROR` to cope. |
-| `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path, or says to add `ORDER BY`. |
-| A running total or rank looks wrong | Without `ORDER BY`, analytic functions follow the table's row order, not the sort you see. They skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
+| `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path, or says that the table needs [an order](#the-order-of-the-rows). |
+| A row jumped somewhere else | It went to its place in the [table's order](#the-order-of-the-rows). Change the order in the bar above the grid. |
+| A running total or rank looks wrong | Analytic functions follow the [order of the table](#the-order-of-the-rows), not the sort you see. Check that the bar above the grid has no orange mark. They skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
 | "Could not parse TOML" | The Text view couldn't be read; the message says where. Common causes: a missing closing quote, a `<<EOT` block with no matching `EOT` line, a `[functions]` entry that isn't a definition (`name = "params => expression"`), or a custom function definition with a problem (the message lists each one). |
 | A link shows in red | The row it pointed to has gone, or a name was pasted or imported that matches no row or several. Rest the mouse on it for the reason, then choose again. |
 | A table isn't offered to link to | It needs a column called **Name**. |

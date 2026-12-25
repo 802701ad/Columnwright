@@ -7,11 +7,12 @@ namespace Exceler
         {
             ChangeView(column, view => view.Sort(column, descending));
 
-            // Nothing changes, but "the previous row" is no longer the one above, which is worth saying.
+            // Nothing changes, but "the previous row" is no longer the one above, which is worth saying. A declared order is
+            // named in the bar above the grid.
             if (CurrentModel is not { View.IsSorted: true } model) return;
             var functions = model.FunctionsInTableOrder();
             if (functions.Count > 0)
-                _hint.Text = $"Results are unchanged: {string.Join(", ", functions)} without ORDER BY follow the table's own row order, not this sort.";
+                _hint.Text = $"Results are unchanged: {string.Join(", ", functions)} {(functions.Count == 1 ? "goes" : "go")} by the order of the table, not this sort.";
         }
 
         private void FilterColumn(int column)

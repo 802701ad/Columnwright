@@ -318,7 +318,7 @@ internal static class ExternalTests
             return result.Warning;
         }
         const string Swapped = "Date,V\nd3,3\nd2,2", Same = "Date,V\nd1,1\nd2,2\nd3,3";
-        Check("row order: warned", Warned("=LAG(V)", Swapped)?.Contains("use LAG without ORDER BY"), true);
+        Check("row order: warned", Warned("=LAG(V)", Swapped)?.Contains("choose the table's order"), true);
         Check("row order: said in the formula", Warned("=LAG(V ORDER BY Date)", Swapped), null);
         Check("row order: nothing goes by it", Warned("=COLUMN_SUM(V)", Swapped), null);
         Check("row order: only new rows", Warned("=LAG(V)", Same, "upsert", "Date"), null);

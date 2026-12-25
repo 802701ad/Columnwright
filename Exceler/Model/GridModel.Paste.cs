@@ -66,8 +66,9 @@ public sealed partial class GridModel
         }
 
         foreach (int row in wasBlank.Where(r => !IsBlankRow(r)))
-            foreach (var (column, value) in ApplyDefaults(row))
+            foreach (var (column, value) in ApplyDefaults(row, number: false))
                 changes.Add(new CellChange(this, row, column, string.Empty, value));
+        changes.AddRange(NumberNewRows());
 
         EndUpdate();
         Announce(changes);

@@ -47,6 +47,9 @@ internal static class WorkbookExport
         if (used == 0)
             Comment("this table has no filled rows");
 
+        if (model.RowOrder == null && used > 1 && !FunctionLibrary.IsLibrary(name) && !Reports.IsReports(name))
+            Comment("no order declared for the rows (set_order)");
+
         foreach (var value in model.GetValueResults())
             Comment($"value {value.Name} currently gives {(value.Error == null ? value.Display : value.Display + " " + value.Error)}");
         foreach (var failure in model.GetValidationReport().Failures)

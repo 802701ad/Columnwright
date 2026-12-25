@@ -157,8 +157,8 @@ internal static class FunctionCatalog
 
         // ── analytic: they look at other rows, and can restart per group with BY ──
         Add("Analytic", "LAG", new[] { P("expr"), Opt("n"), Opt("default") },
-            "The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. With ORDER BY, a column can build on its own earlier rows.",
-            "=LAG(Amount, 1, 0 ORDER BY Date)", by: true);
+            "The value of expr n rows earlier (default 1) in the group; default (blank) when there is none. A column can build on its own earlier rows.",
+            "=LAG(Amount, 1, 0)", by: true);
         Add("Analytic", "LEAD", new[] { P("expr"), Opt("n"), Opt("default") },
             "The value of expr n rows later (default 1) in the group; default (blank) when there is none.",
             "=LEAD(Amount, 1, 0)", by: true);

@@ -21,6 +21,7 @@
     <Compile Include="..\Exceler\Data\TableEntry.cs" Link="Data\TableEntry.cs" />
     <Compile Include="..\Exceler\Data\SampleTables.cs" Link="Data\SampleTables.cs" />
     <Compile Include="..\Exceler\Data\FunctionLibrary.cs" Link="Data\FunctionLibrary.cs" />
+    <Compile Include="..\Exceler\Data\RowOrders.cs" Link="Data\RowOrders.cs" />
     <Compile Include="..\Exceler\Data\SqliteTableStore.cs" Link="Data\SqliteTableStore.cs" />
     <Compile Include="..\Exceler\Data\TomlArchiveStore.cs" Link="Data\TomlArchiveStore.cs" />
     <Compile Include="..\Exceler\Data\SqlExecution.cs" Link="Data\SqlExecution.cs" />
@@ -52,6 +53,7 @@
     <Compile Include="DefinitionTests.cs" />
     <Compile Include="RowTests.cs" />
     <Compile Include="RowViewTests.cs" />
+    <Compile Include="OrderTests.cs" />
     <Compile Include="ColumnTests.cs" />
     <Compile Include="LinkTests.cs" />
     <Compile Include="RelationalTests.cs" />

@@ -24,6 +24,7 @@ public sealed partial class GridModel
             copy.AddRow(_rows[r].ToArray());
             copy.SetRowHeight(r, _rowHeights[r]);
         }
+        copy.SetRowOrder(_rowOrder);
         copy.EndUpdate();
         return copy;
     }

@@ -53,6 +53,9 @@ public sealed class RowView
     public bool? SortDirection(int column) =>
         _sorts.Count > 0 && _sorts[0].Column == column ? _sorts[0].Descending : null;
 
+    /// <summary>The columns sorted by, the one that decides first in front.</summary>
+    internal IReadOnlyList<(int Column, bool Descending)> Sorts => _sorts;
+
     /// <summary>Sorts by a column. Columns sorted by before decide between rows that are equal in this one.</summary>
     public void Sort(int column, bool descending)
     {
@@ -87,14 +90,17 @@ public sealed class RowView
     /// The values a filter on the column can choose from: what it shows in the rows that the other columns' filters
     /// keep, in sorting order, each once.
     /// </summary>
-    public List<string> FilterChoices(int column) =>
-        Enumerable.Range(0, _model.RowCount)
+    public List<string> FilterChoices(int column)
+    {
+        var rows = Enumerable.Range(0, _model.RowCount)
             .Where(row => Passes(row, column))
-            .Select(row => (Key: KeyOf(row, column), Text: _model.GetDisplay(row, column)))
-            .DistinctBy(v => v.Text, StringComparer.OrdinalIgnoreCase)
-            .OrderBy(v => v.Key, Comparer<SortKey>.Create((a, b) => Compare(a, b, false)))
-            .Select(v => v.Text)
+            .DistinctBy(row => _model.GetDisplay(row, column), StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return rows.Zip(KeysOf(rows, column))
+            .OrderBy(v => v.Second, Comparer<SortKey>.Create((x, y) => Compare(x, y, false)))
+            .Select(v => _model.GetDisplay(v.First, column))
             .ToList();
+    }
 
     /// <summary>True when the column's filter keeps this value (or there is no filter on it).</summary>
     public bool Keeps(int column, string value) => !_filters.TryGetValue(column, out var kept) || kept.Contains(value);
@@ -155,7 +161,8 @@ public sealed class RowView
 
         if (_sorts.Count > 0)
         {
-            var keys = _sorts.Select(s => rows.ToDictionary(row => row, row => KeyOf(row, s.Column))).ToArray();
+            var shown = rows.ToArray();
+            var keys = _sorts.Select(s => shown.Zip(KeysOf(shown, s.Column)).ToDictionary(p => p.First, p => p.Second)).ToArray();
             rows.Sort((a, b) =>
             {
                 for (int i = 0; i < keys.Length; i++)
@@ -207,6 +214,16 @@ public sealed class RowView
         if (_order.Count == 0) Clear();
     }
 
+    /// <summary>The table's rows were rearranged: at each place is now the row that had the number given.</summary>
+    internal void RowsMoved(int[] rows)
+    {
+        if (_order == null) return;
+        var places = GridModel.Inverse(rows);
+        for (int i = 0; i < _order.Count; i++) _order[i] = places[_order[i]];
+        _positions = null;
+        if (_sorts.Count == 0) _order.Sort(); // only filtered, so shown in the table's order
+    }
+
     internal void ColumnInserted(int column) => ShiftColumns(column, 1);
 
     internal void ColumnRemoved(int column)
@@ -234,28 +251,18 @@ public sealed class RowView
     private bool Passes(int row, int exceptColumn) =>
         _filters.All(f => f.Key == exceptColumn || f.Value.Contains(_model.GetDisplay(row, f.Key)));
 
-    // Numbers come before text, and blanks come last whichever way the column is sorted.
-    private readonly record struct SortKey(int Kind, double Number, string Text);
-
-    private SortKey KeyOf(int row, int column)
+    /// <summary>What each of the rows given sorts by. The unformatted value is used; a link's is an ID, so it goes by name.</summary>
+    private SortKey[] KeysOf(int[] rows, int column)
     {
-        // The unformatted value orders numbers and ISO dates properly; a link's value is an ID, so it goes by name.
-        string text = _model.IsLink(column) || _model.IsBacklinks(column)
-            ? _model.GetDisplay(row, column)
-            : _model.GetCell(row, column);
-        if (string.IsNullOrWhiteSpace(text)) return new SortKey(2, 0, string.Empty);
-        return TryNumber(text, out double number) ? new SortKey(0, number, string.Empty) : new SortKey(1, 0, text);
+        bool byName = _model.IsLink(column) || _model.IsBacklinks(column);
+        var keys = rows.Select(row => SortKey.Of(byName ? _model.GetDisplay(row, column) : _model.GetCell(row, column))).ToArray();
+        CalendarNames.Apply(keys, first: _model.RowOrder?.First);
+        return keys;
     }
 
     private static bool TryNumber(string text, out double number) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number);
 
-    private static int Compare(SortKey a, SortKey b, bool descending)
-    {
-        if (a.Kind == 2 || b.Kind == 2) return a.Kind.CompareTo(b.Kind);
-        int cmp = a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind)
-            : a.Kind == 0 ? a.Number.CompareTo(b.Number)
-            : NaturalText.Compare(a.Text, b.Text, CultureInfo.CurrentCulture);
-        return descending ? -cmp : cmp;
-    }
+    private static int Compare(SortKey a, SortKey b, bool descending) =>
+        SortKey.Compare(a, b, descending, CultureInfo.CurrentCulture);
 }

@@ -25,7 +25,7 @@ internal sealed record AnalyticFunction(string Name, AnalyticKind Kind, Aggregat
 {
     public string ArgumentRange => MinArgs == MaxArgs ? MinArgs.ToString() : $"{MinArgs} to {MaxArgs}";
 
-    /// <summary>True when the answer depends on the order of the rows, which is the table's unless the call has ORDER BY.</summary>
+    /// <summary>True when the answer depends on the order of the rows: the one the table declares, unless the call has ORDER BY.</summary>
     public bool FollowsOrder => Kind is not (AnalyticKind.RowCount or AnalyticKind.Rank or AnalyticKind.Column);
 
     public string OrderRefusal => $"{Name} gives the same answer whatever order the rows are in, so it can't take ORDER BY";
@@ -132,6 +132,7 @@ internal sealed class OffsetVector : AnalyticVector
         return new AnalyticResult(_values[source], false);
     }
 }
+
 internal static class AnalyticFunctions
 {
     private static readonly Dictionary<string, AnalyticFunction> Table = new(StringComparer.OrdinalIgnoreCase);
@@ -322,11 +323,10 @@ internal static class AnalyticCompute
 
     // ── the order of the rows ───────────────────────────────────────────
 
-    private readonly record struct SortKey(int Kind, double Number, string Text); // 0 = number, 1 = text, 2 = blank
-
     /// <summary>
-    /// The rows in the order of the ORDER BY keys, or as they are without one: numbers and dates by value, then text the
-    /// way people read it ("Year 2" before "Year 10"), and blanks last whichever way it goes, as when sorting the grid.
+    /// The rows in the order of the ORDER BY keys, or as they are without one: numbers and dates by value, months in the
+    /// order of the year, then text the way people read it ("Year 2" before "Year 10"), and blanks last whichever way it
+    /// goes, as when sorting the grid (see <see cref="SortKey"/>).
     /// Equal rows stay in table order. A row whose key is an error is left out; its result is set to that error.
     /// </summary>
     private static int[] Arrange(IReadOnlyList<OrderKey>? order, int rowCount, EvaluateAt evaluateAt, FormulaValue[] result)
@@ -349,19 +349,17 @@ internal static class AnalyticCompute
                 else keys[r * n + k] = ToSortKey(value);
             }
             if (!result[r].IsError) rows.Add(r);
+            else for (int k = 0; k < n; k++) keys[r * n + k] = SortKey.Blank; // not to be counted among the names of months
         }
+        for (int k = 0; k < n; k++) CalendarNames.Apply(keys, k, n, order[k].First);
 
         int CompareRows(int a, int b)
         {
             for (int k = 0; k < n; k++)
             {
-                var x = keys[a * n + k];
-                var y = keys[b * n + k];
-                int cmp = x.Kind != y.Kind ? x.Kind.CompareTo(y.Kind)
-                    : x.Kind == 0 ? x.Number.CompareTo(y.Number)
-                    : x.Kind == 1 ? NaturalText.Compare(x.Text, y.Text, CultureInfo.InvariantCulture) // results are the same on every computer
-                    : 0;
-                if (cmp != 0) return order[k].Descending && x.Kind != 2 && y.Kind != 2 ? -cmp : cmp;
+                // Not the user's culture: results are the same on every computer.
+                int cmp = SortKey.Compare(keys[a * n + k], keys[b * n + k], order[k].Descending, CultureInfo.InvariantCulture);
+                if (cmp != 0) return cmp;
             }
             return a.CompareTo(b);
         }
@@ -379,10 +377,8 @@ internal static class AnalyticCompute
     private static SortKey ToSortKey(FormulaValue value)
     {
         string text = value.ToDisplay();
-        if (string.IsNullOrWhiteSpace(text)) return new SortKey(2, 0, string.Empty);
-        return value.TryGetNumber(out double number) || FormulaDates.TryParseAnyIso(text, out number)
-            ? new SortKey(0, number, string.Empty)
-            : new SortKey(1, 0, text);
+        if (string.IsNullOrWhiteSpace(text)) return SortKey.Blank;
+        return value.TryGetNumber(out double number) ? SortKey.OfNumber(number) : SortKey.Of(text);
     }
 
     // ── partitions ──────────────────────────────────────────────────────
@@ -520,6 +516,7 @@ internal static class AnalyticCompute
             }
         return sources;
     }
+
     private static void Running(AggregateKind aggregate, List<int[]> groups, Prepared p, FormulaValue[] result)
     {
         foreach (var rows in groups)

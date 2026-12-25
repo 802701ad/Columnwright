@@ -97,6 +97,7 @@ namespace Exceler
 
             tabPageGrid = new TabPage("Grid") { Padding = new Padding(0) };
             tabPageGrid.Controls.Add(_grid);
+            InitializeOrderBar();
 
             tabPageText = new TabPage("Text") { Padding = new Padding(0) };
             tabPageText.Controls.Add(_textEditor);
@@ -268,6 +269,7 @@ namespace Exceler
             if (IsTextViewActive)
             {
                 _grid.CommitEdit();
+                _grid.SettleRow();
                 RefreshTextViewFromModel();
                 _textEditor.Focus();
             }
@@ -486,11 +488,12 @@ namespace Exceler
                 AttachModel(updatedModel);
                 selectedTab.Tag = updatedModel;
                 RefreshLibrary();
+                bool rearranged = updatedModel.ArrangeRows();
                 _grid.Model = updatedModel;
                 _textDirty = false;
                 // If the text view stays open (e.g. on save), it has to show the new IDs, or applying it again
-                // after a further edit would generate different ones.
-                if (RowIds.Ensure(updatedModel) && IsTextViewActive)
+                // after a further edit would generate different ones. It shows the rows in their order too.
+                if ((RowIds.Ensure(updatedModel) || rearranged) && IsTextViewActive)
                     RefreshTextViewFromModel();
                 UpdateFileUiState();
                 UpdateStatus();
@@ -615,6 +618,7 @@ namespace Exceler
 
             AfterSchemaEdit();
             FocusActiveView();
+            AskForOrder(model, model.Columns[insertIndex].Formula);
         }
 
         private void PromptColumnSettings(int columnIndex)
@@ -642,6 +646,7 @@ namespace Exceler
             AddOtherEnd(model, choice);
             AfterSchemaEdit();
             FocusActiveView();
+            if (choice.Formula != before.Formula) AskForOrder(model, model.Columns[columnIndex].Formula);
         }
 
         /// <summary>Adds, to the table just linked to, the column listing the rows that link there.</summary>
@@ -958,6 +963,8 @@ namespace Exceler
             try
             {
                 var tables = CollectTables();
+                // Another program's own file is left as it is.
+                if (!PutTablesInOrder(tables, ask: !(_foreignFile && IsSameFile(targetPath, _currentFilePath)))) return false;
                 EnsureRowIds(tables);
                 if (!ConfirmSaveDespiteFailures(tables)) return false;
                 if (IsTomlArchivePath(targetPath))
@@ -1102,10 +1109,6 @@ namespace Exceler
 
         private void DetachModel(GridModel model) => model.CellChanged -= OnModelCellChanged;
 
-        /// <summary>
-        /// Lets every open table look up the others' rows, and gives each the functions of the Library table (or none if
-        /// there is no such table). Cheap when nothing changed.
-        /// </summary>
         /// <summary>Links go by table name, so they are pointed at the new one.</summary>
         private void RetargetLinks(string oldName, string newName)
         {
@@ -1130,6 +1133,10 @@ namespace Exceler
                 }
         }
 
+        /// <summary>
+        /// Lets every open table look up the others' rows, and gives each the functions of the Library table (or none if
+        /// there is no such table). Cheap when nothing changed.
+        /// </summary>
         private void RefreshLibrary()
         {
             var tables = CollectTables();
@@ -1146,6 +1153,8 @@ namespace Exceler
                 RefreshLibrary();
             MarkDirty();
             UpdateStatus();
+            if (sender is GridModel model && e.Row < model.RowCount && e.Column < model.ColumnCount)
+                AskForOrder(model, model.GetEffectiveSource(e.Row, e.Column));
         }
 
         private void MarkDirty()
@@ -1200,6 +1209,7 @@ namespace Exceler
 
             // Values are cached by the model too, and the panel only redraws a list that differs.
             RefreshFormulasPanel();
+            UpdateOrderBar();
 
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;

@@ -55,6 +55,8 @@ Exceler/                          the application project
 ├── SheetTabBar.cs                 the table tabs along the bottom                               (~770)
 ├── SqlQueryDialog.cs              "Query with SQL" window                                          (~420)
 ├── InputDialog.cs                 small prompt dialog with validation
+├── MainForm.Order.cs              the order bar: choosing a table's order, asking for it, arranging before a save
+├── OrderDialog.cs                 choosing one table's order; SaveOrdersDialog lists the tables without one
 ├── MainForm.Rows.cs               inserting rows, and editing a row as text
 ├── RowTextDialog.cs               the one-row text editor
 ├── ColumnContextMenuEventArgs.cs  event data for the grid's right-click menu
@@ -64,7 +66,12 @@ Exceler/                          the application project
 │   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
 │   ├── GridModel.Validation.cs    validation rules and checking them
 │   ├── GridModel.Values.cs        named values: evaluation, loops, editing
-│   ├── GridModel.RowOrder.cs      ORDER BY: which columns may build on themselves; what goes by table order
+│   ├── TableOrder.cs              record: the order declared for a table
+│   ├── GridModel.TableOrder.cs    keeping rows in that order, numbering them, giving it to the formulas
+│   ├── GridModel.OrderGuess.cs    guessing it from the rows as entered
+│   ├── OrderStatus.cs             what the order bar says and offers
+│   ├── SortKey.cs                 what a cell counts as when ordering; month and weekday names
+│   ├── GridModel.RowOrder.cs      which columns may build on themselves; what goes by table order
 │   ├── GridColumn.cs              record: header + width + format
 │   │   ├── ColumnFormat.cs            how a column is shown, and how typed dates are read
 │   ├── TextLines.cs               line counting / newline normalising helpers
@@ -93,6 +100,7 @@ Exceler/                          the application project
 ├── Data/
 │   ├── SqliteTableStore.cs        load / save / snapshot a set of tables as a SQLite file       (~370)
 │   ├── SqlExecution.cs            answers the SQL() queries, step by step
+│   ├── RowOrders.cs               puts the rows of all tables in order (after loading, a pull, AI edits)
 │   ├── TableEntry.cs              record: table name + GridModel
 │   ├── FunctionLibrary.cs         the shared "Library" table: rows -> functions for every table
 │   └── SampleTables.cs            the example tables, and the 71-function sample library
@@ -100,6 +108,7 @@ Exceler/                          the application project
 └── UI/
     ├── Theme.cs                   colours and the monospace font
     ├── AiRequestBar.cs            the request box, Ask AI and Copy Prompt, shared by the AI windows
+    ├── OrderBar.cs                the line above the grid about the table's order
     ├── ValidationBanner.cs        the red banner over a table that fails its rules
     ├── FormulasPanel.cs           the collapsible panel of values, functions and rules
     │                              (with ../DefinitionDialog.cs, ../MainForm.Formulas.cs, ../MainForm.Values.cs)
@@ -152,6 +161,7 @@ Exceler.Tests/                    beside the app project, not inside it
 | **Name and link columns** | `Name` is reserved as a row's title. A link column (`ColumnFormat.Link(table)`) stores a row ID and displays that row's Name; tables are found by `GridModel.TableName`, set in `FunctionLibrary.Apply`. A backlinks column stores nothing and lists the rows linking here (`Model/GridModel.Backlinks.cs`). Multi-links and mutual columns, and editing a link from either end (`PlanLinks`, which returns writes across tables so one undo step covers them), are in `Model/GridModel.LinkLists.cs`. See also `Model/GridModel.Links.cs` and `LinkPicker.cs`. |
 | **Row-local reference** | Inside a formula, a column name means *this row's* value in that column. |
 | **Analytic function** | A function that looks down a column (`RUNNING_SUM`, `LAG`, `RANK`...). Computed once per call site for the whole table. |
+| **Table order** | What decides which row comes first: `GridModel.RowOrder`, a `TableOrder` naming columns, chosen by the user. The rows are really kept in it, so row numbers, the Text view, SQL and exports agree. Null until chosen. |
 | **Custom function** | A user-defined function belonging to one table: `price, cost => (price - cost) / price`. |
 | **Getting data in and restructuring** | `DelimitedText` parses pasted blocks and CSV; `GridModel.PasteBlock` writes a block and notifies once (`GridModel.Replay` is its undo and redo); `Data/CsvImport.cs` builds a table; `GridModel.ExtractInto` turns a column into a linked table; `AddLinkSummary` writes `CountByID` / `SumByID` column formulas. The window side is `MainForm.Relational.cs`: changes to tables or columns go through `RunReversibly`, which clones the workbook so that Ctrl+Z can return to it until the next change. |
 | **Library** | A table named `Library` whose rows (`Function`, `Definition`) define functions shared by every table. An ordinary table, not a special store. |
@@ -178,11 +188,13 @@ key press                         GridEditor.OnKeyPress / OnKeyDown
                                             └→ ShowHelp  (signature in the status bar)
 Enter / Tab / click elsewhere     GridEditor.CommitEdit → ApplyEdit(row, col, text)
   → push CellEdit on _undo        (old and new *source*)
+  → _looseRow = row               (the row may now belong elsewhere)
   → GridModel.SetCell(row, col, text)
         updates formula counts, drops the row's cached results,
         bumps the generation (see §6), raises CellChanged
   → GridEditor.Model_CellChanged  RefreshRowHeight(row); Invalidate()
-  → MainForm.OnModelCellChanged   MarkDirty(); UpdateStatus()
+  → MainForm.OnModelCellChanged   MarkDirty(); UpdateStatus(); AskForOrder if the formula needs one
+leaving the row                   GridEditor.SelectCell → SettleRow → GridModel.PlaceOf / MoveRow
 paint                             GridEditor.OnPaint → GridModel.GetCell → (re)evaluates the row if needed
 ```
 
@@ -192,7 +204,7 @@ paint                             GridEditor.OnPaint → GridModel.GetCell → (
 
 ### Saving
 
-`SaveDocument` → `CommitActiveViewToModel` (finishes a cell edit, or applies edited Text-view text) → `WriteCurrentDocument` → `SqliteTableStore.Save(path, CollectTables(), overwriteTarget)`.
+`SaveDocument` → `CommitActiveViewToModel` (finishes a cell edit, or applies edited Text-view text) → `WriteCurrentDocument` → `PutTablesInOrder` (asks for the orders nobody has chosen, arranges the rest) → `SqliteTableStore.Save(path, CollectTables(), overwriteTarget)`.
 
 * **Save As to a new name**, or a file that doesn't exist yet: write a complete new database to a temporary file in the same folder, then move it over the target. A failed save never leaves a half-written file.
 * **Save to the current file**: rewrite each open table in place, in one transaction. Tables in the file that aren't open are left untouched (see [Known gaps](#17-known-gaps)).
@@ -385,6 +397,7 @@ Because custom functions can be nested and can take expressions (section 9), the
 cell formula  =RUNNING_SUM(Amount BY Region)
    RowScope.Lookup(call, function)
       └─ GridModel.GetAnalyticVector(call, function, ownerColumn)
+            ├─ InTableOrder: no ORDER BY of its own? → the same call with the declared order
             ├─ cached in _vectors?  → return
             ├─ already in progress? → cycle: return a uniform #CYCLE! vector (and mark the outer computation)
             ├─ LAG/LEAD with ORDER BY → RefusalOf(call), then AnalyticCompute.Prepare: an OffsetVector
@@ -409,7 +422,7 @@ cell formula  =RUNNING_SUM(Amount BY Region)
 
 **Recurrences** (`LAG(Balance ORDER BY Date) + Amount` in Balance) are the exception. `OffsetVector` evaluates the argument row by row in the stated order, only as far as asked, so on each row everything before it is known. It always goes forward instead of recursing from a row to the one before, so the nesting doesn't grow with the table. Whether a loop qualifies is decided **from the formulas, before calculating**: `GridModel.RefusalOf` builds the graph of columns, named values and analytic calls, finds its strongly connected parts, and accepts one only if every call in it is a `LAG` (or every one a `LEAD`) with the same `ORDER BY`, a non-zero offset, and keys outside the loop. Finding out during evaluation made results depend on which cell was asked for first. The rule is stricter than it has to be: it looks at columns, not at which rows really hold the formulas.
 
-**Table order.** `FunctionsInTableOrder` lists the functions used without `ORDER BY` whose results follow the stored order. `ExternalPull.OrderWarning` uses it to have a pull confirmed when it reorders existing rows, and sorting the grid to show a note.
+**Table order.** Formulas normally have no `ORDER BY`. `GridModel.InTableOrder` turns such a call into one with the order declared for the table (and its `Separate` columns as `BY`, if the call has none), so everything above applies unchanged; the new node is cached, because a node identifies a call site. The order is thus taken from the data on every calculation, never from where the rows are stored. While no order is declared, calls go by the stored rows and recurrences are refused. `FunctionsInTableOrder` lists the functions affected; the order bar gets an orange mark for them, and `ExternalPull.OrderWarning` has a pull confirmed when it reorders existing rows.
 
 **Scale (measured):** 50,000 rows with six analytic columns load in ~35 ms, lay out in ~0.4 s, and an edit plus repaint costs ~0.2 s. Every edit discards all vectors, so cost grows with rows × analytic call sites.
 
@@ -478,7 +491,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
                            PRIMARY KEY (table_name, section, key)) WITHOUT ROWID
   ```
 
-  The sections are `columns` (key = column name, value = the inline table used in the Text view), `functions`, `values` and `validations` (key = name, value = formula text). Section `order` (key = `position`) holds the tab order, written only when it differs from the order of the tables in the database, which updating a file in place can't change. It is created **only when there is one of these to store**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
+  The sections are `columns` (key = column name, value = the inline table used in the Text view), `functions`, `values` and `validations` (key = name, value = formula text). Section `row_order` (key = `config`) holds the declared order of the rows as its `[order]` text. Section `order` (key = `position`) holds the tab order, written only when it differs from the order of the tables in the database, which updating a file in place can't change. It is created **only when there is one of these to store**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
 * **Other programs' databases.** A file written from scratch gets `PRAGMA application_id` `0x584C5253`. `IsExcelerFile` accepts that mark or the `.xlrs` / `.xlrz` extension; for anything else `MainForm.Foreign.cs` warns on open and asks before saving in place. Saving in place never adds the mark.
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
@@ -487,7 +500,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 ### TOML: `GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
 
 * **Column formats are display and entry only.** `GridModel.GetDisplay` is for the grid; `GetCell` (formulas, SQL, saving, export) stays unformatted. `ColumnFormat.ToStored` runs only where the user types or pastes into the grid. Nothing is validated.
-* **Writing** is hand-rolled: optional `[columns]`, `[functions]`, `[values]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
+* **Writing** is hand-rolled: optional `[columns]`, `[order]`, `[functions]`, `[values]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
 * **`HeredocToml`** writes the plainest value form that needs **no escape sequences** (`"..."`, then `'...'`, then a `<<EOT ... EOT` block). That block is *not* real TOML, so `ExpandHeredocs` rewrites them to ordinary strings before the text reaches the parser.
 * **Reading** registers a private `GridModelTomlFormatter` with CsToml. It discovers columns from the keys used in the rows, reads `[functions]` (as a table node, or an inline table), applies functions *before* adding rows, then adds the rows. Formula text is just a string value. A bad `[functions]` entry throws `FormatException`; a bad *formula* does not (the cell shows an error).
 * `FormatErrorMessage` turns CsToml's exceptions into a user message with line numbers.
@@ -497,6 +510,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 | `[[rows]]` blocks | table rows |
 | `header = value` | a `TEXT` column named `header` |
 | `[functions]` | rows of `table_meta` with `section = 'functions'` |
+| `[order]` | the row of `table_meta` with `section = 'row_order'` |
 | formula `=Qty * 2` | the string `=Qty * 2` |
 
 ### AI export and edits: `Data/WorkbookExport.cs` + `Data/AiEdits.cs`
@@ -519,6 +533,7 @@ The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* view
 * `CurrentModel` is the selected table tab's `Tag`. Models are attached to `MainForm` through `AttachModel` / `DetachModel` (subscribing `CellChanged` to mark the document dirty and refresh the status).
 * `CommitActiveViewToModel`, `TryCommitAndGetActiveModel` and `SyncTextToModelIfDirty` make sure whichever view is active is flushed to the model before operations that need it (save, add column, run SQL).
 * Column commands (`PromptAndInsertColumn`, `PromptAndRenameColumn`, `DropColumn`) validate names, call the model, then `AfterSchemaEdit`. `DropColumn` warns about formulas that refer to the column.
+* **The order of a table** (`MainForm.Order.cs`). `UpdateOrderBar` shows `OrderStatus.Of(model)` in the `OrderBar` above the grid: a row of `OrderPart`s (labels, columns with an arrow, notes, links), kept short because it is always in sight; sentences go in the tip. `AskForOrder` opens the `OrderDialog` once per table when a formula that goes by the rows is entered; `PutTablesInOrder` asks for the rest before a save. Another program's own file, saved in place, is left alone. Declaring goes through `RunReversibly`.
 * **Status bar.** `UpdateStatusText` sets the position and hint (formula source or error for a formula cell). `UpdateStatus` additionally asks `FormulaHelp.Describe` while a cell is being edited and shows the result with `ShowHelp`: three adjacent labels (before / **active** / after) because one label can't mix fonts.
 
 ### `GridEditor`
@@ -528,7 +543,8 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Layout and scrolling.** Column left-edges and row tops are precomputed arrays (`_colLeft`, `_rowTop`); `RecalcColumns` / `RecalcRows(first)` refresh them from the model. Row heights come from `GetRowLines` unless set by the user.
 * **Painting.** Only visible rows and columns are drawn. Formula cells use `Theme.FormulaText`, error cells `Theme.ErrorText`; a column with formulas gets an `ƒ` in its header (`GetFormulaCount`).
 * **Selection and editing.** One current cell. The *in-cell editor* is also hand-drawn: `_text`, `_caret`, `_anchor`, scrolling inside the cell, multi-line support. `AfterCaretMoved()` is the single place all text and caret changes funnel through; it raises `EditTextChanged`.
-* **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), or an inserted or deleted row. Cleared when the model is swapped and on column-schema changes.
+* **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), an inserted or deleted row, or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Cleared when the model is swapped and on column-schema changes.
+* **Keeping rows in order.** A changed row is `_looseRow` until the user leaves it, so that it isn't pulled away while being filled in; `SettleRow` then moves it. Whatever changes many rows calls `ArrangeRows`. Undoing leaves rows where they were, and the order bar offers to put them right.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `GetCellClipboard` returns the remembered source only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
 * **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. The menu commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
@@ -558,7 +574,8 @@ Colours and the monospace font.
 | **Lenient evaluation** (errors shown in cells, never blocking) | Typing can't be trapped by a dialog; load never fails because of one bad formula; errors carry explanations and spread to dependents. |
 | **Lexical rules, no lookups** | A name is a column and a call is a function purely by how it's written, so typos fail loudly instead of becoming text. |
 | **Analytic results as per-call vectors** | Linear time for running totals and ranks; shared by all identical formulas. |
-| **Column-level acyclicity for analytics** | Keeps ordering simple and fast. `LAG`/`LEAD` recurrences are the one exception, and need no cell-level graph because `ORDER BY` gives the order. |
+| **Column-level acyclicity for analytics** | Keeps ordering simple and fast. `LAG`/`LEAD` recurrences are the one exception, and need no cell-level graph because the order of the rows is known from the data. |
+| **The user declares the order of a table** | SQLite promises none without `ORDER BY`, and spreadsheet users don't expect to write it in formulas. Declared once, it is in the data, serves every formula, and shows when it is ambiguous. It is guessed from the rows and asked for when needed, at the latest on saving, but never blocks typing. |
 | **Generation counter for invalidation** | Any change can alter any analytic result; a counter plus a per-row "used analytics" flag invalidates precisely and lazily, with O(1) work per edit. |
 | **Parse cache by source text** | Thousands of identical formulas parse once, and the shared tree identifies a call site. |
 | **Escape-free TOML dialect** | Users edit this text; backslash escapes are hostile. Heredocs for the rare awkward value. |
@@ -611,7 +628,6 @@ Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an
 * **Recipes menu** ("Add running total..."): write a formula string into every row with `SetCell`.
 * **Autocomplete / syntax colouring** in the cell editor: `FormulaHelp.FindCall` already finds the call context; the editor is owner-drawn, so it needs a popup and a colourising `DrawText`.
 * **A custom-functions editor** replacing hand-edited `[functions]`: call `SetFunctionDefinitions` and show the returned problems.
-* **Reordering rows for good**: sorting in the grid is only a view (`Model/RowView.cs`). Analytic functions follow row order, so a real sort would need `Touch()` and a reorder of the parallel lists.
 
 ---
 
@@ -639,6 +655,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 | Sample tables | no unintended error cells, spot-checked results |
 | Core additions | every new function's edge cases, `TEXT` number and date formats, date rollover, laziness of `IFS`/`SWITCH`/`CHOOSE` |
 | Macro-style functions | PctOfTotal, SumIf, AvgIf (a function built on two others), literals passed through, redefinition, cycles, run-away nesting refused quickly |
+| Table order | arranging, numbering, formulas following it (400 random tables give the same results however they are stored), guessing, the bar's texts, saving, pulls and AI edits |
 | Library | every sample library entry is valid, every example gives its stated result, and sharing: borrow, override, edit, add, break, remove |
 
 **Not covered by the repository's tests:** the Windows Forms code, saving and loading in `SqliteTableStore`, and `GridTomlSerializer`. During development the storage code was exercised against a real SQLite engine and the real CsToml library (round trips, the metadata table, snapshots, error handling); the UI code was checked by reading it and by parsing it. A natural next step is to test `SqliteTableStore` saving and `GridTomlSerializer` there too.
@@ -664,7 +681,8 @@ Behaviours and limits to be aware of (several are deliberate trade-offs):
 
 * **Sort and filter are not saved**, and are lost when a table's model is replaced (Text view edits, pulls, AI edits, undoing a structural change). Rows are inserted and deleted one at a time (`GridEditor.InsertRow` / `DeleteRow`, `MainForm.Rows.cs`).
 * **Saving over an existing file doesn't drop tables** that were deleted or renamed in the session; only *Save As* to a new file is clean. `SaveDocument` could drop tables absent from the open set.
-* **Recurrences work only through `LAG`/`LEAD` with `ORDER BY`**, one direction and one order per loop (see [section 8](#8-analytic-functions)). A loop that also goes through `LookupByID` gives `#CYCLE!`.
+* **A year can start in another month only for columns of month names**, not month numbers, and an order can't mix ascending and descending columns. Local dates typed as text into a column without a date format sort as text.
+* **Recurrences work only through `LAG`/`LEAD`** in a known order (the table's, or `ORDER BY`), one direction and one order per loop (see [section 8](#8-analytic-functions)). A loop that also goes through `LookupByID` gives `#CYCLE!`.
 * **Row heights of other rows can lag** one relayout behind a change to a multi-line analytic result.
 * **A table with no rows has an empty Text view**, because columns are discovered from rows.
 * **`TableHasData` (delete-table confirmation) looks at displayed values**, so a table holding only formulas that show blanks wouldn't ask for confirmation. `ColumnHasData` uses source.

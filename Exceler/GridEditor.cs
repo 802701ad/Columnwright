@@ -121,9 +121,16 @@ public sealed class GridEditor : Control
     private sealed record Step(int Row, int Col, CellEdit[] Cells, string[]? Inserted, string[]? Deleted = null, int Height = 0,
         FilledCell[]? Filled = null, string Value = "",
         RemoteEdit[]? Remote = null, CellChange[]? Pasted = null, int Appended = 0,
-        int Position = 0); // where an inserted or deleted row showed, to put it back there
+        int Position = 0,  // where an inserted or deleted row showed, to put it back there
+        (int From, int To)? Moved = null, int[]? Arranged = null, // rows put in the table's order, after everything else in the step
+        bool Chained = false); // a consequence of the step before, taken back along with it
     private readonly Stack<Step> _undo = new();
     private readonly Stack<Step> _redo = new();
+
+    // A row whose cells have changed, which goes to its place in the table's order when the user leaves it; -1 = none.
+    // Doing it any sooner would pull the row away while it is being filled in.
+    private int _looseRow = -1;
+    private bool _clickMovedRows; // the last click did so, and the cell clicked on is no longer under the pointer
 
     public event EventHandler? CurrentCellChanged;
     public event EventHandler? EditingChanged;
@@ -135,7 +142,7 @@ public sealed class GridEditor : Control
     /// <summary>Undo was asked for when there is no cell edit left to undo.</summary>
     public event EventHandler? NothingToUndo;
 
-    /// <summary>Something the user should be told about a paste.</summary>
+    /// <summary>Something the user should be told about what was just done.</summary>
     public event Action<string>? Notice;
 
     /// <summary>
@@ -210,6 +217,7 @@ public sealed class GridEditor : Control
 
             CancelEdit();
             CancelFill();
+            SettleRow();
             _model.StructureChanged -= Model_StructureChanged;
             _model.CellChanged -= Model_CellChanged;
 
@@ -240,7 +248,10 @@ public sealed class GridEditor : Control
     /// <summary>The caret position in <see cref="EditText"/>.</summary>
     [Browsable(false)] public int EditCaret => _caret;
 
-    /// <summary>Makes a cell current (committing any edit in progress) and scrolls it into view.</summary>
+    /// <summary>
+    /// Makes a cell current (committing any edit in progress) and scrolls it into view. A changed row that this leaves goes
+    /// to its place in the table's order.
+    /// </summary>
     public void SelectCell(int row, int col)
     {
         CommitEdit();
@@ -248,7 +259,9 @@ public sealed class GridEditor : Control
 
         row = Math.Clamp(row, 0, _model.RowCount - 1);
         col = Math.Clamp(col, 0, _model.ColumnCount - 1);
-        bool changed = row != _curRow || col != _curCol;
+        var moved = row != _looseRow ? SettleRow() : null;
+        if (moved is { } move) row = PlaceAfter(row, move.From, move.To);
+        bool changed = row != _curRow || col != _curCol || moved != null;
         _curRow = row;
         _curCol = col;
 
@@ -256,6 +269,64 @@ public sealed class GridEditor : Control
         EnsureCellVisible(row, col);
         Invalidate();
         if (changed) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+        if (moved is { } to && !_model.View.IsSorted) // last, so that nothing overwrites it
+            Notice?.Invoke($"The row went to its place by {_model.RowOrder!.Describe()}: it is now row {to.To + 1:N0}. Ctrl+Z puts it back.");
+    }
+
+    /// <summary>True while a changed row may still be out of its place, because the user is on it.</summary>
+    internal bool HasLooseRow => _looseRow >= 0;
+
+    /// <summary>
+    /// Puts the row that was being changed in its place in the table's order. Undo takes it back together with the change
+    /// that moved it. Returns where it went, or null if it is there already.
+    /// </summary>
+    internal (int From, int To)? SettleRow()
+    {
+        int from = _looseRow;
+        _looseRow = -1;
+        if (from < 0 || from >= _model.RowCount) return null;
+
+        int to = _model.PlaceOf(from);
+        if (to == from) return null;
+        _model.MoveRow(from, to);
+        _undo.Push(new Step(to, _curCol, Array.Empty<CellEdit>(), null, Moved: (from, to), Chained: true));
+        _redo.Clear();
+        _curRow = PlaceAfter(_curRow, from, to);
+        return (from, to);
+    }
+
+    /// <summary>The number a row has after another has moved.</summary>
+    private static int PlaceAfter(int row, int from, int to)
+    {
+        if (row == from) return to;
+        if (row > from) row--;
+        return row >= to ? row + 1 : row;
+    }
+
+    /// <summary>
+    /// Puts every row in its place in the table's order, numbering those that need it, as one undoable step. Returns true if
+    /// anything changed.
+    /// </summary>
+    internal bool ArrangeRows(bool withLastStep = false)
+    {
+        CommitEdit();
+        _looseRow = -1;
+        if (_model.RowOrder is not { } order) return false;
+
+        var numbered = _model.NumberNewRows();
+        var rows = _model.Arrangement(order);
+        if (rows == null && numbered.Count == 0) return false;
+        if (rows != null)
+        {
+            _model.Reorder(rows);
+            if (_curRow < rows.Length) _curRow = Array.IndexOf(rows, _curRow);
+        }
+        _undo.Push(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null,
+            Pasted: numbered.Count > 0 ? numbered.ToArray() : null, Arranged: rows, Chained: withLastStep));
+        _redo.Clear();
+        if (_model.RowCount > 0 && _model.ColumnCount > 0) EnsureCellVisible(_curRow, _curCol);
+        CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     /// <summary>Selects a column (and ensures it is visible horizontally), even if the table has 0 rows.</summary>
@@ -297,6 +368,7 @@ public sealed class GridEditor : Control
     {
         CommitEdit();
         CancelFill();
+        SettleRow();
         change(_model.View);
         KeepCurrentRowShown();
         RecalcRows(0);
@@ -359,8 +431,24 @@ public sealed class GridEditor : Control
             NothingToUndo?.Invoke(this, EventArgs.Empty);
             return;
         }
-        var step = _undo.Pop();
-        _redo.Push(step);
+        _looseRow = -1; // it goes back to where it was, not on to its place
+        Step step;
+        bool moved = false;
+        do
+        {
+            step = _undo.Pop();
+            _redo.Push(step);
+            TakeBack(step);
+            moved |= step.Deleted != null || step.Moved != null || step.Arranged != null;
+        } while (step.Chained && _undo.Count > 0);
+        SelectCell(step.Row, step.Col);
+        if (moved) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void TakeBack(Step step)
+    {
+        if (step.Moved is { } move) _model.MoveRow(move.To, move.From);
+        if (step.Arranged != null) _model.Reorder(GridModel.Inverse(step.Arranged));
         if (step.Pasted != null)
         {
             _model.BeginUpdate();
@@ -388,15 +476,27 @@ public sealed class GridEditor : Control
             _model.SetCell(step.Row, cell.Col, cell.Old);
         foreach (var edit in (step.Remote ?? Array.Empty<RemoteEdit>()).Reverse())
             edit.Table.SetCell(edit.Row, edit.Col, edit.Old);
-        SelectCell(step.Row, step.Col);
-        if (step.Deleted != null) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Redo()
     {
         if (_editing || _redo.Count == 0) return;
-        var step = _redo.Pop();
-        _undo.Push(step);
+        _looseRow = -1;
+        Step step;
+        bool moved = false;
+        do
+        {
+            step = _redo.Pop();
+            _undo.Push(step);
+            DoAgain(step);
+            moved |= step.Deleted != null || step.Moved != null || step.Arranged != null;
+        } while (_redo.Count > 0 && _redo.Peek().Chained);
+        SelectCell(step.Row, step.Col);
+        if (moved) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void DoAgain(Step step)
+    {
         if (step.Pasted != null)
         {
             _model.BeginUpdate();
@@ -423,8 +523,8 @@ public sealed class GridEditor : Control
             _model.SetCell(step.Row, cell.Col, cell.New);
         foreach (var edit in step.Remote ?? Array.Empty<RemoteEdit>())
             edit.Table.SetCell(edit.Row, edit.Col, edit.New);
-        SelectCell(step.Row, step.Col);
-        if (step.Deleted != null) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+        if (step.Moved is { } move) _model.MoveRow(move.From, move.To);
+        if (step.Arranged != null) _model.Reorder(step.Arranged);
     }
 
     /// <summary>
@@ -435,8 +535,10 @@ public sealed class GridEditor : Control
     {
         CommitEdit();
         if (_model.ColumnCount == 0 || block.Count == 0) return;
+        SettleRow();
 
         int row = _curRow, col = _curCol;
+        bool arranged = false;
         // Sorted or filtered, the block goes into the rows as they are shown, and any more at the end of the table.
         int[]? targets = null;
         if (_model.View.IsActive)
@@ -457,6 +559,7 @@ public sealed class GridEditor : Control
                 for (int i = 1; i <= extra; i++)
                     model.AddColumn(model.UnusedName($"Column{model.ColumnCount + 1}"));
                 result = model.PasteBlock(row, col, block, targets: targets);
+                arranged = model.ArrangeRows();
                 model.EndUpdate();
             });
         }
@@ -469,12 +572,14 @@ public sealed class GridEditor : Control
                 _undo.Push(new Step(row, col, Array.Empty<CellEdit>(), null,
                     Pasted: result.Changes.ToArray(), Appended: result.RowsAdded));
                 _redo.Clear();
+                arranged = ArrangeRows(withLastStep: true);
+                row = _curRow; // where the first row pasted went
             }
             RowsChanged?.Invoke(this, EventArgs.Empty);
         }
         SelectCell(row, col);
         CurrentCellChanged?.Invoke(this, EventArgs.Empty);
-        if (result != null) Report(result, extra); // last, so that nothing overwrites it
+        if (result != null) Report(result, extra, arranged); // last, so that nothing overwrites it
     }
 
     /// <summary>Forgets the cell edits, after a change to the workbook that they can no longer be taken back across.</summary>
@@ -482,13 +587,15 @@ public sealed class GridEditor : Control
     {
         _undo.Clear();
         _redo.Clear();
+        _looseRow = -1;
     }
 
-    private void Report(PasteResult result, int columnsAdded)
+    private void Report(PasteResult result, int columnsAdded, bool arranged)
     {
         string message = $"Pasted {result.Changes.Count:N0} cells";
         if (result.RowsAdded > 0) message += $", adding {result.RowsAdded:N0} rows";
         if (columnsAdded > 0) message += $" and {columnsAdded:N0} columns";
+        if (arranged) message += $". The rows went to their places by {_model.RowOrder!.Describe()}";
         if (result.Skipped > 0) message += $". {result.Skipped:N0} were not pasted into ID or linked-row columns";
         Notice?.Invoke(message + ". Ctrl+Z undoes it.");
     }
@@ -521,6 +628,7 @@ public sealed class GridEditor : Control
         _redo.Clear();
         int position = PositionOf(row);
         _model.RemoveRow(row);
+        _looseRow = -1;
 
         RowsChanged?.Invoke(this, EventArgs.Empty);
         SelectCell(RowShownAt(Math.Min(position, _model.View.Count - 1)), _curCol);
@@ -535,6 +643,12 @@ public sealed class GridEditor : Control
     {
         CommitEdit();
         if (_model.ColumnCount == 0) return;
+        if (_looseRow >= 0) // above or below this row means where it belongs
+        {
+            int offset = index - _curRow;
+            SettleRow();
+            if (offset is 0 or 1) index = _curRow + offset;
+        }
 
         index = Math.Clamp(index, 0, _model.RowCount);
         int col = column ?? _curCol;
@@ -552,6 +666,7 @@ public sealed class GridEditor : Control
 
         RowsChanged?.Invoke(this, EventArgs.Empty);
         SelectCell(index, col);
+        if (!_model.IsBlankRow(index)) _looseRow = index;
         CurrentCellChanged?.Invoke(this, EventArgs.Empty); // the same position now holds another row
     }
 
@@ -577,6 +692,7 @@ public sealed class GridEditor : Control
         if (unused && !_model.IsBlankRow(row))
             changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
         _undo.Push(new Step(row, _curCol, changes.ToArray(), null));
+        _looseRow = row;
     }
 
     /// <summary>
@@ -646,6 +762,7 @@ public sealed class GridEditor : Control
             CancelFill();
             _undo.Clear();
             _redo.Clear();
+            _looseRow = -1;
         }
 
         if (e.ColumnsChanged) RecalcColumns();
@@ -1516,8 +1633,11 @@ public sealed class GridEditor : Control
         int position = PositionOf(_curRow), col = _curCol + direction;
         if (col >= _model.ColumnCount) { col = 0; position++; }
         else if (col < 0) { col = _model.ColumnCount - 1; position--; }
+        // On to another row, the column that Exceler numbers is passed over: nothing has to be typed there.
+        if (position != PositionOf(_curRow) && col == _model.RowNumberColumn && _model.ColumnCount > 1)
+            col += direction > 0 ? (col == 0 ? 1 : 0) : (col == _model.ColumnCount - 1 ? -1 : 0);
         if (position < 0) return;
-        if (position >= _model.View.Count) InsertRow(_model.RowCount, column: col); // Tab past the last cell starts a new row
+        if (position >= _model.View.Count) InsertRow(int.MaxValue, column: col); // Tab past the last cell starts a new row
         else SelectCell(RowShownAt(position), col);
     }
 
@@ -1630,7 +1750,9 @@ public sealed class GridEditor : Control
             return;
         }
 
+        if (e.Clicks >= 2 && _clickMovedRows) (row, col) = (_curRow, _curCol); // the cell that the first click was on
         SelectCell(row, col);
+        _clickMovedRows = e.Clicks < 2 && row != _curRow;
         if (e.Clicks >= 2) // double-click: open the cell for editing, or follow the link clicked on
         {
             if (ChipAt(row, col, e.Location) is { Row: >= 0 } chip)
@@ -2073,6 +2195,7 @@ public sealed class GridEditor : Control
 
         _redo.Clear();
         _undo.Push(new Step(row, col, Array.Empty<CellEdit>(), null, Remote: done.ToArray()));
+        _looseRow = row;
         Invalidate();
     }
 
@@ -2171,6 +2294,7 @@ public sealed class GridEditor : Control
         if (unused && !_model.IsBlankRow(row))
             changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
         _undo.Push(new Step(row, col, changes.ToArray(), null));
+        _looseRow = row;
     }
 
     /// <summary>Gives up what the current cell holds of its own, so that it follows its column's formula again.</summary>

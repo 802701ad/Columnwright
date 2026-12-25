@@ -58,6 +58,7 @@ namespace Exceler
                 Item("Insert Column &Before...", () => PromptAndInsertColumn(_grid.CurrentColumn, "Insert Column Before"), enabled: InGrid),
                 Item("Insert Column A&fter...", () => PromptAndInsertColumn(_grid.CurrentColumn + 1, "Insert Column After"), enabled: InGrid),
                 Item("Column Settin&gs...", () => PromptColumnSettings(_grid.CurrentColumn), enabled: InGrid),
+                Item("Row &Order...", ChooseOrder, enabled: HasColumn),
                 Item("External Sourc&e...", PromptExternalSource, enabled: HasTable),
                 Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
                 Item("Add &Value...", AddValue, enabled: HasTable),
@@ -66,7 +67,7 @@ namespace Exceler
                 Item("Su&ggest Rules with AI...", SuggestRules, enabled: HasTable),
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
-                Item("Dr&op Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
+                Item("Dro&p Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
 
             var data = DropDown("&Data",
                 Item("Sort &Ascending", () => SortColumn(_grid.CurrentColumn, false), enabled: InGrid),

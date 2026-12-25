@@ -58,6 +58,7 @@ public static class FormulaTests
         AiTests.Run(Check);
         RowTests.Run(Check);
         RowViewTests.Run(Check);
+        OrderTests.Run(Check);
         ColumnTests.Run(Check);
         LinkTests.Run(Check);
         RelationalTests.Run(Check);
@@ -1064,11 +1065,11 @@ public static class FormulaTests
         // Without ORDER BY it isn't said which row is the previous one, and a wrong guess would run down the column.
         const string Cycles = "#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!|#CYCLE!";
         Check("no order: refused", Col(m, "=LAG(out, 1, 0) + Amount"), Cycles);
-        Check("no order: says what to add", m.GetCellError(0, 2),
-            "LAG() in column 'out' builds on its own results in other rows, so it must say which order the rows go in: add ORDER BY and a column, as in LAG(... ORDER BY Date)");
+        Check("no order: says what to do", m.GetCellError(0, 2),
+            "LAG() in column 'out' builds on its own results in other rows, so the table needs an order: choose the columns its rows go by in the bar above the grid (or Table > Row Order)");
         var half = Table(Enumerable.Range(1, 4), "=LAG(Value ORDER BY Period) - LAG(Depreciation)");
         Check("no order: on one of two", Shown(half, 1), "1000|#CYCLE!|#CYCLE!|#CYCLE!");
-        Check("no order: on one of two, says so", half.GetCellError(1, 1)!.Contains("add ORDER BY"), true);
+        Check("no order: on one of two, says so", half.GetCellError(1, 1)!.Contains("the table needs an order"), true);
 
         // Real loops are still loops.
         Check("loop: 0 rows back is the row itself", Col(m, "=LAG(out, 0 ORDER BY Seq) + 1"), Cycles);
@@ -1540,10 +1541,10 @@ public static class FormulaTests
         var rf = tables.First(x => x.Name == "Function reference").Model;
         Check("Reference: one row per function", rf.RowCount, FunctionCatalog.All.Count);
         int ex = col(rf, "Example"), res = col(rf, "Result");
-        int round = Enumerable.Range(0, rf.RowCount).First(r => rf.GetCell(r, 1) == "ROUND");
+        int round = Enumerable.Range(0, rf.RowCount).First(r => rf.GetCell(r, col(rf, "Function")) == "ROUND");
         Check("Reference: example shown as text", rf.GetCell(round, ex), "=ROUND(2.567, 1)");
         Check("Reference: and as a live result", rf.GetCell(round, res), "2.6");
-        int running = Enumerable.Range(0, rf.RowCount).First(r => rf.GetCell(r, 1) == "RUNNING_SUM");
+        int running = Enumerable.Range(0, rf.RowCount).First(r => rf.GetCell(r, col(rf, "Function")) == "RUNNING_SUM");
         Check("Reference: analytic examples have no result here", rf.GetCell(running, res), "");
     }
 }

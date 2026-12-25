@@ -1,15 +1,15 @@
 namespace Exceler;
 
 // The order analytic functions go through the rows in: whether a column may build on its own results in other rows, and
-// which functions go by the order the rows happen to be stored in.
+// which functions go by the order of the table (GridModel.TableOrder.cs), declared or not.
 public sealed partial class GridModel
 {
     private Dictionary<CallNode, string>? _refusedOffsets; // why each such call can't be calculated; null = not worked out
 
     /// <summary>
-    /// Why a LAG or LEAD with ORDER BY can't be calculated, or null if it can. A column may build on its own earlier rows
-    /// when everything in the loop is a LAG (or everything a LEAD) with the same ORDER BY: then every row needs only rows
-    /// that come before it.
+    /// Why a LAG or LEAD in a known order can't be calculated, or null if it can. A column may build on its own earlier
+    /// rows when everything in the loop is a LAG (or everything a LEAD) with the same order: then every row needs only
+    /// rows that come before it.
     /// </summary>
     /// <remarks>
     /// Decided from the formulas alone, before anything is calculated. Finding out along the way would make what is shown
@@ -98,7 +98,8 @@ public sealed partial class GridModel
                 case LookupNode l:
                     Collect(l.Id, user, keys, column);
                     break;
-                case CallNode c when AnalyticFunctions.TryGet(c.Name, out _):
+                case CallNode written when AnalyticFunctions.TryGet(written.Name, out var function):
+                    var c = InTableOrder(written, function);
                     if (!calls.TryGetValue(c, out var call))
                     {
                         calls[c] = call = new Dependent { Call = c, Column = column };
@@ -110,12 +111,12 @@ public sealed partial class GridModel
                     // A default is worked out on the row that shows it, not down the table.
                     foreach (var arg in c.Args.Skip(1)) Collect(arg, user, keys, column);
                     break;
-                case CallNode c when _engine.Functions.TryGet(c.Name, out var custom) && custom.UsesAnalytics
-                                     && custom.Parameters.Count == c.Args.Count:
-                    if (_engine.Functions.Expand(c, custom) is { } expanded) Collect(expanded, user, keys, column);
+                case CallNode own when _engine.Functions.TryGet(own.Name, out var custom) && custom.UsesAnalytics
+                                       && custom.Parameters.Count == own.Args.Count:
+                    if (_engine.Functions.Expand(own, custom) is { } expanded) Collect(expanded, user, keys, column);
                     break;
-                case CallNode c:
-                    foreach (var arg in c.Args) Collect(arg, user, keys, column);
+                case CallNode other:
+                    foreach (var arg in other.Args) Collect(arg, user, keys, column);
                     break;
             }
         }
@@ -187,11 +188,11 @@ public sealed partial class GridModel
         $"Circular reference through {NameOf(call, column)}: its argument depends on its own result";
 
     private static string DescribeUnordered(CallNode call, string? column) =>
-        $"{NameOf(call, column)} builds on its own results in other rows, so it must say which order the rows go in: " +
-        $"add ORDER BY and a column, as in {call.Name.ToUpperInvariant()}(... ORDER BY Date)";
+        $"{NameOf(call, column)} builds on its own results in other rows, so the table needs an order: choose the columns " +
+        "its rows go by in the bar above the grid (or Table > Row Order)";
 
     private bool SameOrder(IReadOnlyList<OrderKey> a, IReadOnlyList<OrderKey> b) =>
-        a.Count == b.Count && a.Zip(b).All(p => p.First.Descending == p.Second.Descending && SameTree(p.First.Key, p.Second.Key));
+        a.Count == b.Count && a.Zip(b).All(p => p.First.Descending == p.Second.Descending && p.First.First == p.Second.First && SameTree(p.First.Key, p.Second.Key));
 
     /// <summary>True when two expressions are written the same, give or take spaces, capitals and brackets.</summary>
     private bool SameTree(FormulaNode a, FormulaNode b) => (a, b) switch
@@ -208,28 +209,44 @@ public sealed partial class GridModel
     };
 
     /// <summary>
-    /// The functions in this table's formulas and rules whose results follow the order the rows are stored in, because
-    /// they have no ORDER BY. A custom function counts for what it uses.
+    /// The functions in this table's formulas and rules whose results follow the order the rows happen to be
+    /// stored in: nobody has declared one, and they have no ORDER BY of their own.
     /// </summary>
-    internal IReadOnlyList<string> FunctionsInTableOrder()
-    {
-        var found = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // custom functions looked into
+    internal IReadOnlyList<string> FunctionsInTableOrder() =>
+        _rowOrder != null ? Array.Empty<string>() : FunctionsGoingByRows();
 
-        void Check(IEnumerable<CallNode> calls)
+    /// <summary>The functions among these calls that go by the order of the table. A custom function counts for what it uses.</summary>
+    private IEnumerable<string> OrderFunctionsIn(IEnumerable<CallNode> calls)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // custom functions looked into
+        IEnumerable<string> In(IEnumerable<CallNode> some)
         {
-            foreach (var call in calls)
+            foreach (var call in some)
             {
                 if (AnalyticFunctions.TryGet(call.Name, out var analytic))
                 {
-                    if (analytic.FollowsOrder && call.Order == null) found.Add(analytic.Name);
+                    if (analytic.FollowsOrder && call.Order == null) yield return analytic.Name;
                 }
                 else if (_engine.Functions.TryGet(call.Name, out var custom) && custom.UsesAnalytics && seen.Add(custom.Name))
                 {
-                    Check(custom.Calls);
+                    foreach (string name in In(custom.Calls)) yield return name;
                 }
             }
         }
+        return In(calls);
+    }
+
+    /// <summary>The functions in one formula that go by the order of the table.</summary>
+    internal IReadOnlyList<string> FunctionsGoingByRows(string source) => !FormulaSyntax.IsFormula(source)
+        ? Array.Empty<string>()
+        : OrderFunctionsIn(_engine.GetFormula(source).Calls).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private (int Generation, IReadOnlyList<string> Names)? _goingByRows;
+
+    /// <summary>The functions that go by the order of the table, whether or not it has been declared.</summary>
+    internal IReadOnlyList<string> FunctionsGoingByRows()
+    {
+        if (_goingByRows is { } known && known.Generation == _generation) return known.Names;
 
         var sources = new HashSet<string>(StringComparer.Ordinal);
         for (int r = 0; r < _rows.Count; r++)
@@ -242,7 +259,9 @@ public sealed partial class GridModel
             }
         }
         foreach (var (_, rule) in _validations) sources.Add(AsFormula(rule));
-        foreach (string source in sources) Check(_engine.GetFormula(source).Calls);
-        return found.ToList();
+        var names = sources.SelectMany(source => OrderFunctionsIn(_engine.GetFormula(source).Calls))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+        _goingByRows = (_generation, names);
+        return names;
     }
 }

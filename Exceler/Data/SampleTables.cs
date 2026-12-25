@@ -33,8 +33,34 @@ internal static class SampleTables
         };
         new TableLinks().SetTables(tables.Select(t => t.Model).ToList()); // so that LookupByID reaches across them
         FunctionLibrary.Apply(tables); // the library's functions work in every table, this one included
+
+        foreach (var (name, order) in RowOrders())
+            tables.Single(t => t.Name == name).Model.DeclareRowOrder(order);
         return tables;
     }
+
+    /// <summary>
+    /// What each table goes by. Those whose rows tell a story in turn are numbered; the Library and Reports are looked up by
+    /// name, so they need no order.
+    /// </summary>
+    private static IEnumerable<(string Table, TableOrder Order)> RowOrders() => new[]
+    {
+        ("Formulas", AsWritten()),
+        ("Analytics", TableOrder.Of("Date")),
+        ("Custom functions", AsWritten()),
+        ("Using the library", TableOrder.Of("Date")),
+        ("Invoice", AsWritten("Line")),
+        ("Rates", AsWritten()),
+        ("Customers", TableOrder.Of("Name")),
+        ("Orders", TableOrder.Of("Order")),
+        ("Stock", AsWritten()),
+        ("Sales", TableOrder.Of("Order")),
+        ("Reorders", TableOrder.Of("Sku")),
+        ("Queries", AsWritten()),
+        ("Function reference", AsWritten()),
+    };
+
+    private static TableOrder AsWritten(string column = TableOrder.RowColumn) => new() { By = new[] { column }, Numbered = true };
 
     /// <summary>The number of cells that are meant to show an error, per table, so a test can tell them from mistakes.</summary>
     public static int IntendedErrorCells(string tableName) => tableName == "Formulas" ? 4 : 0;
@@ -84,7 +110,7 @@ internal static class SampleTables
         {
             "Analytic functions look at other rows. Running total is =RUNNING_SUM(Amount).",
             "BY Region restarts a calculation for each region: =RUNNING_SUM(Amount BY Region).",
-            "LAG(Amount) is the previous row's Amount (blank on the first row), so Change is Amount minus the previous Amount.",
+            "The previous row is the one before by Date: the bar above says that this table goes by it. LAG(Amount) is its Amount (blank on the first row).",
             "RANK(Amount BY Region): 1 is the largest in the region, and ties share a rank.",
             "MOVING_AVG(Amount, 3) averages this row and the two before it.",
             "COLUMN_SUM(Amount) is the total of the whole column, so Share % is Amount / total.",

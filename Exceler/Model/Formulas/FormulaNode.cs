@@ -50,5 +50,8 @@ internal sealed record CallNode(string Name, IReadOnlyList<FormulaNode> Args, Fo
     : FormulaNode(1 + Math.Max(Math.Max(Args.Count == 0 ? 0 : Args.Max(a => a.Depth), Order?.Max(o => o.Key.Depth) ?? 0),
         Math.Max(By?.Depth ?? 0, Step?.Depth ?? 0)));
 
-/// <summary>One of the expressions after ORDER BY.</summary>
-internal readonly record struct OrderKey(FormulaNode Key, bool Descending);
+/// <summary>
+/// One of the expressions after ORDER BY. <see cref="First"/> comes only from the declared order of the table: the month
+/// or weekday that its column of such names starts with.
+/// </summary>
+internal readonly record struct OrderKey(FormulaNode Key, bool Descending, string? First = null);

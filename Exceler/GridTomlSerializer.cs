@@ -29,6 +29,7 @@ namespace Exceler;
 /// [validations]
 /// "Stock cannot be negative" = "OnHand &gt;= 0"
 /// </code>
+/// The order declared for the rows is an optional <c>[order]</c> section: <c>by = ["Year", "Month"]</c>.
 /// </para>
 /// </remarks>
 public static class GridTomlSerializer
@@ -77,6 +78,9 @@ public static class GridTomlSerializer
             }
             sb.Append(NewLine);
         }
+
+        // Ahead of the rows, which are in this order; like the formats, it names columns that only rows can supply.
+        if (rowCount > 0 && model.RowOrder is { } order) sb.Append(order.ToToml(NewLine)).Append(NewLine);
 
         AppendSection("functions", model.FunctionDefinitions);
         AppendSection("values", model.ValueDefinitions);
@@ -189,6 +193,29 @@ public static class GridTomlSerializer
         }
     }
 
+    /// <summary>
+    /// Reads the text of <see cref="TableOrder.ToToml"/> for a table; null if it can't be read, or names columns that the
+    /// table doesn't have.
+    /// </summary>
+    internal static TableOrder? ParseOrder(string text, GridModel model)
+    {
+        try
+        {
+            var row = new StringBuilder("\n[[rows]]\n");
+            foreach (var column in model.Columns)
+            {
+                HeredocToml.AppendKeyValue(row, column.Header, string.Empty, "\n");
+                row.Append('\n');
+            }
+            return Deserialize(text + row, null, null, strictDefinitions: false).RowOrder is { } order &&
+                   model.CheckRowOrder(order) == null ? order : null;
+        }
+        catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>One row as <c>column = value</c> lines, as inside a <c>[[rows]]</c> block of the Text view.</summary>
     internal static string SerializeRow(IReadOnlyList<string> headers, IReadOnlyList<string> values)
     {
@@ -218,7 +245,7 @@ public static class GridTomlSerializer
             throw new FormatException(ShiftLineNumbers(FormatErrorMessage(ex), -1), ex);
         }
 
-        if (parsed.RowCount != 1 || parsed.External != null || parsed.FunctionDefinitions.Count > 0 ||
+        if (parsed.RowCount != 1 || parsed.External != null || parsed.RowOrder != null || parsed.FunctionDefinitions.Count > 0 ||
             parsed.ValueDefinitions.Count > 0 || parsed.ValidationDefinitions.Count > 0 ||
             parsed.Columns.Any(HasSettings))
             throw new FormatException("Enter the cells of one row only, as lines of the form: column = \"value\"");
@@ -344,6 +371,7 @@ public static class GridTomlSerializer
                 model.AddColumn(col, GridColumn.DefaultWidthFor(col));
 
             if (!rowsOnly) model.External = ReadExternal(rootNode);
+            var order = rowsOnly ? null : ReadOrder(rootNode);
 
             foreach (var (name, format, formula, start) in rowsOnly ? new() : ReadColumnSettings(rootNode))
             {
@@ -378,6 +406,13 @@ public static class GridTomlSerializer
                 for (int c = 0; c < colList.Count; c++)
                     values[c] = rowMap.TryGetValue(colList[c], out var value) ? value : string.Empty;
                 model.AddRow(values);
+            }
+
+            // The rows are left as written; whoever takes the model puts them in order (GridModel.ArrangeRows).
+            if (order != null && (model.ColumnCount > 0 || !_lenientDefinitions))
+            {
+                if (model.CheckRowOrder(order) is not { } wrong) model.SetRowOrder(order);
+                else if (!_lenientDefinitions) throw new FormatException("[order]: " + wrong);
             }
             model.EndUpdate();
             return model;
@@ -451,6 +486,58 @@ public static class GridTomlSerializer
             }
 
             return entries;
+        }
+
+        /// <summary>Reads the optional [order] section.</summary>
+        private static TableOrder? ReadOrder(TomlDocumentNode rootNode)
+        {
+            var node = rootNode["order"u8];
+            if (!node.HasValue) return null;
+            if (!node.HasNodeOnly)
+                throw new FormatException("'order' must be a TOML table ([order]) such as: by = [\"Year\", \"Month\"]");
+
+            string[] known = { "by", "separate", "shown", "first", "numbered" };
+            foreach (var entry in node)
+            {
+                string name = entry.Key.TryGetString(out string k) ? k : string.Empty;
+                if (!known.Contains(name) && !_lenientDefinitions)
+                    throw new FormatException($"[order] has no setting called '{name}'. It takes {string.Join(", ", known)}.");
+            }
+
+            string? Text(string key) =>
+                node[Encoding.UTF8.GetBytes(key)] is var n && n.HasValue
+                    ? n.TryGetString(out string value) ? value : throw new FormatException($"[order] {key} must be a string.")
+                    : null;
+
+            // A list, or one column on its own.
+            IReadOnlyList<string> List(string key)
+            {
+                var n = node[Encoding.UTF8.GetBytes(key)];
+                if (!n.HasValue) return Array.Empty<string>();
+                if (n.TryGetArray(out var array))
+                    return array.Select(v => v.TryGetString(out string s)
+                        ? s
+                        : throw new FormatException($"[order] {key} must be a list of column names.")).ToList();
+                return new[] { Text(key)! };
+            }
+
+            string? shown = Text("shown")?.Trim().ToLowerInvariant();
+            if (shown is not (null or "first first" or "last first") && !_lenientDefinitions)
+                throw new FormatException("[order] shown must be \"last first\" (the newest at the top) or be left out.");
+
+            var numbered = node["numbered"u8];
+            bool isNumbered = false;
+            if (numbered.HasValue && !numbered.TryGetBool(out isNumbered) && !_lenientDefinitions)
+                throw new FormatException("[order] numbered must be true or false.");
+
+            return new TableOrder
+            {
+                By = List("by"),
+                Separate = List("separate"),
+                LastFirst = shown == "last first",
+                First = Text("first"),
+                Numbered = isNumbered
+            };
         }
 
         /// <summary>Reads the optional [external] section.</summary>
