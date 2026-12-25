@@ -41,7 +41,7 @@ public sealed partial class GridEditor : Control
     private static readonly Color HeaderActiveColor = Color.FromArgb(214, 228, 247);
     private static readonly Color HeaderTextColor = Theme.MutedText;
     private static readonly Color AccentColor = Theme.Accent;
-    private static readonly Color SelectionColor = Color.FromArgb(173, 214, 255);
+    internal static readonly Color SelectionColor = Color.FromArgb(173, 214, 255);
     private static readonly Color BlockTint = Color.FromArgb(36, Theme.Accent); // over selected cells, whatever their own colour
 
     private const TextFormatFlags BaseText =
@@ -1571,7 +1571,7 @@ public sealed partial class GridEditor : Control
         }
 
         // caret
-        if (_caretVisible && Focused)
+        if (_caretVisible && Focused && !_editingInBar)
         {
             int caretLine = LineIndexOf(_caret);
             if (caretLine >= _editTopLine && caretLine < _editTopLine + capLines)
@@ -1752,6 +1752,10 @@ public sealed partial class GridEditor : Control
             case Keys.PageUp: SelectCell(RowFromCurrent(-page), _curCol); return true;
             case Keys.PageDown: SelectCell(RowFromCurrent(page), _curCol); return true;
             case Keys.Escape: CancelEdit(); return true;
+
+            case Keys.Up or Keys.Down when _editingInBar && StepInBar != null:
+                SetCaret(StepInBar(e.KeyCode == Keys.Up ? -1 : 1), shift);
+                return true;
 
             // Up/Down move between the lines of a multi-line cell; from the first/last line
             // they finish the edit and move to the neighbouring cell.
@@ -1947,6 +1951,7 @@ public sealed partial class GridEditor : Control
         // Click inside the cell that is being edited: move the caret / start a drag-selection.
         if (_editing && row == _curRow && col == _curCol)
         {
+            PutCaretInBar(false);
             SetCaret(IndexFromPoint(e.Location), (ModifierKeys & Keys.Shift) == Keys.Shift);
             _dragSelecting = true;
             return;
@@ -2319,6 +2324,7 @@ public sealed partial class GridEditor : Control
         _caretVisible = !_caretVisible;
         if (_editing && PositionOf(_curRow) >= 0 && _curCol < _colLeft.Length - 1)
             Invalidate(CellRect(_curRow, _curCol));
+        CaretBlinked?.Invoke();
     }
 
     private void ResetBlink()
@@ -2366,6 +2372,7 @@ public sealed partial class GridEditor : Control
     {
         if (_editing == value) return;
         _editing = value;
+        _editingInBar = false;
         _dragSelecting = false;
         _picked = null;
         PickNote = null;

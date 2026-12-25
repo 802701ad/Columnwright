@@ -99,6 +99,7 @@ namespace Exceler
 
             tabPageGrid = new TabPage("Grid") { Padding = new Padding(0) };
             tabPageGrid.Controls.Add(_grid);
+            InitializeFormulaBar(); // right above the column headers
             InitializeOrderBar();
 
             tabPageText = new TabPage("Text") { Padding = new Padding(0) };
@@ -215,6 +216,9 @@ namespace Exceler
                     return true;
                 case Keys.F1:
                     ShowUserGuide();
+                    return true;
+                case Keys.Control | Keys.Shift | Keys.U:
+                    if (!IsTextViewActive) _formulaBar.ToggleExpanded();
                     return true;
                 case Keys.Control | Keys.F:
                     OpenFind();
@@ -1262,6 +1266,7 @@ namespace Exceler
             // Values are cached by the model too, and the panel only redraws a list that differs.
             RefreshFormulasPanel();
             UpdateOrderBar();
+            UpdateFormulaBar();
             RefreshFind();
 
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
@@ -1344,19 +1349,18 @@ namespace Exceler
                 _hint.Text = formulaHint;
         }
 
-        /// <summary>For a formula cell that isn't being edited: the formula, and what went wrong if it shows an error.</summary>
+        /// <summary>
+        /// For a formula cell that isn't being edited: what went wrong if it shows an error, or which other rows it reads. The
+        /// formula itself is in the formula bar.
+        /// </summary>
         private string? FormulaHint(GridModel model)
         {
             int row = _grid.CurrentRow, column = _grid.CurrentColumn;
             if (_grid.IsEditing || !model.IsFormula(row, column)) return null;
 
-            string source = model.GetEffectiveSource(row, column).Replace('\n', ' ');
-            if (model.IsWaiting(row, column)) return $"Not run yet (F9).   Formula: {source}";
-            string? error = model.GetCellError(row, column);
-            if (error == null && LoneColumnHint(model, source) is { } hint) return $"{hint}   Formula: {source}";
-            return error == null
-                ? model.DescribeSources(row, column) is { } reads ? $"{reads}   Formula: {source}" : $"Formula: {source}"
-                : $"{model.GetCell(row, column)}  {error}   (Formula: {source})";
+            if (model.IsWaiting(row, column)) return "Not run yet: choose Data > Run SQL (F9)";
+            if (model.GetCellError(row, column) is { } error) return $"{model.GetCell(row, column)}  {error}";
+            return LoneColumnHint(model, model.GetEffectiveSource(row, column)) ?? model.DescribeSources(row, column);
         }
 
         private static GridModel CreateBlankSheetModel()

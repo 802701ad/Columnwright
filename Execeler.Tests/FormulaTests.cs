@@ -59,6 +59,7 @@ public static class FormulaTests
         RowTests.Run(Check);
         BlockTests.Run(Check);
         FinderTests.Run(Check);
+        TextWrapTests.Run(Check);
         RowViewTests.Run(Check);
         PickTests.Run(Check);
         OrderTests.Run(Check);

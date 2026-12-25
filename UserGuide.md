@@ -49,8 +49,8 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 **Take a two-minute tour:**
 
 1. Open the **Formulas** tab. The blue cells are formulas; the black ones are plain values.
-2. Click a blue cell. The status bar at the bottom shows its formula. Hover over one and a tip shows the formula and its result.
-3. Press **F2** on a blue cell to edit it. As you type inside a function's parentheses, the status bar shows how to call that function.
+2. Click a blue cell. The formula bar above the grid shows its formula. Hover over one and a tip shows the formula and its result.
+3. Press **F2** on a blue cell to edit it, or click in the formula bar. As you type inside a function's parentheses, the status bar shows how to call that function.
 4. Open **Analytics** and click through the columns to see what each analytic function does.
 5. Open **Library**, change a definition (say `Clamp`), then look at **Using the library**: every table that uses the function has changed.
 6. Open the **Text** view (the second tab at the top) on **Custom functions** to see its `[functions]` section.
@@ -69,6 +69,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ [ Grid ]  [ Text ]                                                                 │  view tabs
 │ Order  ↑ Item   Change                                                             │  order bar
+│ Net        =Qty * [Unit price]                                                     │  formula bar
 │ ┌────┬──────────┬──────────┬─────────────┐                                         │
 │ │    │ Item     │ Qty      │ Net       ƒ │                                         │  column headers (ƒ = has formulas)
 │ ├────┼──────────┼──────────┼─────────────┤                                         │
@@ -78,7 +79,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ [Formulas] [Analytics] [Custom functions] [Function reference] [+]                 │  table tabs
 ├────────────────────────────────────────────────────────────────────────────────────┤
-│ Row 1, Net    Formula: =Qty * [Unit price]                                         │  status bar
+│ Row 1, Net                                                                         │  status bar
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -86,9 +87,10 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 - **Run SQL button.** At the end of the menu bar. It runs the `SQL()` formulas, as **F9** does, and is greyed out when the file has none.
 - **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
 - **Order bar (above the grid).** Shows the columns that decide which row of the table comes first, or asks. Rest the pointer on it for a whole sentence. See [The order of the rows](#the-order-of-the-rows).
+- **Formula bar (right above the grid).** The current cell's column and what the cell holds: the formula, where the cell shows its result. Click in it to edit. See [Editing in the formula bar](#editing-in-the-formula-bar).
 - **Table tabs (bottom).** One tab per table in the file. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
-- **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. With several cells selected, it shows their sum, average and count. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
+- **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell shows an error, the hint explains it. With several cells selected, it shows their sum, average and count. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
 - **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validations](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
 
@@ -281,12 +283,21 @@ In a sorted or filtered table you select what you see. Rows that a filter hides 
 - **Delete** or **Backspace** clears the selected cells (when you are not editing). In a selection of several, IDs and "rows that link here" lists stay as they are. A cell that follows its column's formula has nothing to clear, and the status bar says so.
 - While editing, the usual text keys work: arrows, Home/End (start or end of the line), Ctrl+Home/End (start or end of the text), Ctrl+arrows (by word), Shift to select, Ctrl+A to select all, Ctrl+Backspace / Ctrl+Delete to delete a word.
 
+### Editing in the formula bar
+
+The formula bar has room for a formula that is longer than its cell. **Click** in it to put the caret there, drag to select, or double-click a word. It is the same edit as in the cell, so everything works the same way: **Enter**, **Tab** and **Esc**, and clicking cells to [use them in the formula](#picking-cells-instead-of-typing-names).
+
+- **Ctrl+Shift+U**, or the arrow at its right end, makes it several lines tall. **Up** and **Down** then move between the lines.
+- When a cell follows its **column's** formula, what you type changes that one cell only. **Change for the whole column** opens the column's settings instead. A cell that has its own value there offers **Use column formula**.
+- A link cell shows its names. Clicking there opens the list to choose from, as in the cell.
+
 ### Copy, cut and paste
 
 Ctrl+C, Ctrl+X and Ctrl+V work on the selected cells (or on selected text while editing).
 
 - Pasting into another program gives the **displayed** values (for a formula, its result), as a block that a spreadsheet understands.
-- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too. - **Pasting one cell into several** selected ones puts it in all of them.
+- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too.
+- **Pasting one cell into several** selected ones puts it in all of them.
 - **Pasting a block** copied here or from a spreadsheet fills cells to the right and below the current one, adding rows and columns as needed. Each cell is read as if typed, so names in link columns are matched and dates in date columns converted. The `ID` column and "rows that link here" columns are left alone. One **Ctrl+Z** undoes the whole paste.
 
 ### Filling a column
@@ -658,9 +669,9 @@ Dates are numbers, as in Excel: the count of days since 30 December 1899, so 3 J
 - **Colour.** Formula cells are drawn in blue; formula cells that show an error are drawn in red.
 - **ƒ in the header.** A column with at least one formula has a blue **ƒ** in its header (very narrow columns leave it out to keep room for the name). Hover over the header to see how many cells are formulas.
 - **Where the value comes from.** Select a cell whose formula reads another row (`LAG`, `LEAD`, `FIRST`, `LAST`), and the cells it reads get a dashed outline. The status bar names them, even if they are out of sight: `Reads Value and Depreciation of Year 3.`
-- **Status bar.** Select a formula cell and the status bar shows its formula. If it shows an error, the bar gives the error code and an explanation.
+- **Formula bar.** Select a formula cell and the bar above the grid shows its formula. If the cell shows an error, the status bar at the bottom explains it.
 - **Hover tips.** Rest the mouse over a formula cell to see its formula and its result (or the error and why).
-- **Editing.** When you press F2 on a formula cell, you edit the formula as typed, not its result.
+- **Editing.** When you press F2 on a formula cell, or click in the formula bar, you edit the formula as typed, not its result.
 - **Help while you type.** Inside a function's parentheses, the status bar shows how to call it, with the argument you are on in bold:
 
   ```
@@ -1303,6 +1314,8 @@ Total = "Subtotal * (1 + TaxRate)"
 | Enter, Shift+Enter | Move down / up |
 | Tab, Shift+Tab | Next / previous cell |
 | F2, double-click, or just start typing | Edit the cell (in a link cell, choose rows) |
+| Click in the formula bar | Edit the cell there |
+| Ctrl+Shift+U | Make the formula bar taller, or one line again |
 | Shift + any of the keys that move | Select more cells |
 | Ctrl+Space / Shift+Space / Ctrl+A | Select the column / the row / the table |
 | Delete, Backspace | Clear the selected cells |

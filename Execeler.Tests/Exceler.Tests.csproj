@@ -55,6 +55,7 @@
     <Compile Include="RowTests.cs" />
     <Compile Include="BlockTests.cs" />
     <Compile Include="FinderTests.cs" />
+    <Compile Include="TextWrapTests.cs" />
     <Compile Include="RowViewTests.cs" />
     <Compile Include="OrderTests.cs" />
     <Compile Include="PickTests.cs" />

@@ -1,0 +1,70 @@
+using System.ComponentModel;
+
+namespace Exceler;
+
+// What the formula bar needs of the grid. The bar shows the same edit as the cell; the only difference is where the caret is
+// drawn, and that up and down go by the bar's lines.
+public sealed partial class GridEditor
+{
+    private bool _editingInBar;
+
+    internal int CharWidth => _charW;
+    internal int LineHeight => _lineH;
+
+    /// <summary>True while the caret is in the formula bar rather than in the cell.</summary>
+    [Browsable(false)] internal bool EditingInBar => _editing && _editingInBar;
+
+    [Browsable(false)] internal bool CaretShows => _caretVisible && Focused;
+
+    /// <summary>The part of <see cref="EditText"/> that is selected.</summary>
+    [Browsable(false)] internal (int From, int To) EditSelection => (SelStart, SelEnd);
+
+    /// <summary>The caret appeared or disappeared.</summary>
+    internal event Action? CaretBlinked;
+
+    /// <summary>Where the caret goes in the bar, a line up (-1) or down (1).</summary>
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Func<int, int>? StepInBar { get; set; }
+
+    /// <summary>
+    /// What is being typed; otherwise what editing the cell would start with. A link shows names, as in its cell: what is
+    /// stored are IDs, and it is changed by choosing from a list.
+    /// </summary>
+    [Browsable(false)]
+    internal string TextInBar =>
+        _editing ? _text
+        : PicksLink || _model.IsBacklinks(_curCol) ? _model.GetDisplay(_curRow, _curCol)
+        : _model.GetEffectiveSource(_curRow, _curCol);
+
+    /// <summary>Edits the current cell with the caret in the bar. False if it isn't edited as text.</summary>
+    internal bool EditInBar()
+    {
+        Focus();
+        BeginEdit(replace: false);
+        if (!_editing) return false;
+        _arrowsPick = false; // the arrows move the caret that was just placed
+        PutCaretInBar(true);
+        return true;
+    }
+
+    internal void PlaceCaret(int index, bool extend) => SetCaret(index, extend);
+
+    /// <summary>Selects the word, number or run of symbols at a place in the text.</summary>
+    internal void SelectWord(int index)
+    {
+        if (_text.Length == 0) return;
+        int at = Math.Clamp(index, 0, _text.Length - 1), kind = CharClass(_text[at]), end = at + 1;
+        while (at > 0 && CharClass(_text[at - 1]) == kind) at--;
+        while (end < _text.Length && CharClass(_text[end]) == kind) end++;
+        _anchor = at;
+        SetCaret(end, true);
+    }
+
+    private void PutCaretInBar(bool inBar)
+    {
+        if (_editingInBar == inBar) return;
+        _editingInBar = inBar;
+        Invalidate();
+        CaretBlinked?.Invoke();
+    }
+}

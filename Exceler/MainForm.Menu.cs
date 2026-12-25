@@ -99,7 +99,9 @@ namespace Exceler
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),
                 Item("&Text", () => PerspectiveTabs.SelectedTab = tabPageText),
                 new ToolStripSeparator(),
-                Item("&Formulas Panel", () => _formulasPanel.Expanded = !_formulasPanel.Expanded, "F4", Open));
+                Item("&Formulas Panel", () => _formulasPanel.Expanded = !_formulasPanel.Expanded, "F4", Open),
+                Item("Expand Formula &Bar", () => _formulaBar.ToggleExpanded(), "Ctrl+Shift+U", InGrid));
+            view.DropDownOpening += (_, _) => ((ToolStripMenuItem)view.DropDownItems[^1]).Checked = _formulaBar.IsExpanded;
 
             var help = DropDown("&Help",
                 Item("&User Guide", ShowUserGuide, "F1"));

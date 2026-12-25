@@ -56,6 +56,8 @@ Exceler/                          the application project
 ├── SheetTabBar.cs                 the table tabs along the bottom                               (~770)
 ├── SqlQueryDialog.cs              "Query with SQL" window                                          (~420)
 ├── InputDialog.cs                 small prompt dialog with validation
+├── GridEditor.Bar.cs              what the formula bar needs of the grid
+├── MainForm.FormulaBar.cs         the formula bar, and its link about the column's formula
 ├── MainForm.Find.cs               Ctrl+F in both views
 ├── MainForm.Order.cs              the order bar: choosing a table's order, asking for it, arranging before a save
 ├── OrderDialog.cs                 choosing one table's order; SaveOrdersDialog lists the tables without one
@@ -80,6 +82,7 @@ Exceler/                          the application project
 │   ├── Finder.cs                  what Ctrl+F finds in a table or in text
 │   ├── GridColumn.cs              record: header + width + format
 │   │   ├── ColumnFormat.cs            how a column is shown, and how typed dates are read
+│   ├── TextWrap.cs                the lines of the formula bar, and finding a place in them
 │   ├── TextLines.cs               line counting / newline normalising helpers
 │   ├── CellChangedEventArgs.cs
 │   ├── StructureChangedEventArgs.cs
@@ -115,6 +118,7 @@ Exceler/                          the application project
     ├── Theme.cs                   colours and the monospace font
     ├── AiRequestBar.cs            the request box, Ask AI and Copy Prompt, shared by the AI windows
     ├── FindBar.cs                 the line above the table tabs that Ctrl+F opens
+    ├── FormulaBar.cs              the line above the column headers with what the current cell holds
     ├── OrderBar.cs                the line above the grid about the table's order
     ├── ValidationBanner.cs        the red banner over a table that fails its validations
     ├── FormulasPanel.cs           the collapsible panel of values, functions and validations
@@ -545,7 +549,7 @@ The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* view
 * `CommitActiveViewToModel`, `TryCommitAndGetActiveModel` and `SyncTextToModelIfDirty` make sure whichever view is active is flushed to the model before operations that need it (save, add column, run SQL).
 * Column commands (`PromptAndInsertColumn`, `PromptAndRenameColumn`, `DropColumn`) validate names, then call the model inside `RunReversibly`. `DropColumn` warns about formulas that refer to the column.
 * **The order of a table** (`MainForm.Order.cs`). `UpdateOrderBar` shows `OrderStatus.Of(model)` in the `OrderBar` above the grid: a row of `OrderPart`s (labels, columns with an arrow, notes, links), kept short because it is always in sight; sentences go in the tip. `AskForOrder` opens the `OrderDialog` once per table when a formula that goes by the rows is entered; `PutTablesInOrder` asks for the rest before a save. Once the order is settled the same bar suggests validations (see [Validations](#validations)). Another program's own file, saved in place, is left alone. Declaring goes through `RunReversibly`.
-* **Status bar.** `UpdateStatusText` sets the position and hint (formula source or error for a formula cell). `UpdateStatus` additionally asks `FormulaHelp.Describe` while a cell is being edited and shows the result with `ShowHelp`: three adjacent labels (before / **active** / after) because one label can't mix fonts.
+* **Status bar.** `UpdateStatusText` sets the position and hint (for a formula cell, its error or the rows it reads; the formula is in the formula bar). `UpdateStatus` additionally asks `FormulaHelp.Describe` while a cell is being edited and shows the result with `ShowHelp`: three adjacent labels (before / **active** / after) because one label can't mix fonts.
 
 ### `GridEditor`
 
@@ -555,6 +559,7 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Painting.** Only visible rows and columns are drawn. Formula cells use `Theme.FormulaText`, error cells `Theme.ErrorText`; a column with formulas gets an `ƒ` in its header (`GetFormulaCount`).
 * **Several cells** (`GridEditor.Selection.cs`). A block around the current cell, as two corners in *positions* on the screen, so a sorted or filtered table never has a hidden row in it. The current cell stays the one that is typed into. `SelectCell` lets go of the block, and so does anything that changes how many rows show, their order, or the columns; `MoveTo(keepBlock)` is how Enter and Tab stay inside. What is done to it takes a list of table rows and is in `Model/GridModel.Block.cs` (`ClearCells`, `FillCells`, `Summarize`, `RemoveRows` / `RestoreRows`). `SelectionChanged` updates only the status text.
 * **The current cell and editing.** One current cell. The *in-cell editor* is also hand-drawn: `_text`, `_caret`, `_anchor`, scrolling inside the cell, multi-line support. `AfterCaretMoved()` is the single place all text and caret changes funnel through; it raises `EditTextChanged`.
+* **The formula bar** (`UI/FormulaBar.cs`, `GridEditor.Bar.cs`) is a second view of this editing, not an editor: it paints `EditText`, the selection and the caret, and passes clicks on (`EditInBar`, `PlaceCaret`). It never takes the focus, because the grid commits when it loses it, and so every key, picking cells and undo work without code of their own. `_editingInBar` only says where the caret is drawn, and that Up and Down go by the bar's lines (`StepInBar`).
 * **Source cells.** The cells that the selected formula reads in other rows are outlined (`GridModel.SourcesOf`). The rows come from the vectors the results came from (`AnalyticVector.SourceOf`), so the outline can't disagree with the value. This, the "Calculated by / Shown by" of the order bar and the blue row numbers exist because the grid may show the rows in another order than formulas go through them.
 * **New tables** have columns `Column1` to `Column10`, not letters, which would suggest addresses. `ExternalPull.IsPlaceholder` recognises them (and the `A` to `J` of older files) so that a first pull can replace them.
 * **Picking cells.** While a formula is typed, a click (`TryPick`) or an arrow key (`PickNeighbour`) writes a cell's name. `FormulaHelp.FindPick` says whether a name can go at the caret, and `GridModel.PickFor` what to write, counting rows as `LAG` does in the declared order. `_picked` remembers the text written, so that the next pick replaces it; any other change of text or caret ends that.
