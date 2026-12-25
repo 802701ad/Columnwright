@@ -133,7 +133,7 @@ Exceler.Core/                     the library project: no Windows Forms, so the 
     ├── FunctionLibrary.cs         the shared "Library" table: rows -> functions for every table
     └── SampleTables.cs            the example tables, and the 71-function sample library
 
-Execeler.Tests/                   the test project (the folder name is misspelled)
+Exceler.Tests/                    the test project
 ├── Exceler.Tests.csproj           refers to Exceler.Core; compiles every .cs file in the folder
 ├── FormulaTests.cs                Main, which runs every test class; engine, catalog, help, samples, model
 └── ...Tests.cs                    one class per area, such as SqlTests and PersistenceTests
@@ -671,7 +671,7 @@ Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an
 
 ## 15. Tests
 
-`Execeler.Tests/` is a console project (no test framework needed) that refers to `Exceler.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once `FormulaTests.Main` calls it. From the `Execeler.Tests` folder:
+`Exceler.Tests/` is a console project (no test framework needed) that refers to `Exceler.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once `FormulaTests.Main` calls it. From the `Exceler.Tests` folder:
 
 ```
 dotnet run
