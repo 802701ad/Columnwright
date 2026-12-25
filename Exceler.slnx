@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="Exceler/Exceler.csproj" />
+  <Project Path="Exceler.Core/Exceler.Core.csproj" />
   <Project Path="Execeler.Tests/Exceler.Tests.csproj" />
 </Solution>

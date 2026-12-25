@@ -1,74 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Tests for the formula engine, the function catalog, the sample tables and the table model. These files have no UI or database dependencies,
-    so they are compiled straight from the app project (no copies):
+    Tests for Exceler.Core: the formula engine, the table model, storage and the rest of Data. Every .cs file in this
+    folder is compiled; a new test class also needs a line in FormulaTests.Main.
 
         dotnet run        (run it from this folder)
-
-    This folder deliberately sits beside the app project, not inside it, so the app's own build never sees it.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Exceler\Model\**\*.cs" Link="Model\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="..\Exceler\Data\TableEntry.cs" Link="Data\TableEntry.cs" />
-    <Compile Include="..\Exceler\Data\SampleTables.cs" Link="Data\SampleTables.cs" />
-    <Compile Include="..\Exceler\Data\FunctionLibrary.cs" Link="Data\FunctionLibrary.cs" />
-    <Compile Include="..\Exceler\Data\RowOrders.cs" Link="Data\RowOrders.cs" />
-    <Compile Include="..\Exceler\Data\SqliteTableStore.cs" Link="Data\SqliteTableStore.cs" />
-    <Compile Include="..\Exceler\Data\TomlArchiveStore.cs" Link="Data\TomlArchiveStore.cs" />
-    <Compile Include="..\Exceler\Data\SqlExecution.cs" Link="Data\SqlExecution.cs" />
-    <Compile Include="..\Exceler\Data\WorkbookExport.cs" Link="Data\WorkbookExport.cs" />
-    <Compile Include="..\Exceler\Data\AiEdits.cs" Link="Data\AiEdits.cs" />
-    <Compile Include="..\Exceler\Data\AiGuide.cs" Link="Data\AiGuide.cs" />
-    <Compile Include="..\Exceler\Data\ValueDatabase.cs" Link="Data\ValueDatabase.cs" />
-    <Compile Include="..\Exceler\Data\Reports.cs" Link="Data\Reports.cs" />
-    <Compile Include="..\Exceler\Data\DataDictionary.cs" Link="Data\DataDictionary.cs" />
-    <Compile Include="..\Exceler\Data\SqlAssistant.cs" Link="Data\SqlAssistant.cs" />
-    <Compile Include="..\Exceler\Data\ValidationAssistant.cs" Link="Data\ValidationAssistant.cs" />
-    <Compile Include="..\Exceler\Data\FeedReader.cs" Link="Data\FeedReader.cs" />
-    <Compile Include="..\Exceler\Data\ExternalPull.cs" Link="Data\ExternalPull.cs" />
-    <Compile Include="..\Exceler\Data\Exchange.cs" Link="Data\Exchange.cs" />
-    <Compile Include="..\Exceler\Data\FeedTransform.cs" Link="Data\FeedTransform.cs" />
-    <Compile Include="..\Exceler\Data\TransformAssistant.cs" Link="Data\TransformAssistant.cs" />
-    <Compile Include="ExternalTests.cs" />
-    <Compile Include="..\Exceler\GridTomlSerializer.cs" Link="GridTomlSerializer.cs" />
-    <Compile Include="ReportTests.cs" />
-    <Compile Include="AiTests.cs" />
-    <Compile Include="SqlAssistantTests.cs" />
-    <Compile Include="ValidationAssistantTests.cs" />
-    <Compile Include="ValidationGuessTests.cs" />
-    <Compile Include="RecentFilesTests.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)..\Exceler\Data\RecentFiles.cs" Link="Data\RecentFiles.cs" />
-    <Compile Include="FormulaTests.cs" />
-    <Compile Include="SqlTests.cs" />
-    <Compile Include="PersistenceTests.cs" />
-    <Compile Include="ValueTests.cs" />
-    <Compile Include="DefinitionTests.cs" />
-    <Compile Include="RowTests.cs" />
-    <Compile Include="BlockTests.cs" />
-    <Compile Include="FinderTests.cs" />
-    <Compile Include="TextWrapTests.cs" />
-    <Compile Include="RowViewTests.cs" />
-    <Compile Include="OrderTests.cs" />
-    <Compile Include="PickTests.cs" />
-    <Compile Include="CaseTests.cs" />
-    <Compile Include="ColumnTests.cs" />
-    <Compile Include="LinkTests.cs" />
-    <Compile Include="RelationalTests.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)..\Exceler\Data\CsvImport.cs" Link="Data\CsvImport.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
-    <Reference Include="..\Exceler\bin\Debug\net10.0-windows\CsToml.dll" />
+    <ProjectReference Include="..\Exceler.Core\Exceler.Core.csproj" />
   </ItemGroup>
 
 </Project>

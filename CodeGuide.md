@@ -30,7 +30,8 @@ A map of the code for someone who is about to change it. It explains how the pie
 |---|---|
 | **What it is** | A Windows desktop editor for SQLite databases, with spreadsheet-style formulas |
 | **Language / UI** | C#, Windows Forms, owner-drawn grid |
-| **Target** | `net10.0-windows`, nullable reference types on, implicit usings on |
+| **Projects** | `Exceler` (the window, `net10.0-windows`), `Exceler.Core` (model, formulas and data, plain `net10.0`), and the tests |
+| **Settings** | Nullable reference types on, implicit usings on |
 | **NuGet packages** | `CsToml` 1.8.6 (TOML parsing), `System.Data.SQLite.Core` 1.0.119 (SQLite) |
 | **Namespace** | `Exceler` for every file |
 | **Size** | About 9,900 lines in the app, of which about 3,500 are the formula engine |
@@ -46,8 +47,10 @@ Three ideas explain most of the design:
 
 ## 2. Repository layout
 
+Elsewhere in this guide, paths that start with `Model/` or `Data/` are in `Exceler.Core/`; other paths are in `Exceler/`.
+
 ```
-Exceler/                          the application project
+Exceler/                          the application project: everything with a user interface
 ├── Program.cs                     entry point
 ├── MainForm.cs                    the window: menu, tabs,   status bar, file lifecycle        (~1,060 lines)
 ├── MainForm.Menu.cs               the menu bar
@@ -66,7 +69,19 @@ Exceler/                          the application project
 ├── RowTextDialog.cs               the one-row text editor
 ├── CellTextDialog.cs              one cell in a window, for a long text or formula
 ├── ColumnContextMenuEventArgs.cs  event data for the grid's right-click menu
-├── GridTomlSerializer.cs          Text view <-> GridModel, using CsToml                         (~295)
+│
+└── UI/
+    ├── Theme.cs                   colours and the monospace font
+    ├── AiRequestBar.cs            the request box, Ask AI and Copy Prompt, shared by the AI windows
+    ├── FindBar.cs                 the line above the table tabs that Ctrl+F opens
+    ├── FormulaBar.cs              the line above the column headers with what the current cell holds
+    ├── OrderBar.cs                the line above the grid about the table's order
+    ├── ValidationBanner.cs        the red banner over a table that fails its validations
+    └── FormulasPanel.cs           the collapsible panel of values, functions and validations
+                                   (with ../DefinitionDialog.cs, ../MainForm.Formulas.cs, ../MainForm.Values.cs)
+
+Exceler.Core/                     the library project: no Windows Forms, so the tests can use it
+├── Exceler.Core.csproj            holds the NuGet packages; shows its internals to the app and the tests
 │
 ├── Model/                         no UI, no storage: unit-testable
 │   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
@@ -109,28 +124,19 @@ Exceler/                          the application project
 │       ├── FunctionCatalog.cs     documentation for every function; "did you mean"
 │       └── FormulaHelp.cs         signature help: which call is the caret in; where a picked cell can go
 │
-├── Data/
-│   ├── SqliteTableStore.cs        load / save / snapshot a set of tables as a SQLite file       (~370)
-│   ├── SqlExecution.cs            answers the SQL() queries, step by step
-│   ├── RowOrders.cs               puts the rows of all tables in order (after loading, a pull, AI edits)
-│   ├── TableEntry.cs              record: table name + GridModel
-│   ├── FunctionLibrary.cs         the shared "Library" table: rows -> functions for every table
-│   └── SampleTables.cs            the example tables, and the 71-function sample library
-│
-└── UI/
-    ├── Theme.cs                   colours and the monospace font
-    ├── AiRequestBar.cs            the request box, Ask AI and Copy Prompt, shared by the AI windows
-    ├── FindBar.cs                 the line above the table tabs that Ctrl+F opens
-    ├── FormulaBar.cs              the line above the column headers with what the current cell holds
-    ├── OrderBar.cs                the line above the grid about the table's order
-    ├── ValidationBanner.cs        the red banner over a table that fails its validations
-    ├── FormulasPanel.cs           the collapsible panel of values, functions and validations
-    │                              (with ../DefinitionDialog.cs, ../MainForm.Formulas.cs, ../MainForm.Values.cs)
+└── Data/                          reading and writing: files, SQL, external sources, AI
+    ├── GridTomlSerializer.cs      Text view <-> GridModel, using CsToml
+    ├── SqliteTableStore.cs        load / save / snapshot a set of tables as a SQLite file       (~370)
+    ├── SqlExecution.cs            answers the SQL() queries, step by step
+    ├── RowOrders.cs               puts the rows of all tables in order (after loading, a pull, AI edits)
+    ├── TableEntry.cs              record: table name + GridModel
+    ├── FunctionLibrary.cs         the shared "Library" table: rows -> functions for every table
+    └── SampleTables.cs            the example tables, and the 71-function sample library
 
-Exceler.Tests/                    beside the app project, not inside it
-├── Exceler.Tests.csproj          compiles Model/** and two Data files straight from the app
-├── FormulaTests.cs                ~590 checks: engine, catalog, help, samples, model
-└── SqlTests.cs                    SQL() cells and execution (uses a real in-memory SQLite)
+Execeler.Tests/                   the test project (the folder name is misspelled)
+├── Exceler.Tests.csproj           refers to Exceler.Core; compiles every .cs file in the folder
+├── FormulaTests.cs                Main, which runs every test class; engine, catalog, help, samples, model
+└── ...Tests.cs                    one class per area, such as SqlTests and PersistenceTests
 ```
 
 ---
@@ -158,7 +164,7 @@ Exceler.Tests/                    beside the app project, not inside it
                          └───────────────────────┘
 ```
 
-**Dependencies point downwards.** The model knows nothing about Windows Forms, SQLite or TOML. The persistence classes know the model. The UI knows everything. That is why the engine and the model can be unit-tested in a plain console project.
+**Dependencies point downwards.** The model knows nothing about Windows Forms, SQLite or TOML. The persistence classes know the model. The UI knows everything. The compiler enforces the line between the UI and the rest: the model and persistence layers are the `Exceler.Core` project, which has no Windows Forms and can't refer to the app. The line between model and persistence is a convention, as both are in that project. This is why everything below the UI can be tested in a plain console project.
 
 ---
 
@@ -518,7 +524,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
 * **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save and after applying edited text (`RefreshTextViewInPlace` then shows the new IDs without moving the caret from its row); loading, opening the Text view and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
-### TOML: `GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
+### TOML: `Data/GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
 
 * **Column formats are display and entry only.** `GridModel.GetDisplay` is for the grid; `GetCell` (formulas, SQL, saving, export) stays unformatted. `GridModel.ShowsNumber` decides what is drawn on the right: what formulas take as a number, and dates in a date column. `ColumnFormat.ToStored` runs only where the user types or pastes into the grid. Nothing is validated.
 * **Writing** is hand-rolled: optional `[columns]`, `[order]`, `[functions]`, `[values]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
@@ -665,13 +671,13 @@ Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an
 
 ## 15. Tests
 
-`Exceler.Tests/` is a console project (no test framework needed; it references `System.Data.SQLite.Core` for `SqlTests.cs`, and also compiles `Data/SqliteTableStore.cs` and `Data/SqlExecution.cs`). It compiles `Model/**` and `Data/TableEntry.cs` + `Data/SampleTables.cs` **straight from the app project**, so it always tests the real code. From the `Exceler.Tests` folder:
+`Execeler.Tests/` is a console project (no test framework needed) that refers to `Exceler.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once `FormulaTests.Main` calls it. From the `Execeler.Tests` folder:
 
 ```
 dotnet run
 ```
 
-It prints failures with expected/actual values and a total (about 620 checks, and exit code 1 if any fail). It compiles `Data/TableEntry.cs`, `SampleTables.cs` and `FunctionLibrary.cs` as well as `Model/**`. It covers:
+It prints failures with expected/actual values and a total (and exit code 1 if any fail). It covers:
 
 | Area | Examples |
 |---|---|
@@ -693,7 +699,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 | Table order | arranging, numbering, formulas following it (400 random tables give the same results however they are stored), guessing, the bar's texts, saving, pulls and AI edits |
 | Library | every sample library entry is valid, every example gives its stated result, and sharing: borrow, override, edit, add, break, remove |
 
-**Not covered by the repository's tests:** the Windows Forms code, saving and loading in `SqliteTableStore`, and `GridTomlSerializer`. During development the storage code was exercised against a real SQLite engine and the real CsToml library (round trips, the metadata table, snapshots, error handling); the UI code was checked by reading it and by parsing it. A natural next step is to test `SqliteTableStore` saving and `GridTomlSerializer` there too.
+**Not covered by the repository's tests:** the Windows Forms code in `Exceler`. Logic that is worth testing belongs in `Exceler.Core`.
 
 ---
 
