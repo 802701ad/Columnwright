@@ -134,7 +134,7 @@ internal sealed class FormulasPanel : UserControl
                 new PanelItem(FormulaKind.Values, v.Name),
                 new[] { v.Name, v.Display, OneLine(v.Formula) },
                 Lines($"{v.Name} = {v.Formula}", v.Error ?? v.Display, v.Warning),
-                v.Error != null ? Theme.ErrorText : v.Warning != null ? SystemColors.GrayText : null)));
+                v.Waiting ? Theme.WaitingText : v.Error != null ? Theme.ErrorText : v.Warning != null ? SystemColors.GrayText : null)));
         }
 
         if (!_functions.SequenceEqual(functions))

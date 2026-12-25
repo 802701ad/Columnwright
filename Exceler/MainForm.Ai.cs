@@ -34,14 +34,14 @@ namespace Exceler
                 Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*",
                 DefaultExt = "txt",
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = (_currentFilePath != null ? Path.GetFileNameWithoutExtension(_currentFilePath) : "workbook") + "-for-ai.txt"
+                FileName = (_currentFilePath != null ? Path.GetFileNameWithoutExtension(_currentFilePath) : "Untitled") + "-for-ai.txt"
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
             try
             {
                 File.WriteAllText(dialog.FileName, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                _hint.Text = "Exported. Save the workbook too, so the row IDs stay the same.";
+                _hint.Text = "Exported. Save the file too, so the row IDs stay the same.";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -63,10 +63,10 @@ namespace Exceler
             if (text.Length <= WorkbookExport.LargeExport) return text;
 
             var answer = MessageBox.Show(this,
-                $"The whole workbook is {text.Length:N0} characters (roughly {text.Length / 4:N0} tokens), which may be too big for a chat.\n\n" +
+                $"The whole file is {text.Length:N0} characters (roughly {text.Length / 4:N0} tokens), which may be too big for a chat.\n\n" +
                 $"Yes: include only the first {WorkbookExport.SampleRows} rows of each table (the Library stays whole).\n" +
                 "No: include everything.",
-                "Large workbook", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                "Large file", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
             return answer switch
             {
                 DialogResult.Yes => WorkbookExport.Build(tables, WorkbookExport.SampleRows),

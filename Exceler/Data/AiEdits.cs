@@ -274,7 +274,7 @@ internal static class AiEdits
                 {
                     int column = FindColumn(name, model, Required("column"));
                     if (model.ColumnCount <= 1) throw new EditException("A table must keep at least one column.");
-                    Changes.Add($"{name}: drop column {model.Columns[column].Header}");
+                    Changes.Add($"{name}: delete column {model.Columns[column].Header}");
                     model.RemoveColumn(column);
                     break;
                 }

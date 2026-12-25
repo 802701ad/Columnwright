@@ -3,8 +3,9 @@ using System.Security.Cryptography;
 namespace Exceler;
 
 /// <summary>
-/// The "ID" column every table is given when it is saved or moved between the grid and text views. Its values are random
-/// (version 4) GUIDs drawn from the cryptographic random number generator, so they are neither sequential nor guessable.
+/// The "ID" column every table is given when it is saved, when text is applied to it in the Text view, or when something
+/// links to it. Its values are random (version 4) GUIDs drawn from the cryptographic random number generator, so they are
+/// neither sequential nor guessable.
 /// </summary>
 public static class RowIds
 {

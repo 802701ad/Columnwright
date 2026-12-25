@@ -155,7 +155,7 @@ internal static class SampleTables
         (string Product, string Cost, string Price, string Note)[] products =
         {
             ("Widget", "4.20", "9.99", "Margin, Tier and WithVat are custom functions defined for this table."),
-            ("Gadget", "15.00", "24.50", "Open the TOML view to see them in the [functions] section, where you can edit them or add your own."),
+            ("Gadget", "15.00", "24.50", "Open the Text view to see them in the [functions] section, where you can edit them or add your own."),
             ("Sprocket", "3.10", "7.25", "A definition reads: parameters => expression. For example: price, cost => (price - cost) / price"),
             ("Flange", "1.10", "1.80", "A function body can only use its own parameters (price, cost), and may call other functions."),
             ("Bracket", "9.50", "15.00", ""),

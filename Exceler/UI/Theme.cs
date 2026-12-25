@@ -23,14 +23,21 @@ internal static class Theme
     /// <summary>The result of a formula cell.</summary>
     public static readonly Color FormulaText = Color.FromArgb(0, 90, 158);
 
-    /// <summary>A formula cell that shows an error (#NAME?, #DIV/0!, #CYCLE!, ...).</summary>
     public static readonly Color ViewRowNumber = Color.FromArgb(0, 90, 190); // while sorted or filtered, as spreadsheets do
+
+    /// <summary>A formula cell that shows an error (#NAME?, #DIV/0!, #CYCLE!, ...).</summary>
     public static readonly Color ErrorText = Color.FromArgb(192, 0, 0);
+
+    /// <summary>A formula cell whose query has not been run yet (#SQL?): nothing is wrong, so it isn't red.</summary>
+    public static readonly Color WaitingText = Color.FromArgb(112, 117, 122);
 
     /// <summary>A cell that does not follow its column's formula.</summary>
     public static readonly Color ExceptionBack = Color.FromArgb(255, 241, 204);
 
     public static readonly Color ExceptionMark = Color.FromArgb(214, 124, 0);
+
+    /// <summary>A cell with the text that Find is looking for.</summary>
+    public static readonly Color FoundBack = Color.FromArgb(255, 235, 100);
 
     /// <summary>The header and cells of the reserved Name column.</summary>
     public static readonly Color NameHeaderBack = Color.FromArgb(94, 53, 177);
@@ -47,6 +54,6 @@ internal static class Theme
     /// <summary>The validation banner, and the row numbers of rows that break a validation.</summary>
     public static readonly Color ValidationBack = Color.FromArgb(196, 0, 0);
 
-    /// <summary>The fixed-pitch font used for cell text and the TOML view (the cell editor assumes monospace).</summary>
+    /// <summary>The fixed-pitch font used for cell text and the Text view (the cell editor assumes monospace).</summary>
     public static Font CreateMonoFont() => new(MonoFontFamily, MonoFontSize);
 }

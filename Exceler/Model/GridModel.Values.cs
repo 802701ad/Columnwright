@@ -1,7 +1,11 @@
 namespace Exceler;
 
 /// <summary>A named value of a table as it is shown: its formula, its result and, if that is an error, why.</summary>
-internal sealed record ValueResult(string Name, string Formula, string Display, string? Error, string? Warning);
+internal sealed record ValueResult(string Name, string Formula, string Display, string? Error, string? Warning)
+{
+    /// <summary>True if a query it depends on has not been run yet, which is not an error.</summary>
+    public bool Waiting => Error != null && Display == FormulaErrors.SqlWaiting;
+}
 
 // Named values: formulas that belong to the table as a whole rather than to a row (Subtotal = COLUMN_SUM(Amount),
 // TaxRate = 0.08). They may use each other, LookupByID, SQL() and totals of columns; row formulas and validations may

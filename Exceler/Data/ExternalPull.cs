@@ -105,7 +105,7 @@ internal static class ExternalPull
         if (!Path.IsPathFullyQualified(location))
         {
             if (databaseFolder == null)
-                throw new IOException("Save the workbook first: a relative path starts from the database's folder.");
+                throw new IOException("Save this file first: a relative path starts from its folder.");
             location = Path.Combine(databaseFolder, location);
         }
         var file = new FileInfo(Path.GetFullPath(location));

@@ -15,6 +15,7 @@ internal static class BlockTests
         ClearLinks();
         Fill();
         Totals();
+        Waiting();
         Copy();
         Delete();
         DeleteShown();
@@ -132,6 +133,20 @@ internal static class BlockTests
         var small = Sheet(new[] { "n" }, new[] { "0.00001" }, new[] { "1e300" });
         Check("sum: very small", small.Summarize(new[] { 0 }, 0, 0).Describe(Us), "Sum: 1E-05   Average: 1E-05   Count: 1");
         Check("sum: very large", small.Summarize(new[] { 1 }, 0, 0).Describe(Us), "Sum: 1E+300   Average: 1E+300   Count: 1");
+    }
+
+    private static void Waiting()
+    {
+        var m = Sheet(new[] { "Qty", "Asked", "Uses" }, new[] { "2", "=SQL(\"SELECT ?\", Qty)", "=Asked * 2" }, new[] { "3", "=1/0", "" });
+        string Told(int from, int to, int left, int right) => m.Summarize(Rows(from, to), left, right).Describe(Us);
+        Check("waiting: a query, and what uses it", $"{m.IsWaiting(0, 1)} {m.IsWaiting(0, 2)}", "True True");
+        Check("waiting: not numbers, errors or blanks", $"{m.IsWaiting(0, 0)} {m.IsWaiting(1, 1)} {m.IsWaiting(1, 2)}", "False False False");
+        Check("waiting: not counted as errors", Told(0, 0, 0, 2), "Sum: 2   Average: 2   Count: 3   2 not run yet (F9)");
+        Check("waiting: beside an error", Told(0, 1, 1, 1), "Count: 2   1 error   1 not run yet (F9)");
+        m.SetCell(1, 2, "#SQL?");
+        Check("waiting: typed text is only text", m.IsWaiting(1, 2), false);
+        SqlExecution.Run(new[] { new TableEntry("T", m) });
+        Check("waiting: not after running", Told(0, 0, 0, 2), "Sum: 8   Average: 2.6667   Count: 3");
     }
 
     private static void Copy()

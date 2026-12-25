@@ -38,7 +38,7 @@ A map of the code for someone who is about to change it. It explains how the pie
 
 Three ideas explain most of the design:
 
-1. **A cell stores what the user typed.** A cell whose text starts with a single `=` is a formula; everything else is plain text. Nothing is re-encoded when saving or loading, so the SQLite file and the TOML view hold exactly the typed text.
+1. **A cell stores what the user typed.** A cell whose text starts with a single `=` is a formula; everything else is plain text. Nothing is re-encoded when saving or loading, so the SQLite file and the Text view hold exactly the typed text.
 2. **The model has no UI and no storage code.** `GridModel` is plain data plus the formula engine. The grid control, the SQLite store and the TOML serializer all talk to it through a small API.
 3. **Results are computed on demand and cached.** Formulas are parsed once per distinct text, evaluated per row when a row is first needed, and re-evaluated when something they could depend on changes.
 
@@ -56,6 +56,7 @@ Exceler/                          the application project
 ├── SheetTabBar.cs                 the table tabs along the bottom                               (~770)
 ├── SqlQueryDialog.cs              "Query with SQL" window                                          (~420)
 ├── InputDialog.cs                 small prompt dialog with validation
+├── MainForm.Find.cs               Ctrl+F in both views
 ├── MainForm.Order.cs              the order bar: choosing a table's order, asking for it, arranging before a save
 ├── OrderDialog.cs                 choosing one table's order; SaveOrdersDialog lists the tables without one
 ├── MainForm.Rows.cs               inserting rows, and editing a row as text
@@ -76,6 +77,7 @@ Exceler/                          the application project
 │   ├── OrderStatus.cs             what the order bar says and offers
 │   ├── SortKey.cs                 what a cell counts as when ordering; month and weekday names
 │   ├── GridModel.RowOrder.cs      which columns may build on themselves; what goes by table order
+│   ├── Finder.cs                  what Ctrl+F finds in a table or in text
 │   ├── GridColumn.cs              record: header + width + format
 │   │   ├── ColumnFormat.cs            how a column is shown, and how typed dates are read
 │   ├── TextLines.cs               line counting / newline normalising helpers
@@ -112,6 +114,7 @@ Exceler/                          the application project
 └── UI/
     ├── Theme.cs                   colours and the monospace font
     ├── AiRequestBar.cs            the request box, Ask AI and Copy Prompt, shared by the AI windows
+    ├── FindBar.cs                 the line above the table tabs that Ctrl+F opens
     ├── OrderBar.cs                the line above the grid about the table's order
     ├── ValidationBanner.cs        the red banner over a table that fails its validations
     ├── FormulasPanel.cs           the collapsible panel of values, functions and validations
@@ -233,7 +236,7 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 ### Run SQL
 
-`SQL()` is an ordinary function that never runs anything while calculating. `FormulaEvaluator.EvalSql` builds a `SqlStatement` and hands it to an `ISqlHost` (the row scope), which asks `TableLinks.Sql` (`SqlResults`): either the stored answer comes back as a normal value, or the query is noted as waiting and the result is `#SQL?`. Answers are keyed by step, text and typed parameter values, live only in memory, and are cleared when another document is loaded. `STEP` is parsed like `BY`, only inside `SQL(` (`FormulaSyntax.IsStepKeyword`).
+`SQL()` is an ordinary function that never runs anything while calculating. `FormulaEvaluator.EvalSql` builds a `SqlStatement` and hands it to an `ISqlHost` (the row scope), which asks `TableLinks.Sql` (`SqlResults`): either the stored answer comes back as a normal value, or the query is noted as waiting and the result is `#SQL?`. To the evaluator that is an error value; what is shown asks `GridModel.IsWaiting` (or `ValueResult.Waiting`) first, so that it is gray and not counted with the errors. Answers are keyed by step, text and typed parameter values, live only in memory, and are cleared when another document is loaded. `STEP` is parsed like `BY`, only inside `SQL(` (`FormulaSyntax.IsStepKeyword`).
 
 `SqlExecution.Run` writes nothing to the models:
 
@@ -451,7 +454,7 @@ Arguments of an expanded function are evaluated lazily and once per use, which i
 
 ### The shared library
 
-`Data/FunctionLibrary.cs`. A table named `Library` (`FunctionLibrary.TableName`, matched ignoring case and surrounding spaces) with columns `Function` and `Definition` defines functions for every table. It is an **ordinary table**: nothing about it is special in storage, in the TOML view, or in the grid, which is why no new persistence was needed.
+`Data/FunctionLibrary.cs`. A table named `Library` (`FunctionLibrary.TableName`, matched ignoring case and surrounding spaces) with columns `Function` and `Definition` defines functions for every table. It is an **ordinary table**: nothing about it is special in storage, in the Text view, or in the grid, which is why no new persistence was needed.
 
 * `FunctionLibrary.Read(model)` turns rows that have both a name and a definition into `(name, definition)` pairs (reading *source* text, so a definition is never evaluated).
 * `FunctionLibrary.Apply(tables)` reads the library table, if there is one, and gives the result to every table (the library table included, so its own examples work) through `GridModel.SetSharedFunctionDefinitions`, which rebuilds that table's function table (own definitions first, then shared ones they don't override) and recalculates only if the shared set actually changed.
@@ -503,7 +506,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
 * **Other programs' databases.** A file written from scratch gets `PRAGMA application_id` `0x584C5253`. `IsExcelerFile` accepts that mark or the `.xlrs` / `.xlrz` extension; for anything else `MainForm.Foreign.cs` warns on open and asks before saving in place. Saving in place never adds the mark.
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
-* **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save, when rendering the Text view and after applying edited text; loading and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
+* **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save and after applying edited text (`RefreshTextViewInPlace` then shows the new IDs without moving the caret from its row); loading, opening the Text view and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
 ### TOML: `GridTomlSerializer.cs` + `Model/TOMLHeredoc.cs`
 
@@ -560,17 +563,18 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Keeping rows in order.** A changed row is `_looseRow` until the user leaves it, so that it isn't pulled away while being filled in; `SettleRow` then moves it. Whatever changes many rows calls `ArrangeRows`. Undoing leaves rows where they were, and the order bar offers to put them right.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `CopyBlock` does the same for several cells, which other programs get from `DelimitedText.Write`. `Paste` uses what it remembers only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
+* **Find** (`MainForm.Find.cs`, `UI/FindBar.cs`). `Model/Finder.cs` does the searching. It gives sorted lists of *places*, numbers in the order things are gone through: position × columns + column in a table, the character in text. So `Finder.Step` serves both views. `UpdateStatus` calls `RefreshFind`, which costs nothing while the bar is closed; results are kept per table until `GridModel.ShownStamp` changes. The grid asks `Finder.Matches` for each cell it paints (`GridEditor.Highlighted`) rather than looking in the list.
 * **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. A click on a header raises `HeaderClicked`, and `RowView.ClickSort` decides what comes next (up, down, off); it leaves the current cell at its place on the screen (`ChangeView` with `stay`), where the menu commands keep it on its row. The commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
 * **Events** the owner uses: `CurrentCellChanged`, `SelectionChanged`, `EditingChanged`, `EditTextChanged`, `ColumnContextMenuRequested`.
 
 ### `SheetTabBar`
 
-An owner-drawn, Excel-style tab strip: select, add (`+`), delete (✕ / middle-click), inline rename (double-click), drag to reorder, scroll buttons (repeating while held), a list of all tables when they overflow, context menu. It raises `NewTabRequested`, `DeleteTabRequested`, `TabsReordered`, `TabRenameRequested` (cancellable) and `TabSelecting` (cancellable, which `MainForm` uses to refuse leaving a Text view with invalid text). Each tab is a `SheetTabItem(Name, Tag)`. A tab's width depends only on its name, so selecting never moves its neighbours. `MainForm` handles Ctrl+Page Up / Down, and deletes through `RunReversibly` so Ctrl+Z restores the table.
+An owner-drawn, Excel-style tab strip: select, add (`+`), inline rename (double-click), drag to reorder, scroll buttons (repeating while held), a list of all tables when they overflow, context menu (which is where a table is deleted). It raises `NewTabRequested`, `DeleteTabRequested`, `TabsReordered`, `TabRenameRequested` (cancellable) and `TabSelecting` (cancellable, which `MainForm` uses to refuse leaving a Text view with invalid text). Each tab is a `SheetTabItem(Name, Tag)`. A tab's width depends only on its name, so selecting never moves its neighbours. `MainForm` handles Ctrl+Page Up / Down, and deletes through `RunReversibly` so Ctrl+Z restores the table.
 
 ### Dialogs
 
 * `InputDialog.ShowPrompt(owner, title, prompt, initial, validate)` – a prompt with a validation callback that shows the message inline.
-* `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Saved database* tab. Its starter text is a **data dictionary** of the snapshot (tables and columns; `Data/DataDictionary.cs`) written as SQL comments. The rows above the editor (`AiRequestBar`) ask `SqlAssistant` for a query or copy the prompt.
+* `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Tables* tab. Its starter text is a **data dictionary** of the snapshot (tables and columns; `Data/DataDictionary.cs`) written as SQL comments. The rows above the editor (`AiRequestBar`) ask `SqlAssistant` for a query or copy the prompt.
 
 ### `Theme`
 

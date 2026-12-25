@@ -379,6 +379,10 @@ public sealed partial class GridModel
     public string? GetCellError(int row, int column) =>
         IsFormula(row, column) ? ResultsFor(row).Cells[column].Error : null;
 
+    /// <summary>True for a formula that shows #SQL?, because a query it depends on has not been run yet. Nothing is wrong with it.</summary>
+    internal bool IsWaiting(int row, int column) =>
+        GetCellError(row, column) != null && GetCell(row, column) == FormulaErrors.SqlWaiting;
+
     /// <summary>
     /// Calculates every formula and validation afresh, without telling anyone, so that each SQL() query without an answer is
     /// noted as waiting. Call <see cref="ForgetResults"/> afterwards to have the table shown again.
@@ -497,6 +501,16 @@ public sealed partial class GridModel
         _refusedOffsets = null;
         _valueCache.Clear();
         _generation++;
+    }
+
+    /// <summary>Stays the same for as long as the table is sure to show the same, so that a search needn't be repeated.</summary>
+    internal (int, int, int) ShownStamp
+    {
+        get
+        {
+            SyncLookups();
+            return (_generation, _links?.Version ?? 0, View.Stamp);
+        }
     }
 
     private FormulaValue LookupValue(string id, string columnName)

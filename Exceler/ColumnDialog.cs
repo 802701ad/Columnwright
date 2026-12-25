@@ -199,7 +199,7 @@ internal sealed class ColumnDialog : Form
                     ? "No table has a Name column yet."
                     : "Cells hold a row's ID and show its Name.",
                 9 => _table.Items.Count == 0 ? "No table has a Name column yet." : "Cells can hold any number of rows.",
-                8 => _incoming.Items.Count == 0 ? "No column links to this table yet." : "Read-only: it lists what links here.",
+                8 => _incoming.Items.Count == 0 ? "No column links to this table yet." : "Lists the rows that link here. Edits change those rows.",
                 6 when _function.SelectedItem is not string => "No custom function takes one value yet.",
                 6 => model.ApplyDisplayFunction((string)_function.SelectedItem!, value) is var (shown, problem) && problem != null
                     ? problem

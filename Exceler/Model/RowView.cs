@@ -232,7 +232,7 @@ public sealed class RowView
         if (_order == null || row < 0 || row >= _model.RowCount || ViewRow(row) >= 0) return;
         int at = _order.FindIndex(r => r > row);
         _order.Insert(at < 0 ? _order.Count : at, row);
-        _positions = null;
+        Moved();
     }
 
     /// <summary>Moves a shown row to a position, so that a new row appears where it was asked for.</summary>
@@ -240,7 +240,7 @@ public sealed class RowView
     {
         if (_order == null || !_order.Remove(row)) return;
         _order.Insert(Math.Clamp(position, 0, _order.Count), row);
-        _positions = null;
+        Moved();
     }
 
     // ── kept in step by the model ───────────────────────────────────────
@@ -251,7 +251,7 @@ public sealed class RowView
         for (int i = 0; i < _order.Count; i++)
             if (_order[i] >= row) _order[i]++;
         _order.Add(row);
-        _positions = null;
+        Moved();
     }
 
     internal void RowRemoved(int row)
@@ -260,7 +260,7 @@ public sealed class RowView
         _order.Remove(row);
         for (int i = 0; i < _order.Count; i++)
             if (_order[i] > row) _order[i]--;
-        _positions = null;
+        Moved();
         if (_order.Count == 0) Clear();
     }
 
@@ -271,7 +271,7 @@ public sealed class RowView
         var now = new int[gone.Length];
         for (int r = 0, kept = 0; r < gone.Length; r++) now[r] = gone[r] ? -1 : kept++;
         _order = _order.Select(r => now[r]).Where(r => r >= 0).ToList();
-        _positions = null;
+        Moved();
         if (_order.Count == 0) Clear();
     }
 
@@ -284,7 +284,7 @@ public sealed class RowView
         for (int i = 0; i < _order.Count; i++) _order[i] = now[_order[i]];
         foreach (var row in rows.OrderBy(r => r.Position))
             _order.Insert(Math.Clamp(row.Position, 0, _order.Count), row.Row);
-        _positions = null;
+        Moved();
     }
 
     /// <summary>The table's rows were rearranged: at each place is now the row that had the number given.</summary>
@@ -293,7 +293,7 @@ public sealed class RowView
         if (_order == null) return;
         var places = GridModel.Inverse(rows);
         for (int i = 0; i < _order.Count; i++) _order[i] = places[_order[i]];
-        _positions = null;
+        Moved();
         if (_sorts.Count == 0) _order.Sort(); // only filtered, so shown in the table's order
     }
 
@@ -315,10 +315,19 @@ public sealed class RowView
             if (_sorts[i].Column >= from) _sorts[i] = (_sorts[i].Column + by, _sorts[i].Descending);
     }
 
+    /// <summary>Changes whenever other rows show, or the same ones elsewhere.</summary>
+    internal int Stamp { get; private set; }
+
+    private void Moved()
+    {
+        _positions = null;
+        Stamp++;
+    }
+
     private void SetOrder(List<int>? order)
     {
         _order = order;
-        _positions = null;
+        Moved();
     }
 
     private bool Passes(int row, int exceptColumn) =>

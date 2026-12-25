@@ -108,7 +108,7 @@ internal static class ExternalSourceDialog
         pages[(int)Step.Source].Controls.Add(Stack(
             (Say("Where does the data come from?"), 0),
             (Fields(("&Source:", source), ("&Format:", format)), 0),
-            (Say("A URL, or a file path (relative to the database's folder). Start with = for a formula, such as " +
+            (Say("A URL, or a file path (relative to this file's folder). Start with = for a formula, such as " +
                  "=\"feeds/\" || Symbol() || \".json\", using Library functions.", muted: true), 0),
             (Line(get), 0),
             (problem, 1)));

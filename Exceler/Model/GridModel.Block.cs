@@ -6,8 +6,9 @@ namespace Exceler;
 /// <param name="Count">Cells that hold something.</param>
 /// <param name="Numbers">How many of them are numbers, which is what <paramref name="Sum"/> adds.</param>
 /// <param name="Errors">Formulas that show an error, and so are not in the sum.</param>
+/// <param name="Waiting">Formulas whose query has not been run yet, which are not errors.</param>
 /// <param name="Currency">The format of the columns the numbers are in, if it is the same currency for all of them.</param>
-internal sealed record BlockSummary(int Count, int Numbers, double Sum, int Errors, ColumnFormat? Currency)
+internal sealed record BlockSummary(int Count, int Numbers, double Sum, int Errors, int Waiting, ColumnFormat? Currency)
 {
     public string Describe(CultureInfo? culture = null)
     {
@@ -22,6 +23,7 @@ internal sealed record BlockSummary(int Count, int Numbers, double Sum, int Erro
         }
         parts.Add("Count: " + Count.ToString("N0", culture));
         if (Errors > 0) parts.Add(Errors == 1 ? "1 error" : $"{Errors.ToString("N0", culture)} errors");
+        if (Waiting > 0) parts.Add($"{Waiting.ToString("N0", culture)} not run yet (F9)");
         return string.Join("   ", parts);
     }
 
@@ -103,7 +105,7 @@ public sealed partial class GridModel
     /// <summary>Adds up a block. IDs and row numbers are counted but not added, and neither are dates.</summary>
     internal BlockSummary Summarize(IReadOnlyList<int> rows, int left, int right)
     {
-        int count = 0, numbers = 0, errors = 0;
+        int count = 0, numbers = 0, errors = 0, waiting = 0;
         double sum = 0;
         ColumnFormat? currency = null;
         bool mixed = false;
@@ -113,7 +115,13 @@ public sealed partial class GridModel
             int before = numbers;
             foreach (int r in rows)
             {
-                if (GetCellError(r, c) != null) { count++; errors++; continue; }
+                if (GetCellError(r, c) != null)
+                {
+                    count++;
+                    if (IsWaiting(r, c)) waiting++;
+                    else errors++;
+                    continue;
+                }
                 string text = GetCell(r, c);
                 if (string.IsNullOrWhiteSpace(text)) continue;
                 count++;
@@ -128,7 +136,7 @@ public sealed partial class GridModel
             mixed |= before > 0 && format != currency;
             currency = format;
         }
-        return new BlockSummary(count, numbers, sum, errors, mixed ? null : currency);
+        return new BlockSummary(count, numbers, sum, errors, waiting, mixed ? null : currency);
     }
 
     // ── several rows ────────────────────────────────────────────────────

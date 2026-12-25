@@ -313,6 +313,21 @@ public sealed partial class GridEditor : Control
     /// <summary>True when a click on a cell would put its name into the formula being typed.</summary>
     [Browsable(false)] public bool CanPick => PickPlace(out _, out _) != null;
 
+    private string _highlighted = string.Empty;
+
+    /// <summary>Text that Find is looking for: cells that show it are marked. Blank for none.</summary>
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal string Highlighted
+    {
+        get => _highlighted;
+        set
+        {
+            if (_highlighted == value) return;
+            _highlighted = value;
+            Invalidate();
+        }
+    }
+
     /// <summary>
     /// Makes a cell current (committing any edit in progress) and scrolls it into view. A changed row that this leaves goes
     /// to its place in the table's order. Nothing else stays selected.
@@ -1216,6 +1231,7 @@ public sealed partial class GridEditor : Control
         if (any)
         {
             using var selectedBack = new SolidBrush(BlockTint);
+            using var foundBack = new SolidBrush(Theme.FoundBack);
             int gridRight = Math.Min(data.Right, _rowHeaderW + _contentW - sx);
             int gridBottom = Math.Min(data.Bottom, _headerH + _contentH - sy);
 
@@ -1247,6 +1263,8 @@ public sealed partial class GridEditor : Control
                     // A cell that does not follow its column's formula is tinted and cornered, so it can't go unnoticed.
                     if (_model.IsException(r, c))
                         DrawException(g, new Rectangle(_rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1));
+                    if (_highlighted.Length > 0 && Finder.Matches(_model, r, c, _highlighted))
+                        g.FillRectangle(foundBack, _rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1 - (_model.IsException(r, c) ? ExceptionMarkSize : 0), h - 1);
                     if (InBlock(v, c) && (r != _curRow || c != _curCol)) // the current one stays white: it is what typing goes into
                         g.FillRectangle(selectedBack, _rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1);
                     if (_model.IsChips(c) && _model.LinkItems(r, c) is { Count: > 0 } items)
@@ -1356,12 +1374,14 @@ public sealed partial class GridEditor : Control
         string.Concat(_model.View.Sorts.Where(s => s.Column == column).Select(s => s.Descending ? "\u25BC " : "\u25B2 ")) +
         (_model.View.IsColumnFiltered(column) ? "\u25BD " : string.Empty);
 
+    private const int ExceptionMarkSize = 8;
+
     private static void DrawException(Graphics g, Rectangle cell)
     {
         using var back = new SolidBrush(Theme.ExceptionBack);
         g.FillRectangle(back, cell);
         using var mark = new SolidBrush(Theme.ExceptionMark);
-        const int size = 8;
+        const int size = ExceptionMarkSize;
         g.FillPolygon(mark, new[]
         {
             new Point(cell.Right - size, cell.Top), new Point(cell.Right, cell.Top), new Point(cell.Right, cell.Top + size)
@@ -1428,6 +1448,7 @@ public sealed partial class GridEditor : Control
         if (_model.IsLink(col) && _model.GetCellError(row, col) == null)
             return _model.DescribeLink(row, col).State == LinkState.Broken ? Theme.ErrorText : Theme.LinkText;
         if (!_model.IsFormula(row, col)) return ForeColor;
+        if (_model.IsWaiting(row, col)) return Theme.WaitingText;
         return _model.GetCellError(row, col) != null ? Theme.ErrorText : Theme.FormulaText;
     }
 

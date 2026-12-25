@@ -85,7 +85,7 @@ internal sealed class AiWizardDialog : Form
 
         string sends = settings == null
             ? $"{settingsError} Copy Prompt still works."
-            : $"Ask AI sends your request and your workbook, rows included, to {new Uri(settings.Url).Host}." +
+            : $"Ask AI sends your request and this whole file, rows included, to {new Uri(settings.Url).Host}." +
               (settings.MayLog ? " Its free models may log it: don't send personal or confidential data." : "");
 
         _ai = new AiRequestBar(null, sends + " Copy Prompt is for your own assistant: copy its reply, then choose Paste Reply.");
@@ -323,7 +323,7 @@ internal sealed class AiWizardDialog : Form
         if (!_confirmed)
         {
             string warning = _settings.MayLog ? "\n\nIts free models may log it: don't send personal or confidential data." : "";
-            if (!Confirm($"Send your request and your workbook, rows included ({prompt.Length:N0} characters), to " +
+            if (!Confirm($"Send your request and this whole file, rows included ({prompt.Length:N0} characters), to " +
                          $"{new Uri(_settings.Url).Host}?{warning}"))
                 return;
             _confirmed = true;
@@ -400,7 +400,7 @@ internal sealed class AiWizardDialog : Form
 
         Section("These edits can't be applied, so nothing will change:", result.Errors);
         Section("Warnings:", result.Warnings);
-        Section("New problems the workbook would have:", result.Problems);
+        Section("New problems the file would have:", result.Problems);
         Section($"Changes ({result.Changes.Count:N0}):", result.Changes);
         if (result.Tables != null && result.Changes.Count == 0)
             report.AppendLine("The edits change nothing.");

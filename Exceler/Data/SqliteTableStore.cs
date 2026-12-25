@@ -437,7 +437,7 @@ internal static class SqliteTableStore
             case MetaTableState.Foreign:
                 if (anyEntries)
                     throw new InvalidOperationException(
-                        $"The column formats, row orders, custom functions, values and validations cannot be saved because the database already has a table named \"{MetaTableName}\" " +
+                        $"The column formats, row orders, custom functions, values and validations cannot be saved because the file already has a table named \"{MetaTableName}\" " +
                         "with a different structure. Rename that table and save again.");
                 return;
 

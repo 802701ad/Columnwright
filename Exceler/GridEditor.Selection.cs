@@ -237,12 +237,17 @@ public sealed partial class GridEditor
     {
         if (!_hasBlock)
         {
-            ApplyEdit(_curRow, _curCol, string.Empty);
+            if (_model.FollowsColumnFormula(_curRow, _curCol))
+                Notice?.Invoke("This cell follows its column's formula. To change that, right-click > Column Settings.");
+            else
+                ApplyEdit(_curRow, _curCol, string.Empty);
             return;
         }
         var (rows, left, right) = SelectedCells();
         var changes = _model.ClearCells(rows, left, right);
         if (changes.Count > 0) RecordBlock(changes, Selected);
+        else if (rows.Any(r => Enumerable.Range(left, right - left + 1).Any(c => _model.FollowsColumnFormula(r, c))))
+            Notice?.Invoke("These cells follow their column's formula. To change that, right-click > Column Settings.");
         else if (left == right && left == _model.IdColumn) Notice?.Invoke("IDs stay, because other rows may link to them.");
     }
 

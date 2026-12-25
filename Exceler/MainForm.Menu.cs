@@ -43,7 +43,10 @@ namespace Exceler
                 Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.SelectedText = string.Empty), "Del", HasColumn),
                 new ToolStripSeparator(),
                 Item("Fill &Down", () => _grid.PerformKey(Keys.Control | Keys.D), "Ctrl+D", OnRow),
-                Item("Select &All", () => EditCommand(Keys.Control | Keys.A, _textEditor.SelectAll), "Ctrl+A", HasColumn));
+                Item("Select &All", () => EditCommand(Keys.Control | Keys.A, _textEditor.SelectAll), "Ctrl+A", HasColumn),
+                new ToolStripSeparator(),
+                Item("&Find...", OpenFind, "Ctrl+F", HasColumn),
+                Item("Find &Next", () => FindNext(forward: true), "F3", HasColumn));
 
             var deleteRows = Item("De&lete Row", DeleteRow, "Ctrl+-", OnRow);
             var table = DropDown("&Table",
@@ -71,7 +74,7 @@ namespace Exceler
                 Item("Suggest Validations wit&h AI...", SuggestValidations, enabled: HasTable),
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
-                Item("Dro&p Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
+                Item("Delete &Column", () => DeleteColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
             table.DropDownOpening += (_, _) => deleteRows.Text = DeleteRowsText("De&lete Row", "De&lete {0} Rows");
 
             var data = DropDown("&Data",
@@ -90,7 +93,7 @@ namespace Exceler
                 Item("Export &for Reporting...", ExportForReporting, enabled: Open),
                 new ToolStripSeparator(),
                 Item("As&k AI...", AskAi, enabled: Open),
-                Item("Export Workbook for A&I...", ExportForAi, enabled: Open));
+                Item("Export for A&I...", ExportForAi, enabled: Open));
 
             var view = DropDown("&View",
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),

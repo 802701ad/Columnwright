@@ -73,7 +73,7 @@ namespace Exceler
                 Filter = "SQLite databases (*.sqlite;*.db)|*.sqlite;*.db",
                 DefaultExt = "sqlite",
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = (_currentFilePath != null ? Path.GetFileNameWithoutExtension(_currentFilePath) : "workbook") + "-values.sqlite"
+                FileName = (_currentFilePath != null ? Path.GetFileNameWithoutExtension(_currentFilePath) : "Untitled") + "-values.sqlite"
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 

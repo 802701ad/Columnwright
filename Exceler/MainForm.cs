@@ -8,7 +8,7 @@ namespace Exceler
     {
         private const string BaseTitle = "Exceler";
         private const string DefaultHint = "Type / F2 / double-click: edit   Enter, Tab: commit   Esc: cancel   Ctrl+Z / Ctrl+Y: undo / redo   Shift+wheel: scroll sideways   =expr: formula";
-        private const string TextHint = "Edit TOML directly; switch to Grid or Save to apply changes";
+        private const string TextHint = "Edit the table as text; switch to Grid or save to apply the changes";
         private const string OpenFileFilter =
             "Exceler files (*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3|" +
             "Exceler SQLite (*.xlrs;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.sqlite;*.db;*.sqlite3|" +
@@ -83,6 +83,7 @@ namespace Exceler
                 MaxLength = 0,
                 BorderStyle = BorderStyle.None,
                 Font = _textEditorFont,
+                HideSelection = false, // what Find has found shows while the keyboard is in its bar
                 BackColor = Color.White,
                 ForeColor = Theme.Text
             };
@@ -146,6 +147,7 @@ namespace Exceler
             _runSqlButton = new ToolStripMenuItem("\u25B6 Run SQL (F9)", null, (_, _) => ExecuteSql()) { Enabled = false };
             MainMenuStrip.Items.Add(_runSqlButton);
             Controls.Add(MainMenuStrip);
+            Controls.Add(_findBar); // above the tabs
             Controls.Add(_tableTabs);
             Controls.Add(status);
 
@@ -168,6 +170,7 @@ namespace Exceler
             _grid.EditRowRequested += (_, _) => EditRowAsText();
             _grid.Notice += message => _hint.Text = message;
             InitializeUndo();
+            InitializeFind();
 
             Disposed += (_, _) =>
             {
@@ -212,6 +215,13 @@ namespace Exceler
                     return true;
                 case Keys.F1:
                     ShowUserGuide();
+                    return true;
+                case Keys.Control | Keys.F:
+                    OpenFind();
+                    return true;
+                case Keys.F3:
+                case Keys.Shift | Keys.F3:
+                    FindNext(forward: keyData == Keys.F3);
                     return true;
                 // Whatever has the focus: the panel, say, after a value was changed there.
                 case Keys.Control | Keys.Z or Keys.Control | Keys.Y when _hasOpenDocument && !IsTextViewActive && !IsTypingInBox():
@@ -423,7 +433,7 @@ namespace Exceler
                 AddExtension = true,
                 OverwritePrompt = true,
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = _currentFilePath != null ? Path.GetFileName(_currentFilePath) : "database.xlrs"
+                FileName = _currentFilePath != null ? Path.GetFileName(_currentFilePath) : "Untitled.xlrs"
             };
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;
@@ -503,14 +513,14 @@ namespace Exceler
                 // If the text view stays open (e.g. on save), it has to show the new IDs, or applying it again
                 // after a further edit would generate different ones. It shows the rows in their order too.
                 if (redrawText && IsTextViewActive)
-                    RefreshTextViewFromModel();
+                    RefreshTextViewInPlace();
                 return true;
             }
             catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
             {
                 MessageBox.Show(this,
-                    $"Could not parse TOML:\n{GridTomlSerializer.FormatErrorMessage(ex)}",
-                    "TOML syntax error",
+                    $"The text can't be read as a table:\n{GridTomlSerializer.FormatErrorMessage(ex)}",
+                    "Text view",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 return false;
@@ -530,8 +540,7 @@ namespace Exceler
                 else
                 {
                     _textEditor.ReadOnly = false;
-                    if (RowIds.Ensure(model))
-                        MarkDirty();
+                    // Looking at the text changes nothing: a table without IDs gets them when text is applied, or on saving.
                     _textEditor.Text = GridTomlSerializer.Serialize(model);
                     _textEditor.SelectionStart = 0;
                     _textEditor.SelectionLength = 0;
@@ -542,6 +551,34 @@ namespace Exceler
             {
                 _suppressTextChanged = false;
             }
+        }
+
+        /// <summary>
+        /// Shows the table's text again after IDs were added to it, with the caret still in the same row. An ID is the last
+        /// line of a row, so within the row nothing before it moves.
+        /// </summary>
+        private void RefreshTextViewInPlace()
+        {
+            const string rowStart = "[[rows]]";
+            string before = _textEditor.Text;
+            int caret = _textEditor.SelectionStart, start = 0, rows = 0;
+            for (int i = 0; (i = before.IndexOf(rowStart, i, StringComparison.Ordinal)) >= 0 && i <= caret; i += rowStart.Length)
+            {
+                start = i;
+                rows++;
+            }
+
+            RefreshTextViewFromModel();
+            string after = _textEditor.Text;
+            int at = 0;
+            for (int n = 0; n < rows; n++)
+            {
+                int next = after.IndexOf(rowStart, n == 0 ? 0 : at + rowStart.Length, StringComparison.Ordinal);
+                if (next < 0) break;
+                at = next;
+            }
+            _textEditor.Select(Math.Min(at + caret - start, after.Length), 0);
+            _textEditor.ScrollToCaret();
         }
 
         private void FocusActiveView()
@@ -580,7 +617,7 @@ namespace Exceler
             if (selected && !IsTextViewActive)
                 _grid.CommitEdit();
 
-            // Always asked: the ✕ and the middle button are easy to hit by accident.
+            // Always asked: a whole table is a lot to lose, and the Text view has no Ctrl+Z for it.
             string question = model != null && TableHasData(model)
                 ? $"Delete table \"{tab.Name}\" and all its data?"
                 : $"Delete table \"{tab.Name}\"?";
@@ -682,7 +719,7 @@ namespace Exceler
             model.SetColumnRules(column, choice.Formula, choice.Default, choice.KeepExceptions, choice.WriteIntoFollowers);
         }
 
-        private void DropColumn(int columnIndex)
+        private void DeleteColumn(int columnIndex)
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
             if (columnIndex < 0 || columnIndex >= model.ColumnCount) return;
@@ -691,8 +728,8 @@ namespace Exceler
             {
                 MessageBox.Show(
                     this,
-                    "Cannot drop the only remaining column of a table. Delete the table instead.",
-                    "Drop column",
+                    "This is the table's only column. Delete the table instead.",
+                    "Delete column",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 return;
@@ -701,7 +738,7 @@ namespace Exceler
             string columnName = model.Columns[columnIndex].Header;
             if (columnIndex == model.NameColumn && model.CountLinkColumnsHere() > 0)
             {
-                MessageBox.Show(this, "Other columns link to this table, so it needs its Name column.", "Drop column",
+                MessageBox.Show(this, "Other columns link to this table, so it needs its Name column.", "Delete column",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -710,7 +747,7 @@ namespace Exceler
             int values = model.CountValuesReferencing(columnIndex);
             if (ColumnHasData(model, columnIndex) || referencing > 0 || validations > 0 || values > 0)
             {
-                string message = $"Drop column \"{columnName}\" and all its values?";
+                string message = $"Delete column \"{columnName}\" and all its values?";
                 if (referencing > 0)
                     message += referencing == 1
                         ? "\n\n1 formula cell refers to this column and will show #NAME? until it is fixed."
@@ -729,17 +766,17 @@ namespace Exceler
                 var confirm = MessageBox.Show(
                     this,
                     message,
-                    "Drop column",
+                    "Delete column",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2);
                 if (confirm != DialogResult.Yes) return;
             }
 
-            RunReversibly($"drop column \"{columnName}\"", () => model.RemoveColumn(columnIndex));
+            RunReversibly($"delete column \"{columnName}\"", () => model.RemoveColumn(columnIndex));
             _hint.Text = IsTextViewActive
-                ? $"Dropped column \"{columnName}\"."
-                : $"Dropped column \"{columnName}\". Ctrl+Z brings it back.";
+                ? $"Deleted column \"{columnName}\"."
+                : $"Deleted column \"{columnName}\". Ctrl+Z brings it back.";
         }
 
         private void Grid_ColumnContextMenuRequested(object? sender, ColumnContextMenuEventArgs e)
@@ -790,12 +827,12 @@ namespace Exceler
                 AddViewMenuItems(_gridContextMenu.Items, model, col);
                 _gridContextMenu.Items.Add(new ToolStripSeparator());
 
-                var dropItem = new ToolStripMenuItem($"Drop Column \"{colName}\"", null,
-                    (_, _) => DropColumn(col))
+                var deleteItem = new ToolStripMenuItem($"Delete Column \"{colName.Replace("&", "&&")}\"", null,
+                    (_, _) => DeleteColumn(col))
                 {
                     Enabled = model.ColumnCount > 1
                 };
-                _gridContextMenu.Items.Add(dropItem);
+                _gridContextMenu.Items.Add(deleteItem);
             }
             else
             {
@@ -809,7 +846,7 @@ namespace Exceler
         }
 
         /// <summary>
-        /// Commits the active view first (applying the TOML text replaces the model, and can show a syntax
+        /// Commits the active view first (applying the text replaces the model, and can show a syntax
         /// error), then returns the selected table's model. False if there is no table or the text is invalid.
         /// </summary>
         private bool TryCommitAndGetActiveModel(out GridModel model)
@@ -982,7 +1019,7 @@ namespace Exceler
             }
             catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                MessageBox.Show(this, $"Could not save the database:\n{ex.Message}", "Save error",
+                MessageBox.Show(this, $"Could not save the file:\n{ex.Message}", "Save error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
@@ -1013,7 +1050,7 @@ namespace Exceler
 
             MarkDirty(); // stays set if the write fails
             if (IsTextViewActive)
-                RefreshTextViewFromModel();
+                RefreshTextViewInPlace();
             UpdateStatus();
         }
 
@@ -1193,6 +1230,7 @@ namespace Exceler
         private void ShowSelectedTable()
         {
             _grid.Model = CurrentModel ?? new GridModel();
+            _findFrom = null;
             if (IsTextViewActive)
                 RefreshTextViewFromModel();
             else
@@ -1224,6 +1262,7 @@ namespace Exceler
             // Values are cached by the model too, and the panel only redraws a list that differs.
             RefreshFormulasPanel();
             UpdateOrderBar();
+            RefreshFind();
 
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;
@@ -1269,7 +1308,7 @@ namespace Exceler
             var model = _grid.Model;
             if (IsTextViewActive)
             {
-                _position.Text = $"TOML view ({model.RowCount:N0} rows, {model.ColumnCount} columns){(_textDirty ? "   [modified]" : "")}";
+                _position.Text = $"Text view ({model.RowCount:N0} rows, {model.ColumnCount} columns){(_textDirty ? "   [modified]" : "")}";
                 _hint.Text = TextHint;
                 return;
             }
@@ -1312,6 +1351,7 @@ namespace Exceler
             if (_grid.IsEditing || !model.IsFormula(row, column)) return null;
 
             string source = model.GetEffectiveSource(row, column).Replace('\n', ' ');
+            if (model.IsWaiting(row, column)) return $"Not run yet (F9).   Formula: {source}";
             string? error = model.GetCellError(row, column);
             if (error == null && LoneColumnHint(model, source) is { } hint) return $"{hint}   Formula: {source}";
             return error == null

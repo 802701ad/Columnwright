@@ -50,8 +50,8 @@ public sealed class TabRenameEventArgs : EventArgs
 }
 
 /// <summary>
-/// Excel-style bottom sheet tab bar with inline rename, add (+), delete, drag to reorder, scrolling, a list of all
-/// tables when they don't all fit, and a context menu.
+/// Excel-style bottom sheet tab bar with inline rename, add (+), drag to reorder, scrolling, a list of all tables when
+/// they don't all fit, and a context menu, which is where a table is deleted: a ✕ on a tab would look like closing it.
 /// </summary>
 public sealed class SheetTabBar : Control
 {
@@ -60,9 +60,7 @@ public sealed class SheetTabBar : Control
     private const int ScrollBtnWidth = 20;
     private const int AddBtnWidth = 26;
     private const int TabPadLeft = 12;
-    private const int TabPadRight = 6;
-    private const int CloseBtnSize = 16;
-    private const int CloseBtnZone = CloseBtnSize + 8; // the gap keeps the ✕ clear of the name
+    private const int TabPadRight = 12;
     private const int MarkerZone = 18;
     private const int MinTabWidth = 56;
     private const int MaxTabTextWidth = 200;
@@ -79,7 +77,6 @@ public sealed class SheetTabBar : Control
     private static readonly Color TextColor = Theme.MutedText;
     private static readonly Color ActiveTextColor = Theme.Text;
     private static readonly Color AccentColor = Theme.Accent;
-    private static readonly Color CloseHoverColor = Color.FromArgb(220, 222, 226);
     private static readonly Color DisabledColor = Color.FromArgb(175, 180, 186);
 
     private readonly List<SheetTabItem> _tabs = new();
@@ -108,7 +105,6 @@ public sealed class SheetTabBar : Control
 
     private bool _allowCreate = true;
     private int _hoverTabIndex = -1;
-    private bool _hoverClose;
     private bool _hoverAdd;
     private bool _hoverScrollLeft;
     private bool _hoverScrollRight;
@@ -399,7 +395,7 @@ public sealed class SheetTabBar : Control
         {
             int textW = Math.Min(TextWidth(_tabs[i].Name), MaxTabTextWidth);
             int marker = MarkerOf(_tabs[i].Name) == Marker.None ? 0 : MarkerZone;
-            int w = Math.Max(MinTabWidth, TabPadLeft + marker + textW + CloseBtnZone + TabPadRight);
+            int w = Math.Max(MinTabWidth, TabPadLeft + marker + textW + TabPadRight);
             widths[i] = w;
             totalW += w;
         }
@@ -439,12 +435,6 @@ public sealed class SheetTabBar : Control
             _tabRects.Add(new Rectangle(x, 0, widths[i], Height));
             x += widths[i];
         }
-    }
-
-    private Rectangle CloseRect(int index)
-    {
-        var rect = _tabRects[index];
-        return new Rectangle(rect.Right - TabPadRight - CloseBtnSize, (Height - CloseBtnSize) / 2, CloseBtnSize, CloseBtnSize);
     }
 
     private void EnsureTabVisible(int index)
@@ -523,12 +513,9 @@ public sealed class SheetTabBar : Control
                 textLeft += MarkerZone;
             }
 
-            var textRect = new Rectangle(textLeft, 1, Math.Max(0, rect.Right - TabPadRight - CloseBtnZone - textLeft), Height - 4);
+            var textRect = new Rectangle(textLeft, 1, Math.Max(0, rect.Right - TabPadRight - textLeft), Height - 4);
             TextRenderer.DrawText(g, _tabs[i].Name, active ? _boldFont : Font, textRect,
                 active ? ActiveTextColor : TextColor, textFlags);
-
-            if (active || hovered)
-                DrawCloseGlyph(g, CloseRect(i), hovered && _hoverClose);
         }
 
         if (_dragging && _dropIndex >= 0 && _tabRects.Count > 0)
@@ -570,26 +557,6 @@ public sealed class SheetTabBar : Control
         g.FillRectangle(brush, rect.X + 1, rect.Y + 6, 2, 5);
         g.FillRectangle(brush, rect.X + 5, rect.Y + 1, 2, 10);
         g.FillRectangle(brush, rect.X + 9, rect.Y + 4, 2, 7);
-    }
-
-    private static void DrawCloseGlyph(Graphics g, Rectangle rect, bool hovered)
-    {
-        var prev = g.SmoothingMode;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        if (hovered)
-        {
-            using var hoverBg = new SolidBrush(CloseHoverColor);
-            g.FillEllipse(hoverBg, rect);
-        }
-
-        Color glyphColor = hovered ? Color.FromArgb(180, 45, 45) : Color.FromArgb(120, 125, 132);
-        using var pen = new Pen(glyphColor, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        int pad = 5;
-        g.DrawLine(pen, rect.Left + pad, rect.Top + pad, rect.Right - pad, rect.Bottom - pad);
-        g.DrawLine(pen, rect.Right - pad, rect.Top + pad, rect.Left + pad, rect.Bottom - pad);
-
-        g.SmoothingMode = prev;
     }
 
     private static void DrawScrollButton(Graphics g, Rectangle rect, bool isLeft, bool enabled, bool hovered)
@@ -691,17 +658,15 @@ public sealed class SheetTabBar : Control
     private void UpdateHover(Point location)
     {
         int hoverTab = HitTestTab(location);
-        bool hoverClose = hoverTab >= 0 && CloseRect(hoverTab).Contains(location);
         bool hoverAdd = _allowCreate && _addBtnRect.Contains(location);
         bool hoverLeft = _showScrollButtons && _scrollLeftRect.Contains(location);
         bool hoverRight = _showScrollButtons && _scrollRightRect.Contains(location);
         bool hoverList = _showScrollButtons && _listBtnRect.Contains(location);
 
-        if (hoverTab != _hoverTabIndex || hoverClose != _hoverClose || hoverAdd != _hoverAdd ||
+        if (hoverTab != _hoverTabIndex || hoverAdd != _hoverAdd ||
             hoverLeft != _hoverScrollLeft || hoverRight != _hoverScrollRight || hoverList != _hoverList)
         {
             _hoverTabIndex = hoverTab;
-            _hoverClose = hoverClose;
             _hoverAdd = hoverAdd;
             _hoverScrollLeft = hoverLeft;
             _hoverScrollRight = hoverRight;
@@ -710,8 +675,7 @@ public sealed class SheetTabBar : Control
         }
 
         string tip = string.Empty;
-        if (hoverClose) tip = "Delete table";
-        else if (hoverAdd) tip = "New table";
+        if (hoverAdd) tip = "New table";
         else if (hoverLeft) tip = "Scroll tabs left";
         else if (hoverRight) tip = "Scroll tabs right";
         else if (hoverList) tip = "All tables";
@@ -738,10 +702,9 @@ public sealed class SheetTabBar : Control
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_hoverTabIndex != -1 || _hoverClose || _hoverAdd || _hoverScrollLeft || _hoverScrollRight || _hoverList)
+        if (_hoverTabIndex != -1 || _hoverAdd || _hoverScrollLeft || _hoverScrollRight || _hoverList)
         {
             _hoverTabIndex = -1;
-            _hoverClose = false;
             _hoverAdd = false;
             _hoverScrollLeft = false;
             _hoverScrollRight = false;
@@ -782,12 +745,6 @@ public sealed class SheetTabBar : Control
             int tab = HitTestTab(e.Location);
             if (tab < 0) return;
 
-            if (CloseRect(tab).Contains(e.Location))
-            {
-                DeleteTabRequested?.Invoke(this, new TabIndexEventArgs(tab));
-                return;
-            }
-
             if (e.Clicks >= 2)
             {
                 BeginRename(tab);
@@ -799,12 +756,6 @@ public sealed class SheetTabBar : Control
                 _pressedTab = tab;
                 _pressedAt = e.Location;
             }
-        }
-        else if (e.Button == MouseButtons.Middle)
-        {
-            int tab = HitTestTab(e.Location);
-            if (tab >= 0)
-                DeleteTabRequested?.Invoke(this, new TabIndexEventArgs(tab));
         }
     }
 

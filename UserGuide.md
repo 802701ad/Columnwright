@@ -55,7 +55,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 5. Open **Library**, change a definition (say `Clamp`), then look at **Using the library**: every table that uses the function has changed.
 6. Open the **Text** view (the second tab at the top) on **Custom functions** to see its `[functions]` section.
 7. Open **Invoice** and press **F4** to see its values. Change a Qty and watch the totals follow.
-8. Open **Stock** and press **F9** (Data → Run SQL). The `#SQL?` cells fill in with what the other tables say.
+8. Open **Stock** and press **F9** (Data → Run SQL). The gray `#SQL?` cells fill in with what the other tables say.
 
 > The examples are only a starting point: change anything, and use **Save** to keep your copy. **New from Samples** always gives you a fresh one.
 
@@ -86,7 +86,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 - **Run SQL button.** At the end of the menu bar. It runs the `SQL()` formulas, as **F9** does, and is greyed out when the file has none.
 - **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
 - **Order bar (above the grid).** Shows the columns that decide which row of the table comes first, or asks. Rest the pointer on it for a whole sentence. See [The order of the rows](#the-order-of-the-rows).
-- **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
+- **Table tabs (bottom).** One tab per table in the file. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. With several cells selected, it shows their sum, average and count. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
 - **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validations](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
@@ -109,7 +109,7 @@ Exceler knows its own files by the `.xlrs` or `.xlrz` extension, or by a mark it
 | To do this | Use | Shortcut |
 |---|---|---|
 | Start a new, empty file | **New** | Ctrl+N |
-| Open a database | **Open** (`.sqlite`, `.db`, `.sqlite3`, or any file) | Ctrl+O |
+| Open a file | **Open** (`.sqlite`, `.db`, `.sqlite3`, or any file) | Ctrl+O |
 | Reopen a recent file | **File → Open Recent** (the last nine opened or saved) | |
 | Save to the current file | **Save** | Ctrl+S |
 | Save under another name | **Save As** | Ctrl+Shift+S |
@@ -142,20 +142,20 @@ Those three windows share one layout: a request box (**Enter** asks), **Ask AI**
 
 **Another service:** create `%APPDATA%\Exceler\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. It applies to every Ask AI button. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
 
-**The whole workbook** can be given to either one, to make changes you then look over and apply. Choose **Data → Ask AI...**; a window takes you through three steps.
+**The whole file** can be given to either one, to make changes you then look over and apply. Choose **Data → Ask AI...**; a window takes you through three steps.
 
-1. **Request:** say what you want, then **Next** (Ctrl+Enter). The check boxes say which parts of the reference go with it; all start checked. Unchecking one saves a little space, and the AI is told it was left out so it can ask. Your rows are sent either way. Unchecking **External tables** also leaves out their current settings. The window shows how much will be sent; for a very large workbook you can send only the first 50 rows of each table (the Library is always whole).
+1. **Request:** say what you want, then **Next** (Ctrl+Enter). The check boxes say which parts of the reference go with it; all start checked. Unchecking one saves a little space, and the AI is told it was left out so it can ask. Your rows are sent either way. Unchecking **External tables** also leaves out their current settings. The window shows how much will be sent; for a very large file you can send only the first 50 rows of each table (the Library is always whole).
 2. **Reply:** choose **Ask AI**, which first asks you to confirm, because the built-in service gets your rows. Or choose **Copy Prompt**, paste it into your own assistant, copy the reply's code block, and choose **Paste Reply** (or **Load File...**).
-3. **Review:** read the changes and any new problems, then **Apply**, or **Cancel** to leave the workbook as it is. If something is wrong, or the reply asked a question, type your answer and choose **Ask AI Again**, or **Copy Follow-up** to paste into the same chat.
+3. **Review:** read the changes and any new problems, then **Apply**, or **Cancel** to leave the file as it is. If something is wrong, or the reply asked a question, type your answer and choose **Ask AI Again**, or **Copy Follow-up** to paste into the same chat.
 
 If you close the window while your assistant works, open it again and choose **Review It**: a reply with changes on the clipboard is offered there.
 
 After applying, use **Ask AI...** again for your next request: new rows now have IDs the AI hasn't seen.
 
-To upload a file to your assistant instead of pasting, use **Data → Export Workbook for AI...**, type your request in the chat, and bring the reply back with **Paste Reply** or **Load File...**.
+To upload a file to your assistant instead of pasting, use **Data → Export for AI...**, type your request in the chat, and bring the reply back with **Paste Reply** or **Load File...**.
 
-The built-in free models are limited in what they can read and write, so a large workbook or a long set of changes may be refused or cut off; your own assistant may manage it.
-The export holds every table, with formulas as typed, formula errors, `SQL()` answers, values and failing validations, after a short reference to the formula language and the reply format. It includes all your data, so only send it to a service you trust with it. For a very large workbook you can choose to send the first 50 rows of each table (the Library is always whole).
+The built-in free models are limited in what they can read and write, so a large file or a long set of changes may be refused or cut off; your own assistant may manage it.
+The export holds every table, with formulas as typed, formula errors, `SQL()` answers, values and failing validations, after a short reference to the formula language and the reply format. It includes all your data, so only send it to a service you trust with it. For a very large file you can choose to send the first 50 rows of each table (the Library is always whole).
 
 - The edits can change several tables at once: cells, rows, columns, tables, functions, values and validations. If any one edit is wrong, none are applied.
 - Nothing is saved until you save, and one **Ctrl+Z** takes all the applied edits back.
@@ -165,11 +165,11 @@ The export holds every table, with formulas as typed, formula errors, `SQL()` an
 
 ### The ID column
 
-Every table is given an `ID` column when you save it, or when you switch between the **Grid** and **Text** views. It is added as the last column, and each row gets its own random GUID (such as `3f2b9c1e-7a4d-4e8b-9c0f-5d6a1b2e3c4f`), which is not sequential or predictable.
+Every table is given an `ID` column when you save it, edit it as text, or link to it. Only looking at the **Text** view adds nothing. It is added as the last column, and each row gets its own random GUID (such as `3f2b9c1e-7a4d-4e8b-9c0f-5d6a1b2e3c4f`), which is not sequential or predictable.
 
 - If a table already has a column called `ID` (capitals don't matter), that column is used. Values in it are kept; only blank cells are filled.
 - A row you add in the Text view can leave `ID` out; one is generated for it. If you copy a whole `[[rows]]` block, delete its `ID` line, or the copy keeps the same value.
-- If you drop or rename the column, a new one with new values is added the next time the table is saved or switches view.
+- If you delete or rename the column, a new one with new values is added the next time the table is saved or edited as text.
 
 ---
 
@@ -181,7 +181,7 @@ Every table is given an `ID` column when you save it, or when you switch between
 | Move a table | Drag its tab along the strip and drop it where the blue line shows |
 | Add a table | Click **+** (new tables are named `Sheet1`, `Sheet2`, ... and start with 100 rows and 10 columns, `Column1` to `Column10`. Rename a column as soon as you know what it holds: formulas read better, and follow the new name) |
 | Rename a table | Double-click its tab, or right-click it and choose **Rename...** |
-| Delete a table | Click the **✕** on a tab (shown on the selected tab and the one under the pointer), middle-click a tab, or right-click and choose **Delete**. You are always asked to confirm. In the Grid view, **Ctrl+Z** brings the table back |
+| Delete a table | Right-click its tab and choose **Delete**, or use **Table → Delete Table**. You are always asked to confirm. In the Grid view, **Ctrl+Z** brings the table back |
 | Scroll many tabs | Click or hold the arrow buttons, or use the mouse wheel over the tab strip |
 | Find one of many tabs | When the tabs don't all fit, click **☰** beside the arrows and pick from the list |
 
@@ -241,6 +241,21 @@ Files made before tables had an order open as they always did. The bar shows a s
 | Ctrl+Home / Ctrl+End | First column of the first row / last column of the last row |
 | Mouse wheel / Shift+wheel | Scroll vertically / sideways |
 
+### Finding something
+
+Press **Ctrl+F** (or **Edit → Find...**) and type. A bar opens above the table tabs, the first match from where you are is selected, and every other cell with the text turns yellow.
+
+| To do this | Press |
+|---|---|
+| Go to the next / previous match | **Enter** / **Shift+Enter**, or **F3** / **Shift+F3** from anywhere |
+| See the matches in another table | Click the underlined count, such as `3 in other tables` |
+| Close the bar | **Esc** in its box |
+
+- Find looks at **what the cells show**, so it finds the result of a formula and the name in a link cell. It also finds a value as stored: `1234.5` finds a cell that shows `$1,234.50`. Capitals don't matter.
+- It goes along the rows as shown. Rows that a filter hides are not searched.
+- The random IDs in the [ID column](#the-id-column) are found only by eight characters or more. Otherwise every short number would turn up in them.
+- In the Text view, Find goes through the text of the selected table.
+
 ### Selecting several cells
 
 | To select | Do this |
@@ -254,7 +269,7 @@ The cell you began at stays white: it is the one you type into. **Enter** and **
 
 Copy, cut, clear, paste, fill and **Delete Rows** work on everything selected, and one **Ctrl+Z** takes it back.
 
-**What do these add up to?** The status bar shows the sum, average and count of the selected cells, so Ctrl+Space answers it for a column. The count is of cells that hold something. IDs, row numbers and dates are not added, and errors are counted apart.
+**What do these add up to?** The status bar shows the sum, average and count of the selected cells, so Ctrl+Space answers it for a column. The count is of cells that hold something. IDs, row numbers and dates are not added, and errors are counted apart, as are queries that have [not been run](#12-running-sql).
 
 In a sorted or filtered table you select what you see. Rows that a filter hides are never part of it.
 
@@ -263,7 +278,7 @@ In a sorted or filtered table you select what you see. Rows that a filter hides 
 - **Type** to replace the cell's content, **F2** to edit it in place, or **double-click** it.
 - **Enter** finishes and moves down. **Tab** finishes and moves right. **Esc** cancels the edit.
 - **Shift+Enter** starts a new line inside the cell, so cells can hold several lines. The row grows to fit.
-- **Delete** or **Backspace** clears the selected cells (when you are not editing). In a selection of several, IDs and "rows that link here" lists stay as they are.
+- **Delete** or **Backspace** clears the selected cells (when you are not editing). In a selection of several, IDs and "rows that link here" lists stay as they are. A cell that follows its column's formula has nothing to clear, and the status bar says so.
 - While editing, the usual text keys work: arrows, Home/End (start or end of the line), Ctrl+Home/End (start or end of the text), Ctrl+arrows (by word), Shift to select, Ctrl+A to select all, Ctrl+Backspace / Ctrl+Delete to delete a word.
 
 ### Copy, cut and paste
@@ -343,7 +358,7 @@ Right-click a column header (or any cell) for the column menu, or use the **Tabl
 | Add a column at the end | **Table → Add Column...**, or right-click → **Add Column...** |
 | Insert a column next to another | Right-click → **Insert Column Before...** / **Insert Column After...** |
 | Rename a column, or change how it works | Right-click → **Column Settings...** |
-| Drop (delete) a column | **Table → Drop Column**, or right-click → **Drop Column "name"** |
+| Delete a column | **Table → Delete Column**, or right-click → **Delete Column "name"** |
 | Return a cell to its column's formula | Right-click → **Use Column Formula**, or press Delete |
 
 Column names must not be empty and must be unique within the table (capital letters don't count: `Qty` and `qty` are the same name). A table must keep at least one column.
@@ -351,7 +366,7 @@ Column names must not be empty and must be unique within the table (capital lett
 **Formulas follow your changes:**
 
 - **Renaming a column rewrites every formula that mentions it**, so nothing breaks. The rest of each formula is left exactly as you typed it.
-- **Dropping a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back). **Ctrl+Z** brings the column back.
+- **Deleting a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back). **Ctrl+Z** brings the column back.
 
 ### Column formats: dates
 
@@ -443,7 +458,7 @@ The friendship is recorded on one of the two rows. So the Text view, the row tex
 
 #### Keeping links intact
 
-- A table that others link to keeps its **Name** column: it can't be dropped or renamed while the links exist.
+- A table that others link to keeps its **Name** column: it can't be deleted or renamed while the links exist.
 - Renaming a table, or a link column, keeps the links and lists that use it.
 - Linking needs IDs, so the linked table gets its [ID column](#the-id-column) straight away.
 - Copying a link cell into another program gives the names. The fill handle is not offered for lists that are worked out from other rows.
@@ -600,7 +615,7 @@ Here `CustomerID` is a column of yours holding the ID copied from the customer's
 | The row's table has no such column | `#NAME?` |
 | Lookups lead back to where they started | `#CYCLE!` |
 
-- Results follow edits in the other table. Renaming a column rewrites the `.Column` of the lookups that read it, but not inside custom function definitions. Dropping a column does not warn about lookups in use.
+- Results follow edits in the other table. Renaming a column rewrites the `.Column` of the lookups that read it, but not inside custom function definitions. Deleting a column does not warn about lookups in use.
 - A new row has no ID until the table is saved or switched between Grid and Text, so it can't be looked up before then.
 - A very long chain of lookups (each row looking up the one before, a hundred or more deep) shows an error. For running totals use `RUNNING_SUM`.
 
@@ -674,7 +689,7 @@ An error in one cell **spreads** to every formula that uses it, so look for the 
 ### Good to know
 
 - Formulas calculate **within a row**. To look at *other* rows, use the [analytic functions](#10-analytic-functions-looking-at-other-rows). For a total or constant that belongs to the whole table, use a [value](#14-values-totals-and-other-table-wide-results).
-- A cell's text is a formula only if it **starts** with `=`. A leading space makes it plain text. If you open a database that already contains text beginning with `=`, Exceler will treat it as a formula (nothing is changed until you edit and save). To keep such text as text, put a second `=` in front of it.
+- A cell's text is a formula only if it **starts** with `=`. A leading space makes it plain text. If you open a file that already contains text beginning with `=`, Exceler will treat it as a formula (nothing is changed until you edit and save). To keep such text as text, put a second `=` in front of it.
 
 ---
 
@@ -975,7 +990,7 @@ What follows from that:
 ### Where they are saved
 
 - **The library** is an ordinary table: it is saved with the file like any other, and appears in the Text view as rows.
-- **A table's own functions** are stored in a small table named `table_meta`, created only when some table has its own functions or validations. Exceler doesn't show it as a sheet. If your database already has an unrelated table with that name and a different layout, Exceler leaves it alone, and saving a table that has its own functions then stops with an explanation.
+- **A table's own functions** are stored in a small table named `table_meta`, created only when some table has its own functions or validations. Exceler doesn't show it as a sheet. If your file already has an unrelated table with that name and a different layout, Exceler leaves it alone, and saving a table that has its own functions then stops with an explanation.
 - Library functions are **not** part of any other table's Text view or `[functions]` section.
 
 ---
@@ -990,7 +1005,7 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 =SQL("SELECT TOTAL(Qty) FROM Sales WHERE Sku = ?", Sku)
 ```
 
-`SQL()` is a formula like any other: the cell stores the formula and shows the answer. The one difference is that queries wait until you choose **Data → Run SQL** (**F9**, or the **▶ Run SQL** button on the menu bar), which runs them all in every table. Until then the cell shows `#SQL?`, and so does any formula that uses it.
+`SQL()` is a formula like any other: the cell stores the formula and shows the answer. The one difference is that queries wait until you choose **Data → Run SQL** (**F9**, or the **▶ Run SQL** button on the menu bar), which runs them all in every table. Until then the cell shows a gray `#SQL?`, and so does any formula that uses it. Gray, because nothing is wrong: errors are red.
 
 - **One value.** A query must give one column and at most one row; total the rows or end with `LIMIT 1`. If it finds nothing, the cell is blank. The answer can be calculated with: `=OnHand - SQL(...)`.
 - **Values.** Each `?` takes the next value after the query. They are passed to SQL as values, so quotes in your data are harmless. A blank is passed as `NULL`.
@@ -1015,7 +1030,7 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 **Using the window**
 
 - Type SQL in the top box and press **F5** (or Ctrl+Enter, or click **Run**) to run it. You can run several statements at once; each result set gets its own tab (`Result 1`, `Result 2`, ...). The bottom line reports errors or rows affected.
-- The **Saved database** tab shows every table of the snapshot, read-only.
+- The **Tables** tab shows every table of the snapshot, read-only.
 - When the window opens it runs its starter query straight away, so you immediately see your table names.
 - The editor starts with a **data dictionary** of your tables, columns written as comments, followed by a starter query. It holds no sample values.
 
@@ -1105,7 +1120,7 @@ mode = "upsert"
 
 | Setting | Meaning |
 |---|---|
-| `source` | A URL (a plain GET) or a file path. A relative path starts from the database's folder. Starting with `=`, it is a formula using built-in and Library functions, such as `="feeds/" \|\| Symbol() \|\| ".json"`; `URLENCODE` makes a value safe for a URL. |
+| `source` | A URL (a plain GET) or a file path. A relative path starts from the file's folder. Starting with `=`, it is a formula using built-in and Library functions, such as `="feeds/" \|\| Symbol() \|\| ".json"`; `URLENCODE` makes a value safe for a URL. |
 | `format` | `json`, `xml`, `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). |
 | `transform` | The query that makes the rows; its column names become the table's columns. Required for `json` and `xml`. |
 | `key` | The columns that identify a row. |
@@ -1200,7 +1215,7 @@ Status = 'Status = "open" OR Status = "closed"'
 - A validation that gives an error fails. A validation that names an unknown column or function is shown as *cannot be checked*, with the reason.
 - The banner shows up to five validations; rest the mouse on it to see all of them and their formulas.
 - **Saving** while any table has a failing validation asks **Save anyway?** first.
-- Renaming a column rewrites the validations that use it (but not the `.Column` of a `LookupByID` inside a validation). Dropping a column that a validation uses asks you to confirm.
+- Renaming a column rewrites the validations that use it (but not the `.Column` of a `LookupByID` inside a validation). Deleting a column that a validation uses asks you to confirm.
 - Validations are saved with the file, in the same `table_meta` table as a table's own functions. Validations never block editing.
 
 ---
@@ -1274,6 +1289,8 @@ Total = "Subtotal * (1 + TaxRate)"
 | Ctrl+N / Ctrl+O | New / Open |
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
+| Ctrl+F | [Find](#finding-something) |
+| F3 / Shift+F3 | Next / previous match |
 | Ctrl+Page Up / Ctrl+Page Down | Previous / next table |
 | F4 | Show or hide the panel of values, functions and validations |
 | F9 | Run SQL |
@@ -1328,7 +1345,7 @@ Total = "Subtotal * (1 + TaxRate)"
 | Double-click a header edge | Fit to contents |
 | Wheel / Shift+wheel | Scroll vertically / sideways |
 | Rest over a formula cell or a ƒ header | Show a tip |
-| Table tabs: click / double-click / middle-click / right-click | Select / rename / delete / menu |
+| Table tabs: click / double-click / right-click | Select / rename / menu |
 
 ---
 
@@ -1354,7 +1371,7 @@ Total = "Subtotal * (1 + TaxRate)"
 
 | Problem | What to try |
 |---|---|
-| A cell shows `#NAME?` and I'm sure the column exists | Names with spaces need brackets: `[Unit price]`. Check the explanation (select the cell): it may say "Did you mean ...?". Addresses such as `A1` are not used here; see [Coming from Excel](#coming-from-excel). If you dropped or renamed the column elsewhere, restore the name. |
+| A cell shows `#NAME?` and I'm sure the column exists | Names with spaces need brackets: `[Unit price]`. Check the explanation (select the cell): it may say "Did you mean ...?". Addresses such as `A1` are not used here; see [Coming from Excel](#coming-from-excel). If you deleted or renamed the column elsewhere, restore the name. |
 | `=SUM(Qty)` shows one row's number, not the total | `Qty` is the value in this row. The total of the column is `=COLUMN_SUM(Qty)`. |
 | `=SUM` shows `#NAME?` | A function needs parentheses: `=SUM(A, B)`. The explanation shows the usage. |
 | I typed `=1+1` as plain text and it calculated | A leading `=` makes a formula. Type `==1+1` to keep the text. |

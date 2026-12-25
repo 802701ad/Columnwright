@@ -148,6 +148,7 @@ internal static class ValueTests
         Set(other, ("Big", "SQL(\"SELECT COUNT(*) FROM Sales WHERE Amount > ?\", Cut)"), ("Cut", "20"));
 
         Check("sql: a value waits", Value(other, "Big"), "#SQL?");
+        Check("sql: which is not an error", string.Join(" ", other.GetValueResults().Select(v => $"{v.Name} {v.Waiting}")), "Big True Cut False");
         var tables = new[] { new TableEntry("Sales", sales), new TableEntry("Other", other) };
         var result = SqlExecution.Run(tables);
         Check("sql: a value is run", result.Queries, 1);

@@ -22,7 +22,7 @@ internal sealed class SqlQueryDialog : Form
     {
         _connection = connection;
 
-        Text = "Query with SQL (saved snapshot)";
+        Text = "Query with SQL (works on a copy)";
         FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -328,13 +328,13 @@ internal sealed class SqlQueryDialog : Form
 
     private TabPage CreateSnapshotPage()
     {
-        var page = new TabPage("Saved database");
+        var page = new TabPage("Tables");
         var tables = SqliteTableStore.Load(_connection);
         if (tables.Count == 0)
         {
             page.Controls.Add(new Label
             {
-                Text = "The saved-state snapshot contains no tables.",
+                Text = "There are no tables.",
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleCenter
             });
