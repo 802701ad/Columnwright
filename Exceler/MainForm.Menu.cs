@@ -33,8 +33,8 @@ namespace Exceler
             };
 
             var edit = DropDown("&Edit",
-                Item("&Undo", () => EditCommand(Keys.Control | Keys.Z, _textEditor.Undo), "Ctrl+Z", HasColumn),
-                Item("&Redo", () => _grid.Redo(), "Ctrl+Y", InGrid),
+                Item("&Undo", () => EditCommand(Keys.Control | Keys.Z, _textEditor.Undo), "Ctrl+Z", CanUndo),
+                Item("&Redo", _grid.Redo, "Ctrl+Y", CanRedo),
                 new ToolStripSeparator(),
                 Item("Cu&t", () => EditCommand(Keys.Control | Keys.X, _textEditor.Cut), "Ctrl+X", HasColumn),
                 Item("&Copy", () => EditCommand(Keys.Control | Keys.C, _textEditor.Copy), "Ctrl+C", HasColumn),

@@ -52,6 +52,7 @@ namespace Exceler
         private Font? _helpBoldFont;
 
         private string? _currentFilePath;
+        private IReadOnlyList<string> _tablesInFile = Array.Empty<string>(); // as last read or saved here
         private bool _hasOpenDocument;
         private bool _isDirty;
         private bool _textDirty;
@@ -119,6 +120,7 @@ namespace Exceler
             _tableTabs.NewTabRequested += (_, _) => CreateNewTable();
             _tableTabs.DeleteTabRequested += (_, e) => DeleteTable(e.Index);
             _tableTabs.TabRenameRequested += TableTabs_TabRenameRequested;
+            _tableTabs.TabsReordering += (_, _) => Remember("move table");
             _tableTabs.TabsReordered += (_, _) =>
             {
                 MarkDirty();
@@ -163,9 +165,8 @@ namespace Exceler
             _grid.RowsChanged += OnGridRowsChanged;
             _grid.GoToRequested += GoToRow;
             _grid.EditRowRequested += (_, _) => EditRowAsText();
-            _grid.NothingToUndo += (_, _) => UndoStructureChange();
             _grid.Notice += message => _hint.Text = message;
-            _grid.RunReversibly = RunReversibly;
+            InitializeUndo();
 
             Disposed += (_, _) =>
             {
@@ -210,6 +211,10 @@ namespace Exceler
                     return true;
                 case Keys.F1:
                     ShowUserGuide();
+                    return true;
+                // Whatever has the focus: the panel, say, after a value was changed there.
+                case Keys.Control | Keys.Z or Keys.Control | Keys.Y when _hasOpenDocument && !IsTextViewActive && !IsTypingInBox():
+                    _grid.PerformKey(keyData);
                     return true;
                 // Taken here, before the Grid / Text tab control can use them to switch views.
                 case Keys.Control | Keys.PageUp:
@@ -323,15 +328,12 @@ namespace Exceler
                 e.Cancel = true;
                 return;
             }
-            RetargetLinks(_tableTabs.Tabs[e.Index].Name, e.NewName);
-
-            MarkDirty();
-            BeginInvoke(() => // the tab takes its new name after this handler returns
+            RunReversibly($"rename table \"{e.OldName}\"", () =>
             {
-                RefreshLibrary();
-                if (IsTextViewActive) RefreshTextViewFromModel();
-                _grid.Invalidate();
+                RetargetLinks(e.OldName, e.NewName);
+                _tableTabs.Tabs[e.Index].Name = e.NewName;
             });
+            _grid.Invalidate();
         }
 
         private void OnTextEditorTextChanged(object? sender, EventArgs e)
@@ -485,19 +487,22 @@ namespace Exceler
             try
             {
                 var updatedModel = GridTomlSerializer.Deserialize(_textEditor.Text, currentModel);
-                DetachModel(currentModel);
-                AttachModel(updatedModel);
-                selectedTab.Tag = updatedModel;
-                RefreshLibrary();
-                bool rearranged = updatedModel.ArrangeRows();
-                _grid.Model = updatedModel;
-                _textDirty = false;
+                bool redrawText = false;
+                RunReversibly("text edit", () =>
+                {
+                    DetachModel(currentModel);
+                    AttachModel(updatedModel);
+                    selectedTab.Tag = updatedModel;
+                    RefreshLibrary();
+                    bool rearranged = updatedModel.ArrangeRows();
+                    _grid.Model = updatedModel;
+                    _textDirty = false;
+                    redrawText = RowIds.Ensure(updatedModel) || rearranged;
+                }, refreshText: false); // the caret stays where it is
                 // If the text view stays open (e.g. on save), it has to show the new IDs, or applying it again
                 // after a further edit would generate different ones. It shows the rows in their order too.
-                if ((RowIds.Ensure(updatedModel) || rearranged) && IsTextViewActive)
+                if (redrawText && IsTextViewActive)
                     RefreshTextViewFromModel();
-                UpdateFileUiState();
-                UpdateStatus();
                 return true;
             }
             catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
@@ -553,12 +558,11 @@ namespace Exceler
 
             string tableName = GenerateUniqueTableName();
             var model = CreateBlankSheetModel();
-            AttachModel(model);
-
-            _tableTabs.AddTab(tableName, model, select: true);
-            RefreshLibrary();
-            MarkDirty();
-            UpdateFileUiState();
+            RunReversibly("new table", () =>
+            {
+                AttachModel(model);
+                _tableTabs.AddTab(tableName, model, select: true);
+            });
             FocusActiveView();
         }
 
@@ -599,8 +603,8 @@ namespace Exceler
             });
             FocusActiveView();
             _hint.Text = IsTextViewActive
-                ?$"Deleted table \"{name}\"."
-                : $"Deleted table \"{name}\". Ctrl+Z brings it back until the next change.";
+                ? $"Deleted table \"{name}\"."
+                : $"Deleted table \"{name}\". Ctrl+Z brings it back.";
         }
 
         private void PromptAndInsertColumn(int insertIndex, string title)
@@ -612,12 +616,13 @@ namespace Exceler
                 candidate => ValidateColumnName(model, candidate, existingIndex: -1));
             if (choice == null) return;
 
-            model.InsertColumn(insertIndex, choice.Name, GridColumn.DefaultWidthFor(choice.Name));
-            ApplyColumnChoice(model, insertIndex, choice);
-            AddOtherEnd(model, choice);
+            RunReversibly($"add column \"{choice.Name}\"", () =>
+            {
+                model.InsertColumn(insertIndex, choice.Name, GridColumn.DefaultWidthFor(choice.Name));
+                ApplyColumnChoice(model, insertIndex, choice);
+                AddOtherEnd(model, choice);
+            });
             _grid.SelectColumn(insertIndex);
-
-            AfterSchemaEdit();
             FocusActiveView();
             AskForOrder(model, model.Columns[insertIndex].Formula);
         }
@@ -637,15 +642,17 @@ namespace Exceler
                            choice.Default != before.Default || !choice.KeepExceptions;
             if (!changed) return;
 
-            // A formula or default left as it was is taken after the rename, which may have rewritten it.
-            if (renamed) model.RenameColumn(columnIndex, choice.Name);
-            var after = model.Columns[columnIndex];
-            if (choice.Formula == before.Formula) choice = choice with { Formula = after.Formula };
-            if (choice.Default == before.Default) choice = choice with { Default = after.Default };
+            RunReversibly(renamed ? $"rename column \"{before.Header}\"" : $"settings of column \"{before.Header}\"", () =>
+            {
+                // A formula or default left as it was is taken after the rename, which may have rewritten it.
+                if (renamed) model.RenameColumn(columnIndex, choice.Name);
+                var after = model.Columns[columnIndex];
+                if (choice.Formula == before.Formula) choice = choice with { Formula = after.Formula };
+                if (choice.Default == before.Default) choice = choice with { Default = after.Default };
 
-            ApplyColumnChoice(model, columnIndex, choice);
-            AddOtherEnd(model, choice);
-            AfterSchemaEdit();
+                ApplyColumnChoice(model, columnIndex, choice);
+                AddOtherEnd(model, choice);
+            });
             FocusActiveView();
             if (choice.Formula != before.Formula) AskForOrder(model, model.Columns[columnIndex].Formula);
         }
@@ -728,20 +735,10 @@ namespace Exceler
                 if (confirm != DialogResult.Yes) return;
             }
 
-            model.RemoveColumn(columnIndex);
-            AfterSchemaEdit();
-        }
-
-        /// <summary>Follow-up after the columns of the selected table changed (insert, rename, drop).</summary>
-        private void AfterSchemaEdit()
-        {
-            RefreshLibrary();
-            if (IsTextViewActive)
-                RefreshTextViewFromModel();
-
-            MarkDirty();
-            UpdateFileUiState();
-            UpdateStatus();
+            RunReversibly($"drop column \"{columnName}\"", () => model.RemoveColumn(columnIndex));
+            _hint.Text = IsTextViewActive
+                ? $"Dropped column \"{columnName}\"."
+                : $"Dropped column \"{columnName}\". Ctrl+Z brings it back.";
         }
 
         private void Grid_ColumnContextMenuRequested(object? sender, ColumnContextMenuEventArgs e)
@@ -971,12 +968,13 @@ namespace Exceler
                 if (IsTomlArchivePath(targetPath))
                     TomlArchiveStore.Save(targetPath, tables);
                 else
-                    SqliteTableStore.Save(targetPath, tables, overwriteTarget);
+                    SqliteTableStore.Save(targetPath, tables, overwriteTarget, _tablesInFile);
                 if (!IsSameFile(targetPath, _currentFilePath))
                     _foreignFile = false; // what was just written is Exceler's own
                 _currentFilePath = targetPath;
+                _tablesInFile = tables.Select(t => t.Name).ToList();
                 _isDirty = false;
-                _restore = null;
+                foreach (var step in _changes.All) step.Dirty = true; // none of them is what the file holds now
                 RememberFile(targetPath);
                 UpdateFileUiState();
                 return true;
@@ -1031,24 +1029,30 @@ namespace Exceler
         private static bool IsTomlArchivePath(string? path) =>
             string.Equals(Path.GetExtension(path), ".xlrz", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>Makes these tables the document: one just opened from the file, or a new one.</summary>
         private void SetTables(IReadOnlyList<TableEntry> tables, string? filePath)
+        {
+            _grid.CancelEdit();
+            ForgetChanges();
+            _links.Sql.Clear(); // answers belong to the document they were asked in
+            _currentFilePath = filePath;
+            _tablesInFile = filePath == null ? Array.Empty<string>() : tables.Select(t => t.Name).ToList();
+            if (filePath == null) _foreignFile = false;
+            _hasOpenDocument = true;
+            _isDirty = false;
+            ShowTables(tables, selected: 0);
+        }
+
+        /// <summary>Puts these tables in the tabs in place of the ones there.</summary>
+        private void ShowTables(IReadOnlyList<TableEntry> tables, int selected)
         {
             _updatingTabs = true;
             try
             {
                 ClearTables();
-
                 foreach (var table in tables)
                     AttachModel(table.Model);
-
-                _tableTabs.SetTabs(
-                    tables.Select(t => (t.Name, (object?)t.Model)),
-                    selectedIndex: tables.Count > 0 ? 0 : -1);
-
-                _currentFilePath = filePath;
-                if (filePath == null) _foreignFile = false;
-                _hasOpenDocument = true;
-                _isDirty = false;
+                _tableTabs.SetTabs(tables.Select(t => (t.Name, (object?)t.Model)), Math.Max(selected, 0));
                 _textDirty = false;
                 RefreshLibrary();
             }
@@ -1058,7 +1062,6 @@ namespace Exceler
             }
 
             ShowSelectedTable();
-            UpdateFileUiState();
         }
 
         private void SetClosedState()
@@ -1066,8 +1069,11 @@ namespace Exceler
             _updatingTabs = true;
             try
             {
+                ForgetChanges();
+                _links.Sql.Clear();
                 ClearTables();
                 _currentFilePath = null;
+                _tablesInFile = Array.Empty<string>();
                 _foreignFile = false;
                 _hasOpenDocument = false;
                 _isDirty = false;
@@ -1085,8 +1091,6 @@ namespace Exceler
         private void ClearTables()
         {
             _grid.CancelEdit();
-            _restore = null;
-            _links.Sql.Clear(); // answers belong to the document they were asked in
             foreach (var tab in _tableTabs.Tabs)
             {
                 if (tab.Tag is GridModel model)
@@ -1160,7 +1164,6 @@ namespace Exceler
 
         private void MarkDirty()
         {
-            _restore = null; // returning to the copy would now lose this change
             if (_isDirty) return;
             _isDirty = true;
             UpdateFileUiState();

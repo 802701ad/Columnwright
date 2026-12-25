@@ -177,7 +177,7 @@ internal static class PullDialog
                 results = await Task.Run(() => work(progress, token));
                 int pulled = results.Count(r => r.Model != null);
                 var entries = results.Select(r => r.Describe()).ToList();
-                if (pulled > 0) entries.Add("Ctrl+Z undoes the pull, until you change something else.");
+                if (pulled > 0) entries.Add("Ctrl+Z undoes the pull.");
                 Show(entries);
                 // Start the other tab on the table most likely to be wanted: the first that failed.
                 if (list.SelectedItems.Count == 0 && results.Count > 0)

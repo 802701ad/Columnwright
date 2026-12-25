@@ -164,6 +164,12 @@ public sealed partial class GridModel
         return null;
     }
 
+    /// <summary>True if <see cref="ArrangeRows"/> would change something: rows out of place, or without their number.</summary>
+    internal bool NeedsArranging =>
+        _rowOrder != null &&
+        (Arrangement(_rowOrder) != null ||
+         (RowNumberColumn is var number && number >= 0 &&
+          Enumerable.Range(0, _rows.Count).Any(r => HasData(r) && string.IsNullOrWhiteSpace(_rows[r][number]))));
     /// <summary>Puts every row in its place by the declared order, numbering those that need it. Returns true if any moved.</summary>
     internal bool ArrangeRows()
     {

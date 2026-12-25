@@ -130,6 +130,9 @@ public sealed class SheetTabBar : Control
     public event EventHandler<TabIndexEventArgs>? DeleteTabRequested;
     public event EventHandler<TabRenameEventArgs>? TabRenameRequested;
 
+    /// <summary>Raised before a tab that the user dragged goes to another place.</summary>
+    public event EventHandler? TabsReordering;
+
     /// <summary>Raised after the user dragged a tab to another place.</summary>
     public event EventHandler? TabsReordered;
 
@@ -876,6 +879,7 @@ public sealed class SheetTabBar : Control
     {
         if (from < 0 || from >= _tabs.Count || to < 0 || to >= _tabs.Count || from == to) return;
 
+        TabsReordering?.Invoke(this, EventArgs.Empty);
         var selected = SelectedTab;
         var tab = _tabs[from];
         _tabs.RemoveAt(from);

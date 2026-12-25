@@ -29,8 +29,8 @@ namespace Exceler
             }, model.EffectiveFunctionDefinitions);
             if (answer is not { } value) return;
 
-            model.DefineValue(value.Name, value.Formula, existing);
-            AfterSchemaEdit();
+            RunReversibly($"{(existing == null ? "add" : "edit")} value \"{existing ?? value.Name}\"",
+                () => model.DefineValue(value.Name, value.Formula, existing));
             _formulasPanel.Select(new PanelItem(FormulaKind.Values, value.Name));
         }
 
@@ -47,8 +47,7 @@ namespace Exceler
             if (MessageBox.Show(this, message, "Delete value", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
-            model.RemoveValue(name);
-            AfterSchemaEdit();
+            RunReversibly($"delete value \"{name}\"", () => model.RemoveValue(name));
         }
 
         /// <summary>Adds "Total column = COLUMN_SUM(column)" and shows it.</summary>
@@ -66,8 +65,7 @@ namespace Exceler
                 name = $"Total {column.ReplaceLineEndings(" ")}";
                 for (int i = 2; model.CheckValueName(name, null) != null; i++)
                     name = $"Total {column.ReplaceLineEndings(" ")} {i}";
-                model.DefineValue(name, formula);
-                AfterSchemaEdit();
+                RunReversibly($"add value \"{name}\"", () => model.DefineValue(name, formula));
             }
 
             _formulasPanel.Expanded = true;

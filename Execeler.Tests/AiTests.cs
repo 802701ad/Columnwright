@@ -271,7 +271,6 @@ internal static class AiTests
 
         var removed = Apply(tables, "[[edit]]\nop = \"delete_table\"\ntable = \"Products\"");
         Check("schema: delete table", removed.Tables!.Count, 1);
-        Check("schema: removal is flagged", removed.RemovedTables, true);
         Check("schema: broken lookup is reported", removed.Problems.Any(p => p.Contains("#N/A")), true);
 
         var bad = Apply(tables, "[[edit]]\nop = \"set_function\"\ntable = \"Orders\"\nname = \"Bad\"\ndefinition = \"x => y\"");

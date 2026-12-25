@@ -111,13 +111,16 @@
             bool moving = existing != null && existing.Shared != answer.Shared;
             string? over = existing != null && !moving ? existing.Name : null;
 
-            if (moving) RemoveFunctionFrom(model, existing!);
-            if (answer.Shared)
-                FunctionLibrary.Define(LibraryModel ?? CreateLibrary(), answer.Name, answer.Formula, over);
-            else
-                model.DefineFunction(answer.Name, answer.Formula, over);
-
-            AfterFunctionEdit();
+            bool newLibrary = answer.Shared && LibraryModel == null;
+            RunReversibly($"{(existing == null ? "add" : "edit")} function \"{existing?.Name ?? answer.Name}\"", () =>
+            {
+                if (moving) RemoveFunctionFrom(model, existing!);
+                if (answer.Shared)
+                    FunctionLibrary.Define(LibraryModel ?? CreateLibrary(), answer.Name, answer.Formula, over);
+                else
+                    model.DefineFunction(answer.Name, answer.Formula, over);
+            });
+            if (newLibrary) _hint.Text = $"Added a {FunctionLibrary.TableName} table to hold functions for all tables.";
             _formulasPanel.Select(new PanelItem(FormulaKind.Functions, answer.Name, answer.Shared));
         }
 
@@ -128,8 +131,7 @@
             if (!ConfirmLosingCalls(model, item, "Delete function", $"Delete the function \"{item.Name}\" from {where}?",
                     always: true)) return;
 
-            RemoveFunctionFrom(model, item);
-            AfterFunctionEdit();
+            RunReversibly($"delete function \"{item.Name}\"", () => RemoveFunctionFrom(model, item));
         }
 
         private void RemoveFunctionFrom(GridModel model, PanelItem item)
@@ -171,16 +173,9 @@
             AttachModel(library);
             _tableTabs.AddTab(FunctionLibrary.TableName, library, select: false);
             RefreshLibrary(); // names the table
-            _hint.Text = $"Added a {FunctionLibrary.TableName} table to hold functions for all tables.";
             return library;
         }
 
-        private void AfterFunctionEdit()
-        {
-            // Cell undo goes by row, and the library's rows may just have moved.
-            if (IsLibraryModel(_grid.Model)) _grid.ClearUndo();
-            AfterSchemaEdit();
-        }
 
         // ── rules ───────────────────────────────────────────────────────
 
@@ -204,8 +199,8 @@
                 entered => model.CheckValidation(entered.Name, entered.Formula, existing), model.EffectiveFunctionDefinitions);
             if (answer == null) return;
 
-            model.DefineValidation(answer.Name, answer.Formula, existing);
-            AfterSchemaEdit();
+            RunReversibly($"{(existing == null ? "add" : "edit")} rule \"{existing ?? answer.Name}\"",
+                () => model.DefineValidation(answer.Name, answer.Formula, existing));
             _formulasPanel.Select(new PanelItem(FormulaKind.Rules, answer.Name));
         }
 
@@ -217,11 +212,13 @@
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
             var chosen = dialog.Chosen;
-            foreach (var rule in chosen)
-                model.DefineValidation(rule.Name, rule.Formula);
-            AfterSchemaEdit();
-            if (chosen.Count > 0)
-                _formulasPanel.Select(new PanelItem(FormulaKind.Rules, chosen[0].Name));
+            if (chosen.Count == 0) return;
+            RunReversibly("add rules", () =>
+            {
+                foreach (var rule in chosen)
+                    model.DefineValidation(rule.Name, rule.Formula);
+            });
+            _formulasPanel.Select(new PanelItem(FormulaKind.Rules, chosen[0].Name));
         }
 
         private void DeleteRule(string name)        {
@@ -229,8 +226,7 @@
             if (MessageBox.Show(this, $"Delete the rule \"{name}\"?", "Delete rule", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
-            model.RemoveValidation(name);
-            AfterSchemaEdit();
+            RunReversibly($"delete rule \"{name}\"", () => model.RemoveValidation(name));
         }
     }
 }

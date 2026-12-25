@@ -14,6 +14,8 @@ internal static class RowViewTests
         Changes();
         Searching();
         FillingAndPasting();
+        Copying();
+        GoingBack();
     }
 
     private static GridModel Sheet()
@@ -145,5 +147,42 @@ internal static class RowViewTests
         m.PasteBlock(1, 1, new[] { new[] { "1" }, new[] { "2" }, new[] { "3" } }, targets: new[] { 1, 3, 4 });
         Check("view: pasted into the rows shown", string.Join("|", Enumerable.Range(0, 5).Select(r => m.GetCell(r, 1))), "10|1||2|3");
         Check("view: a row added by a paste is shown", m.View.ViewRow(4), 2);
+    }
+
+    private static void Copying()
+    {
+        var m = Sheet();
+        m.View.Filter(0, new[] { "apple", "pear" });
+        m.View.Sort(1, true);
+        var copy = m.Clone();
+        copy.View.CopyFrom(m.View);
+        Check("view copy: the same rows in the same places", Shown(copy, 1), Shown(m, 1));
+        m.View.Clear();
+        Check("view copy: on its own", $"{copy.View.IsFiltered} {copy.View.IsSorted} {copy.View.Count}", "True True 3");
+        copy.View.ClearSort();
+        Check("view copy: it can be changed", Shown(copy), "pear|apple|Apple");
+    }
+
+    /// <summary>The list of changes that Ctrl+Z and Ctrl+Y go through.</summary>
+    private static void GoingBack()
+    {
+        var changes = new ChangeHistory<string>();
+        string now = "A";
+        void To(string next) { changes.Add(now); now = next; }
+        bool Back() { if (changes.Undo(_ => now) is not { } to) return false; now = to; return true; }
+        bool Forward() { if (changes.Redo(_ => now) is not { } to) return false; now = to; return true; }
+
+        Check("changes: nothing yet", Back() || Forward(), false);
+        To("B");
+        To("C");
+        Check("changes: back", $"{Back()} {now} {Back()} {now} {Back()} {now}", "True B True A False A");
+        Check("changes: forward", $"{Forward()} {now} {Forward()} {now} {Forward()} {now}", "True B True C False C");
+        Back();
+        To("D");
+        Check("changes: another change ends what was undone", $"{Forward()} {Back()} {now}", "False True B");
+        for (int i = 0; i < 100; i++) To("X" + i);
+        int steps = 0;
+        while (Back()) steps++;
+        Check("changes: a limited number are kept", steps, ChangeHistory<string>.Limit);
     }
 }

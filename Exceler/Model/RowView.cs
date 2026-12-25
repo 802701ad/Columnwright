@@ -126,6 +126,16 @@ public sealed class RowView
         SetOrder(null);
     }
 
+    /// <summary>Shows the same rows in the same places as the view of a table with the same rows and columns.</summary>
+    internal void CopyFrom(RowView other)
+    {
+        _filters.Clear();
+        foreach (var (column, values) in other._filters) _filters[column] = new HashSet<string>(values, values.Comparer);
+        _sorts.Clear();
+        _sorts.AddRange(other._sorts);
+        SetOrder(other._order?.ToList());
+    }
+
     /// <summary>
     /// The values a filter on the column can choose from: what it shows in the rows that the other columns' filters
     /// keep, in sorting order, each once.

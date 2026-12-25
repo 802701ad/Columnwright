@@ -118,7 +118,7 @@ public sealed class GridEditor : Control
     private ResizeKind _resizeKind = ResizeKind.None;
     private int _resizeIndex, _resizeStartPos, _resizeStartSize;
 
-    // ── undo / redo (cells and inserted rows) ───────────────────────────
+    // ── undo / redo (cells and rows, of any table) ──────────────────────
     private readonly record struct CellEdit(int Col, string Old, string New);
 
     private readonly record struct FilledCell(int Row, string Old);
@@ -133,9 +133,42 @@ public sealed class GridEditor : Control
         RemoteEdit[]? Remote = null, CellChange[]? Pasted = null, int Appended = 0,
         int Position = 0,  // where an inserted or deleted row showed, to put it back there
         (int From, int To)? Moved = null, int[]? Arranged = null, // rows put in the table's order, after everything else in the step
-        bool Chained = false); // a consequence of the step before, taken back along with it
+        bool Chained = false,  // a consequence of the step before, taken back along with it
+        GridModel? AppendedTo = null) // the table that a row was added to, for the cells in Remote
+    {
+        /// <summary>The table the step was taken in. Set as it is recorded.</summary>
+        public GridModel? Table { get; init; }
+    }
+
     private readonly Stack<Step> _undo = new();
     private readonly Stack<Step> _redo = new();
+    private int _columnsKnown; // how many columns the table had when last looked at
+
+    /// <summary>The cell edits that could be undone and redone at some moment, the latest first.</summary>
+    internal sealed class History
+    {
+        private readonly Step[] _undo, _redo;
+
+        internal History(GridEditor grid, Func<GridModel, GridModel>? tables)
+        {
+            Step Moved(Step step) => tables == null ? step : step with
+            {
+                Table = tables(step.Table!),
+                AppendedTo = step.AppendedTo is { } to ? tables(to) : null,
+                Remote = step.Remote?.Select(e => e with { Table = tables(e.Table) }).ToArray(),
+                Pasted = step.Pasted?.Select(c => c with { Table = tables(c.Table) }).ToArray()
+            };
+            _undo = grid._undo.Select(Moved).ToArray();
+            _redo = grid._redo.Select(Moved).ToArray();
+        }
+
+        internal void PutInto(GridEditor grid)
+        {
+            grid.ClearUndo();
+            foreach (var step in _undo.Reverse()) grid._undo.Push(step);
+            foreach (var step in _redo.Reverse()) grid._redo.Push(step);
+        }
+    }
 
     // A row whose cells have changed, which goes to its place in the table's order when the user leaves it; -1 = none.
     // Doing it any sooner would pull the row away while it is being filled in.
@@ -154,6 +187,20 @@ public sealed class GridEditor : Control
 
     /// <summary>Undo was asked for when there is no cell edit left to undo.</summary>
     public event EventHandler? NothingToUndo;
+
+    /// <summary>Redo was asked for when there is no cell edit left to redo.</summary>
+    public event EventHandler? NothingToRedo;
+
+    /// <summary>A cell edit was recorded, after which nothing undone before can be redone.</summary>
+    internal event Action? Recorded;
+
+    /// <summary>The columns changed in a way that the cell edits can't be taken back across, so they were forgotten.</summary>
+    internal event Action? HistoryLost;
+
+    /// <summary>Shows another table, because an edit there is to be undone or redone. False if it can't be shown.</summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Func<GridModel, bool>? ShowTable { get; set; }
 
     /// <summary>Something the user should be told about what was just done.</summary>
     public event Action<string>? Notice;
@@ -235,11 +282,10 @@ public sealed class GridEditor : Control
             _model.CellChanged -= Model_CellChanged;
 
             _model = value;
+            _columnsKnown = _model.ColumnCount;
             _model.StructureChanged += Model_StructureChanged;
             _model.CellChanged += Model_CellChanged;
 
-            _undo.Clear();
-            _redo.Clear();
             _curCol = 0;
             _curRow = _model.View.IsActive ? _model.View.ModelRow(0) : 0;
             _vBar.Value = 0;
@@ -308,8 +354,7 @@ public sealed class GridEditor : Control
         int to = _model.PlaceOf(from);
         if (to == from) return null;
         _model.MoveRow(from, to);
-        _undo.Push(new Step(to, _curCol, Array.Empty<CellEdit>(), null, Moved: (from, to), Chained: true));
-        _redo.Clear();
+        Record(new Step(to, _curCol, Array.Empty<CellEdit>(), null, Moved: (from, to), Chained: true));
         _curRow = PlaceAfter(_curRow, from, to);
         return (from, to);
     }
@@ -340,9 +385,8 @@ public sealed class GridEditor : Control
             _model.Reorder(rows);
             if (_curRow < rows.Length) _curRow = Array.IndexOf(rows, _curRow);
         }
-        _undo.Push(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null,
+        Record(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null,
             Pasted: numbered.Count > 0 ? numbered.ToArray() : null, Arranged: rows, Chained: withLastStep));
-        _redo.Clear();
         if (_model.RowCount > 0 && _model.ColumnCount > 0) EnsureCellVisible(_curRow, _curCol);
         CurrentCellChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -463,6 +507,7 @@ public sealed class GridEditor : Control
         bool moved = false;
         do
         {
+            if (!GoTo(_undo.Peek())) return;
             step = _undo.Pop();
             _redo.Push(step);
             TakeBack(step);
@@ -470,6 +515,42 @@ public sealed class GridEditor : Control
         } while (step.Chained && _undo.Count > 0);
         SelectCell(step.Row, step.Col);
         if (moved) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    [Browsable(false)] internal bool CanUndo => _undo.Count > 0;
+    [Browsable(false)] internal bool CanRedo => _redo.Count > 0;
+
+    private void Record(Step step)
+    {
+        _undo.Push(step with { Table = _model });
+        _redo.Clear();
+        Recorded?.Invoke();
+    }
+
+    /// <summary>Shows the table that a step was taken in.</summary>
+    private bool GoTo(Step step)
+    {
+        if (ReferenceEquals(step.Table, _model)) return true;
+        return step.Table is { } table && ShowTable?.Invoke(table) == true && ReferenceEquals(table, _model);
+    }
+
+    /// <summary>Hands over the cell edits, leaving none, with the tables they are about replaced by others.</summary>
+    internal History TakeHistory(Func<GridModel, GridModel>? tables = null)
+    {
+        var history = new History(this, tables);
+        ClearUndo();
+        return history;
+    }
+
+    /// <summary>Forgets what was undone, because something else is about to be done instead.</summary>
+    internal void ForgetRedo() => _redo.Clear();
+
+    /// <summary>True if all that happened to the columns is that Exceler put its ID column after them.</summary>
+    private bool OnlyIdAdded()
+    {
+        int before = _columnsKnown;
+        _columnsKnown = _model.ColumnCount;
+        return _columnsKnown == before + 1 && RowIds.IsIdColumn(_model.Columns[before].Header);
     }
 
     private void TakeBack(Step step)
@@ -503,16 +584,23 @@ public sealed class GridEditor : Control
             _model.SetCell(step.Row, cell.Col, cell.Old);
         foreach (var edit in (step.Remote ?? Array.Empty<RemoteEdit>()).Reverse())
             edit.Table.SetCell(edit.Row, edit.Col, edit.Old);
+        step.AppendedTo?.RemoveRow(step.AppendedTo.RowCount - 1);
     }
 
     public void Redo()
     {
-        if (_editing || _redo.Count == 0) return;
+        if (_editing) return;
+        if (_redo.Count == 0)
+        {
+            NothingToRedo?.Invoke(this, EventArgs.Empty);
+            return;
+        }
         _looseRow = -1;
         Step step;
         bool moved = false;
         do
         {
+            if (!GoTo(_redo.Peek())) return;
             step = _redo.Pop();
             _undo.Push(step);
             DoAgain(step);
@@ -548,6 +636,7 @@ public sealed class GridEditor : Control
             _model.SetColumnCells(step.Col, step.Filled.Select(f => (f.Row, step.Value)).ToArray());
         foreach (var cell in step.Cells)
             _model.SetCell(step.Row, cell.Col, cell.New);
+        step.AppendedTo?.AddRow();
         foreach (var edit in step.Remote ?? Array.Empty<RemoteEdit>())
             edit.Table.SetCell(edit.Row, edit.Col, edit.New);
         if (step.Moved is { } move) _model.MoveRow(move.From, move.To);
@@ -596,9 +685,8 @@ public sealed class GridEditor : Control
             result = _model.PasteBlock(row, col, block, targets: targets);
             if (result.Changes.Count > 0 || result.RowsAdded > 0)
             {
-                _undo.Push(new Step(row, col, Array.Empty<CellEdit>(), null,
+                Record(new Step(row, col, Array.Empty<CellEdit>(), null,
                     Pasted: result.Changes.ToArray(), Appended: result.RowsAdded));
-                _redo.Clear();
                 arranged = ArrangeRows(withLastStep: true);
                 row = _curRow; // where the first row pasted went
             }
@@ -650,9 +738,8 @@ public sealed class GridEditor : Control
         }
 
         var sources = Enumerable.Range(0, _model.ColumnCount).Select(c => _model.GetSource(row, c)).ToArray();
-        _undo.Push(new Step(row, _curCol, Array.Empty<CellEdit>(), null, sources, _model.GetRowHeight(row),
+        Record(new Step(row, _curCol, Array.Empty<CellEdit>(), null, sources, _model.GetRowHeight(row),
             Position: PositionOf(row)));
-        _redo.Clear();
         int position = PositionOf(row);
         _model.RemoveRow(row);
         _looseRow = -1;
@@ -688,8 +775,7 @@ public sealed class GridEditor : Control
         PlaceRow(index, position);
         if (!_model.IsBlankRow(index)) _model.ApplyDefaults(index);
         var inserted = Enumerable.Range(0, _model.ColumnCount).Select(c => _model.GetSource(index, c)).ToArray();
-        _undo.Push(new Step(index, col, Array.Empty<CellEdit>(), inserted, Position: position));
-        _redo.Clear();
+        Record(new Step(index, col, Array.Empty<CellEdit>(), inserted, Position: position));
 
         RowsChanged?.Invoke(this, EventArgs.Empty);
         SelectCell(index, col);
@@ -713,12 +799,11 @@ public sealed class GridEditor : Control
         if (changes.Count == 0) return;
 
         bool unused = _model.IsBlankRow(row);
-        _redo.Clear();
         foreach (var cell in changes)
             _model.SetCell(row, cell.Col, cell.New);
         if (unused && !_model.IsBlankRow(row))
             changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
-        _undo.Push(new Step(row, _curCol, changes.ToArray(), null));
+        Record(new Step(row, _curCol, changes.ToArray(), null));
         _looseRow = row;
     }
 
@@ -751,8 +836,7 @@ public sealed class GridEditor : Control
 
         string value = _model.GetSource(_curRow, _curCol);
         var filled = rows.Select(r => new FilledCell(r, _model.GetSource(r, _curCol))).ToArray();
-        _undo.Push(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null, Filled: filled, Value: value));
-        _redo.Clear();
+        Record(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null, Filled: filled, Value: value));
         _model.SetColumnCells(_curCol, rows.Select(r => (r, value)).ToArray());
     }
 
@@ -787,9 +871,11 @@ public sealed class GridEditor : Control
         {
             CancelEdit();
             CancelFill();
-            _undo.Clear();
-            _redo.Clear();
-            _looseRow = -1;
+            if (!OnlyIdAdded()) // which no cell edit minds
+            {
+                ClearUndo();
+                HistoryLost?.Invoke();
+            }
         }
 
         if (e.ColumnsChanged) RecalcColumns();
@@ -1525,6 +1611,12 @@ public sealed class GridEditor : Control
     private bool HandleNavigationKey(KeyEventArgs e)
     {
         if (HandleInsertRowKey(e)) return true; // works on a table with no rows too
+        if (e.Control && (e.KeyCode is Keys.Z or Keys.Y)) // and these when no table is left
+        {
+            if (e.KeyCode == Keys.Z) Undo();
+            else Redo();
+            return true;
+        }
         if (_model.RowCount == 0 || _model.ColumnCount == 0) return false;
 
         bool ctrl = e.Control, shift = e.Shift;
@@ -1566,8 +1658,6 @@ public sealed class GridEditor : Control
             case Keys.V when ctrl:
                 Paste();
                 return true;
-            case Keys.Z when ctrl: Undo(); return true;
-            case Keys.Y when ctrl: Redo(); return true;
         }
         return false;
     }
@@ -2222,7 +2312,7 @@ public sealed class GridEditor : Control
         bool several = model.TakesSeveral(col);
         var picker = new LinkPicker(model.ListedTable(col)!.TableName, choices,
             model.LinkItems(row, col).Select(i => i.Id), several,
-            model.CanAddLinked(col) ? name => model.AddLinkedRow(col, name) : null,
+            model.CanAddLinked(col) ? name => AddLinkedRow(model, row, col, name) : null,
             typed, cell.Width);
         picker.Chosen += (id, wanted) =>
         {
@@ -2241,9 +2331,33 @@ public sealed class GridEditor : Control
         picker.Show(this, new Point(cell.Left, cell.Bottom));
     }
 
+    /// <summary>
+    /// Adds a row to the table that a link cell chooses from. The link to it is made next, and undone together with it.
+    /// </summary>
+    private string? AddLinkedRow(GridModel model, int row, int col, string name)
+    {
+        if (model != _model || model.ListedTable(col) is not { } table) return null;
+        int at = table.UsedRowCount;
+        bool appended = at == table.RowCount;
+        var before = appended ? Array.Empty<string>()
+            : Enumerable.Range(0, table.ColumnCount).Select(c => table.GetSource(at, c)).ToArray();
+        if (model.AddLinkedRow(col, name) is not { } id) return null;
+
+        var cells = Enumerable.Range(0, table.ColumnCount)
+            .Select(c => new RemoteEdit(table, at, c, c < before.Length ? before[c] : string.Empty, table.GetSource(at, c)))
+            .Where(e => e.Old != e.New).ToArray();
+        Record(new Step(row, col, Array.Empty<CellEdit>(), null, Remote: cells, AppendedTo: appended ? table : null));
+        _linkedRowAdded = true;
+        return id;
+    }
+
+    private bool _linkedRowAdded; // the last step added a row that is about to be linked to
+
     /// <summary>Makes a link cell list these rows, as one undoable step even where that changes other rows.</summary>
     private void ApplyLinks(int row, int col, IReadOnlyList<string> ids)
     {
+        bool chained = _linkedRowAdded;
+        _linkedRowAdded = false;
         bool unused = _model.IsBlankRow(row);
         var done = new List<RemoteEdit>();
         foreach (var write in _model.PlanLinks(row, col, ids))
@@ -2257,8 +2371,7 @@ public sealed class GridEditor : Control
             done.AddRange(_model.ApplyDefaults(row).Select(d => new RemoteEdit(_model, row, d.Column, string.Empty, d.Value)));
         if (done.Count == 0) return;
 
-        _redo.Clear();
-        _undo.Push(new Step(row, col, Array.Empty<CellEdit>(), null, Remote: done.ToArray()));
+        Record(new Step(row, col, Array.Empty<CellEdit>(), null, Remote: done.ToArray(), Chained: chained));
         _looseRow = row;
         Invalidate();
     }
@@ -2351,13 +2464,12 @@ public sealed class GridEditor : Control
         if (old == text) return;
 
         bool unused = _model.IsBlankRow(row);
-        _redo.Clear();
         _model.SetCell(row, col, text);
 
         var changes = new List<CellEdit> { new(col, old, text) };
         if (unused && !_model.IsBlankRow(row))
             changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
-        _undo.Push(new Step(row, col, changes.ToArray(), null));
+        Record(new Step(row, col, changes.ToArray(), null));
         _looseRow = row;
     }
 

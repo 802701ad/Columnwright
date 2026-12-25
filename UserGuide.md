@@ -117,7 +117,7 @@ Exceler knows its own files by the `.xlrs` or `.xlrz` extension, or by a mark it
 
 - **New** creates one table called `Sheet1` with 10 empty columns (A to J) and 100 empty rows. It is not saved anywhere until you save it; the title shows `Untitled`.
 - If you try to close, open another file, or quit with unsaved changes, Exceler asks whether to save them.
-- **Save** updates the existing file in place. **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
+- **Save** makes the file match what you have open; tables you deleted or renamed are gone from it too. A table that another program added to the file since you opened it is left alone. **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
 - Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
 - Column widths and row heights are not saved; they reset when you reopen the file.
 
@@ -158,11 +158,10 @@ The built-in free models are limited in what they can read and write, so a large
 The export holds every table, with formulas as typed, formula errors, `SQL()` answers, values and failing validations, after a short reference to the formula language and the reply format. It includes all your data, so only send it to a service you trust with it. For a very large workbook you can choose to send the first 50 rows of each table (the Library is always whole).
 
 - The edits can change several tables at once: cells, rows, columns, tables, functions, values and validations. If any one edit is wrong, none are applied.
-- Nothing is saved until you save. Undo does not cover applied edits; to discard them, close without saving.
+- Nothing is saved until you save, and one **Ctrl+Z** takes all the applied edits back.
 - The assistant can set up [external tables](#external-tables-pulling-from-a-file-or-a-url). Give it a short sample of the data. Read each `external` line in the list of changes before you apply; nothing is fetched until you pull. The export shows existing sources with likely keys replaced by `HIDDEN`: URL user names and passwords, query values, and long mixed letter-and-digit runs. A short key in a URL's path, or one kept in a Library function or a cell, is not hidden.
 - The assistant can read links and set which rows a link cell points to. It can't create link columns; set those up in **Column Settings...**.
 - Edits find rows by their [ID](#the-id-column). Save after exporting, so a file that didn't have IDs yet keeps the same ones.
-- If the edits delete or rename a table, use **Save As** to a new file.
 
 ### The ID column
 
@@ -171,8 +170,6 @@ Every table is given an `ID` column when you save it, or when you switch between
 - If a table already has a column called `ID` (capitals don't matter), that column is used. Values in it are kept; only blank cells are filled.
 - A row you add in the Text view can leave `ID` out; one is generated for it. If you copy a whole `[[rows]]` block, delete its `ID` line, or the copy keeps the same value.
 - If you drop or rename the column, a new one with new values is added the next time the table is saved or switches view.
-
-> **Heads-up: tables you delete or rename may reappear.** Saving *over an existing file* only rewrites the tables that are open. A table you deleted, or the old name of one you renamed, is left behind in the file and shows up again next time you open it. To get rid of them, use **Save As** to write a clean new file.
 
 ---
 
@@ -184,7 +181,7 @@ Every table is given an `ID` column when you save it, or when you switch between
 | Move a table | Drag its tab along the strip and drop it where the blue line shows |
 | Add a table | Click **+** (new tables are named `Sheet1`, `Sheet2`, ... and start with 10 columns and 100 rows) |
 | Rename a table | Double-click its tab, or right-click it and choose **Rename...** |
-| Delete a table | Click the **✕** on a tab (shown on the selected tab and the one under the pointer), middle-click a tab, or right-click and choose **Delete**. You are always asked to confirm. In the Grid view, **Ctrl+Z** brings the table back until you change something else |
+| Delete a table | Click the **✕** on a tab (shown on the selected tab and the one under the pointer), middle-click a tab, or right-click and choose **Delete**. You are always asked to confirm. In the Grid view, **Ctrl+Z** brings the table back |
 | Scroll many tabs | Click or hold the arrow buttons, or use the mouse wheel over the tab strip |
 | Find one of many tabs | When the tabs don't all fit, click **☰** beside the arrows and pick from the list |
 
@@ -272,7 +269,9 @@ A formula refers to columns by name, so each copy works on its own row. Filling 
 
 ### Undo and redo
 
-**Ctrl+Z** and **Ctrl+Y** undo and redo cell edits, and rows going to their places. Undo history is cleared when you switch to another table, and when the columns of the table change (adding, inserting or dropping a column, or renaming one that formulas use).
+**Ctrl+Z** takes back your latest change, whatever it was and whichever table it was in, then the one before it, and so on. **Ctrl+Y** does them again. Cells, rows, columns, tables, values, functions, rules, imports, pulls and AI edits are all covered, and saving does not clear the list.
+
+If the change was in another table, Exceler goes there to show you. Changes to columns, tables and formulas in the panel are kept for the last 20; cell edits before those go with them. In the [Text view](#7-the-text-view), Ctrl+Z works on the text; back in the grid, all you changed there is one step. Column widths, row heights, sorting and filtering are not steps of their own.
 
 ### Sizes
 
@@ -296,7 +295,7 @@ A new row starts blank. Columns with a [column formula](#column-formulas-and-def
 
 **Editing a row as text** is handy for long formulas, cells of several lines and wide tables. The dialog shows one `column = value` entry per cell, written as in the [Text view](#7-the-text-view). Press **Ctrl+Enter** to apply, or **Esc** to cancel. Removing a line clears that cell (the `ID` is kept). One Ctrl+Z undoes the whole change.
 
-**Deleting a row** asks for confirmation only if other rows [link to it](#names-and-links-between-tables). Ctrl+Z restores it until you switch tables or change columns. If other rows look it up by its `ID`, they show `#N/A` while it is gone. Deleting the only row of a table clears it instead. New tables start with 100 blank rows.
+**Deleting a row** asks for confirmation only if other rows [link to it](#names-and-links-between-tables). Ctrl+Z restores it. If other rows look it up by its `ID`, they show `#N/A` while it is gone. Deleting the only row of a table clears it instead. New tables start with 100 blank rows.
 
 ### Sorting and filtering
 
@@ -333,7 +332,7 @@ Column names must not be empty and must be unique within the table (capital lett
 **Formulas follow your changes:**
 
 - **Renaming a column rewrites every formula that mentions it**, so nothing breaks. The rest of each formula is left exactly as you typed it.
-- **Dropping a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back).
+- **Dropping a column that formulas use** asks you to confirm first and tells you how many formula cells refer to it. Those cells then show `#NAME?` until you fix them (or add a column with that name back). **Ctrl+Z** brings the column back.
 
 ### Column formats: dates
 
@@ -391,7 +390,7 @@ If a column already holds names typed by hand (a `Customer` column with "Acme" i
 - The new table has one row per name, the column becomes a link to it, and the new table lists the rows that link to each name.
 - Naming a table that already has a **Name** column adds to it instead, matching the names it has.
 - Formulas that compared the text (`Customer = "Acme"`) need changing, because the cells now hold IDs. The dialog says how many formulas use the column.
-- **Ctrl+Z** takes it all back, as long as you have not changed anything since.
+- **Ctrl+Z** takes it all back.
 
 #### Counting and totalling linked rows
 
@@ -1100,7 +1099,7 @@ mode = "upsert"
 - **An empty result is an error**, so `purge` can't empty a table because a server had a bad day. A blank or repeated key is also an error.
 - Columns you add beside the imported ones (notes, formulas) stay. A column with a column formula can't also be imported.
 - **Formulas that go by the order of the rows are protected.** Pulled rows go to their places in the [table's order](#the-order-of-the-rows). If you haven't chosen one, and the pull would change the order of rows that functions such as `LAG` go by, you are asked first.
-- **Ctrl+Z** undoes a pull until you change something else.
+- **Ctrl+Z** undoes a pull.
 
 **Dates** are stored as `yyyy-mm-dd`, so have the query turn year and month fields, or Unix times (`date(t, 'unixepoch')`), into that.
 
@@ -1114,7 +1113,7 @@ mode = "upsert"
 
 A **validation** is a rule that a table has to meet. While any rule is not met, a big red banner is shown over that table.
 
-Add, change and delete rules on the **Rules** tab of the panel on the right (**F4**), or with **Table → Add Rule...**. The tab shows whether each rule is met, and if not, on which rows. Undo does not cover changes made there.
+Add, change and delete rules on the **Rules** tab of the panel on the right (**F4**), or with **Table → Add Rule...**. The tab shows whether each rule is met, and if not, on which rows.
 
 **Suggested rules**
 
@@ -1207,7 +1206,7 @@ TaxRate = "0.08"
 Total = "Subtotal * (1 + TaxRate)"
 ```
 
-Undo does not cover changes made in the panel.
+**Ctrl+Z** undoes changes made in the panel too.
 
 ---
 
@@ -1277,11 +1276,10 @@ Undo does not cover changes made in the panel.
 
 - **Rows are deleted one at a time.** To remove many, delete their `[[rows]]` blocks in the [Text view](#7-the-text-view).
 - **All columns are text.** Numbers are stored as text and treated as numbers when a formula or comparison needs them.
-- **Deleted or renamed tables can linger** after a Save over an existing file; use **Save As** for a clean file ([see Files](#3-files)).
 - **Column widths and row heights aren't saved.**
 - **A table with zero columns isn't saved.** Every table needs at least one column.
 - **Links:** see [Names and links](#names-and-links-between-tables). A friendship (same at both ends) is stored on one of its two rows; nothing stops loops such as someone being their own grandparent; and there is no limit on how many rows a list holds.
-- **Undo covers cell edits**, and is cleared on table switches and column changes. Importing, Paste as New Table, a paste that adds columns, choosing a table's order, Make a Table and the linked-row totals can each be undone only until you change something else or save. Other column and table changes can't be undone.
+- **Undo** goes back at most 20 changes to columns, tables and formulas in the panel, and does not cover column widths, row heights, sorting and filtering ([see Undo and redo](#undo-and-redo)).
 - **Whole tables are held in memory.** Very large files take memory in proportion to their size.
 - **Only `LAG` and `LEAD` can refer to their own column**, in a table that has an order (see [section 10](#columns-that-build-on-themselves)).
 - **Functions have no dialog yet.** A table's own functions are written in the Text view; the shared ones are rows of the Library table, which needs the columns `Function` and `Definition`.
@@ -1309,7 +1307,7 @@ Undo does not cover changes made in the panel.
 | A value says a name is a column | A value has no current row. Total the column, as in `COLUMN_SUM(Amount)`. |
 | A value is greyed out | A column has the same name, and formulas get the column. Rename one of them. |
 | I don't see the Invoice sample | Your file was made before it was added. Use **File → New from Samples**. |
-| My deleted table came back | See [Files](#3-files): saving over an existing file doesn't remove tables. Use Save As. |
+| A table I deleted before is still in the file | Earlier versions left deleted tables in the file. Delete it again and save. |
 | SQL says "no such column" | Quote the names, and remember formula columns exist in the snapshot as their results. Table names with spaces need quotes. |
 | A date shows as a number such as 45660 | Dates are numbers. Show one with `TEXT(x, "yyyy-mm-dd")` or the library's `IsoDate(x)`. |
 | `#N/A` | `IFS` found no true condition, or `SWITCH` found no match. Add a catch-all pair or a default. |

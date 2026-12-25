@@ -27,7 +27,7 @@ namespace Exceler
 
         /// <summary>A throwaway copy of the data for Run SQL and reports.</summary>
         private SQLiteConnection CreateSqlSnapshot(IReadOnlyList<TableEntry> tables) =>
-            SqliteTableStore.CreateSavedSnapshot(IsTomlArchivePath(_currentFilePath) ? null : _currentFilePath, tables);
+            SqliteTableStore.CreateSavedSnapshot(IsTomlArchivePath(_currentFilePath) ? null : _currentFilePath, tables, _tablesInFile);
 
         /// <summary>Saves a query as a report, creating the Reports table if there is none. False if nothing was saved.</summary>
         private bool SaveAsReport(IWin32Window owner, string sql)
@@ -48,20 +48,18 @@ namespace Exceler
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return false;
 
-            var model = existing?.Model;
-            if (model == null)
+            RunReversibly($"save report \"{name}\"", () =>
             {
-                model = Reports.CreateTable();
-                AttachModel(model);
-                _tableTabs.AddTab(Reports.TableName, model, select: false);
-                RefreshLibrary();
-                UpdateFileUiState();
-            }
-            Reports.Store(model, name, sql);
-            MarkDirty();
-            if (IsTextViewActive)
-                RefreshTextViewFromModel();
-            UpdateStatus();
+                var model = existing?.Model;
+                if (model == null)
+                {
+                    model = Reports.CreateTable();
+                    AttachModel(model);
+                    _tableTabs.AddTab(Reports.TableName, model, select: false);
+                    RefreshLibrary();
+                }
+                Reports.Store(model, name, sql);
+            });
             return true;
         }
 

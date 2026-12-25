@@ -139,11 +139,13 @@ internal static class SqliteTableStore
     /// does not exist) a fresh file is built beside the target and swapped in; otherwise the existing file is updated
     /// in place.
     /// </summary>
-    /// <remarks>
-    /// Known gap: when updating in place, tables that exist in the file but are no longer in
-    /// <paramref name="tables"/> (deleted or renamed in the UI) are left untouched.
-    /// </remarks>
-    public static void Save(string databasePath, IReadOnlyList<TableEntry> tables, bool overwriteTarget)
+    /// <param name="tablesInFile">
+    /// The tables the user knows the file to have: those read from it or last saved to it. When updating in place, the
+    /// ones no longer in <paramref name="tables"/> (deleted, or renamed) are removed from the file. Any other table in it
+    /// was put there by another program since, and is left alone.
+    /// </param>
+    public static void Save(string databasePath, IReadOnlyList<TableEntry> tables, bool overwriteTarget,
+        IEnumerable<string>? tablesInFile = null)
     {
         if (overwriteTarget || !File.Exists(databasePath))
         {
@@ -176,7 +178,39 @@ internal static class SqliteTableStore
         }
 
         using var connection = OpenConnection(databasePath);
-        WriteTablesToConnection(connection, tables, replaceExistingTables: false);
+        WriteTablesToConnection(connection, tables, replaceExistingTables: false, tablesInFile);
+    }
+
+    /// <summary>
+    /// Removes the tables that are no longer open. One whose name changed only in its capitals is the same table to
+    /// SQLite, so it is renamed.
+    /// </summary>
+    private static void RemoveClosedTables(
+        SQLiteConnection connection, SQLiteTransaction? transaction, IReadOnlyList<TableEntry> tables, IEnumerable<string>? tablesInFile)
+    {
+        void Execute(string sql)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            command.ExecuteNonQuery();
+        }
+
+        foreach (string old in tablesInFile ?? Array.Empty<string>())
+        {
+            string? now = tables.FirstOrDefault(t => string.Equals(t.Name, old, StringComparison.OrdinalIgnoreCase))?.Name;
+            if (now == old) continue;
+            if (now == null)
+            {
+                Execute($"DROP TABLE IF EXISTS {QuoteIdentifier(old)}");
+            }
+            else if (ReadColumnNames(connection, transaction, old).Count > 0)
+            {
+                string between = $"{old} {Guid.NewGuid():N}"; // SQLite refuses to go straight to a name that differs only in capitals
+                Execute($"ALTER TABLE {QuoteIdentifier(old)} RENAME TO {QuoteIdentifier(between)}");
+                Execute($"ALTER TABLE {QuoteIdentifier(between)} RENAME TO {QuoteIdentifier(now)}");
+            }
+        }
     }
 
     /// <summary>
@@ -184,7 +218,8 @@ internal static class SqliteTableStore
     /// against. Formula cells hold their computed results here (SQL over formula text would be meaningless), so this
     /// is deliberately not byte-for-byte what <see cref="Save"/> writes.
     /// </summary>
-    public static SQLiteConnection CreateSavedSnapshot(string? databasePath, IReadOnlyList<TableEntry> tables)
+    public static SQLiteConnection CreateSavedSnapshot(string? databasePath, IReadOnlyList<TableEntry> tables,
+        IEnumerable<string>? tablesInFile = null)
     {
         bool preserveExistingDatabase = !string.IsNullOrEmpty(databasePath) && File.Exists(databasePath);
         var snapshot = OpenConnection(":memory:");
@@ -194,6 +229,7 @@ internal static class SqliteTableStore
             {
                 using var source = OpenConnection(databasePath!, readOnly: true);
                 source.BackupDatabase(snapshot, "main", "main", -1, null, 0);
+                RemoveClosedTables(snapshot, null, tables, tablesInFile);
             }
 
             ValueDatabase.Fill(snapshot, tables);
@@ -267,9 +303,11 @@ internal static class SqliteTableStore
     }
 
     private static void WriteTablesToConnection(
-        SQLiteConnection connection, IReadOnlyList<TableEntry> tables, bool replaceExistingTables)
+        SQLiteConnection connection, IReadOnlyList<TableEntry> tables, bool replaceExistingTables,
+        IEnumerable<string>? tablesInFile = null)
     {
         using var transaction = connection.BeginTransaction();
+        RemoveClosedTables(connection, transaction, tables, tablesInFile);
 
         foreach (var (tableName, model) in tables)
         {
@@ -503,7 +541,7 @@ internal static class SqliteTableStore
         ReadColumnNames(connection, transaction, tableName)
             .SequenceEqual(model.Columns.Select(c => c.Header), StringComparer.Ordinal);
 
-    private static List<string> ReadColumnNames(SQLiteConnection connection, SQLiteTransaction transaction, string tableName)
+    private static List<string> ReadColumnNames(SQLiteConnection connection, SQLiteTransaction? transaction, string tableName)
     {
         using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;

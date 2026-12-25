@@ -165,7 +165,7 @@ Exceler.Tests/                    beside the app project, not inside it
 | **Analytic function** | A function that looks down a column (`RUNNING_SUM`, `LAG`, `RANK`...). Computed once per call site for the whole table. |
 | **Table order** | What decides which row comes first: `GridModel.RowOrder`, a `TableOrder` naming columns, chosen by the user. The rows are really kept in it, so row numbers, the Text view, SQL and exports agree. Null until chosen. |
 | **Custom function** | A user-defined function belonging to one table: `price, cost => (price - cost) / price`. |
-| **Getting data in and restructuring** | `DelimitedText` parses pasted blocks and CSV; `GridModel.PasteBlock` writes a block and notifies once (`GridModel.Replay` is its undo and redo); `Data/CsvImport.cs` builds a table; `GridModel.ExtractInto` turns a column into a linked table; `AddLinkSummary` writes `CountByID` / `SumByID` column formulas. The window side is `MainForm.Relational.cs`: changes to tables or columns go through `RunReversibly`, which clones the workbook so that Ctrl+Z can return to it until the next change. |
+| **Getting data in and restructuring** | `DelimitedText` parses pasted blocks and CSV; `GridModel.PasteBlock` writes a block and notifies once (`GridModel.Replay` is its undo and redo); `Data/CsvImport.cs` builds a table; `GridModel.ExtractInto` turns a column into a linked table; `AddLinkSummary` writes `CountByID` / `SumByID` column formulas. The window side is `MainForm.Relational.cs`: changes to tables or columns go through `RunReversibly` (see Undo/redo in the grid section). |
 | **Library** | A table named `Library` whose rows (`Function`, `Definition`) define functions shared by every table. An ordinary table, not a special store. |
 | **Validation** | A named formula in one table that must be true (see below). |
 | **Value** | A named formula belonging to one table rather than a row: `Subtotal = COLUMN_SUM(Amount)` (see below). |
@@ -209,7 +209,7 @@ paint                             GridEditor.OnPaint → GridModel.GetCell → (
 `SaveDocument` → `CommitActiveViewToModel` (finishes a cell edit, or applies edited Text-view text) → `WriteCurrentDocument` → `PutTablesInOrder` (asks for the orders nobody has chosen, arranges the rest) → `SqliteTableStore.Save(path, CollectTables(), overwriteTarget)`.
 
 * **Save As to a new name**, or a file that doesn't exist yet: write a complete new database to a temporary file in the same folder, then move it over the target. A failed save never leaves a half-written file.
-* **Save to the current file**: rewrite each open table in place, in one transaction. Tables in the file that aren't open are left untouched (see [Known gaps](#17-known-gaps)).
+* **Save to the current file**: rewrite each open table in place, in one transaction. Tables that were deleted or renamed are dropped first. `MainForm._tablesInFile` holds the names last read from or saved to the file, so a table that another program has added since is left alone. A rename that only changes capitals is done with `ALTER TABLE`, as SQLite sees the same name. `CreateSavedSnapshot` applies the same rule.
 
 ### The Text view
 
@@ -534,7 +534,7 @@ The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* view
 
 * `CurrentModel` is the selected table tab's `Tag`. Models are attached to `MainForm` through `AttachModel` / `DetachModel` (subscribing `CellChanged` to mark the document dirty and refresh the status).
 * `CommitActiveViewToModel`, `TryCommitAndGetActiveModel` and `SyncTextToModelIfDirty` make sure whichever view is active is flushed to the model before operations that need it (save, add column, run SQL).
-* Column commands (`PromptAndInsertColumn`, `PromptAndRenameColumn`, `DropColumn`) validate names, call the model, then `AfterSchemaEdit`. `DropColumn` warns about formulas that refer to the column.
+* Column commands (`PromptAndInsertColumn`, `PromptAndRenameColumn`, `DropColumn`) validate names, then call the model inside `RunReversibly`. `DropColumn` warns about formulas that refer to the column.
 * **The order of a table** (`MainForm.Order.cs`). `UpdateOrderBar` shows `OrderStatus.Of(model)` in the `OrderBar` above the grid: a row of `OrderPart`s (labels, columns with an arrow, notes, links), kept short because it is always in sight; sentences go in the tip. `AskForOrder` opens the `OrderDialog` once per table when a formula that goes by the rows is entered; `PutTablesInOrder` asks for the rest before a save. Another program's own file, saved in place, is left alone. Declaring goes through `RunReversibly`.
 * **Status bar.** `UpdateStatusText` sets the position and hint (formula source or error for a formula cell). `UpdateStatus` additionally asks `FormulaHelp.Describe` while a cell is being edited and shows the result with `ShowHelp`: three adjacent labels (before / **active** / after) because one label can't mix fonts.
 
@@ -547,7 +547,8 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Selection and editing.** One current cell. The *in-cell editor* is also hand-drawn: `_text`, `_caret`, `_anchor`, scrolling inside the cell, multi-line support. `AfterCaretMoved()` is the single place all text and caret changes funnel through; it raises `EditTextChanged`.
 * **Source cells.** The cells that the selected formula reads in other rows are outlined (`GridModel.SourcesOf`). The rows come from the vectors the results came from (`AnalyticVector.SourceOf`), so the outline can't disagree with the value. This, the "Calculated by / Shown by" of the order bar and the blue row numbers exist because the grid may show the rows in another order than formulas go through them.
 * **Picking cells.** While a formula is typed, a click (`TryPick`) or an arrow key (`PickNeighbour`) writes a cell's name. `FormulaHelp.FindPick` says whether a name can go at the caret, and `GridModel.PickFor` what to write, counting rows as `LAG` does in the declared order. `_picked` remembers the text written, so that the next pick replaces it; any other change of text or caret ends that.
-* **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), an inserted or deleted row, or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Cleared when the model is swapped and on column-schema changes.
+* **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), an inserted or deleted row, or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Each step knows its table, and undoing one of another table shows that table first (`ShowTable`). An ID column appended by `RowIds.Ensure` leaves the steps alone; any other column-schema change clears them.
+* **Undoing everything else** (`MainForm.Undo.cs`, `Model/ChangeHistory.cs`). A change to columns, tables, values, functions, rules or sources goes through `RunReversibly(label, change)`. It first keeps a `Snapshot`: clones of all tables, plus the grid's steps so far, pointed at the clones. The grid starts afresh, so its steps are always the ones since the last such change. Ctrl+Z empties them first, then returns to the snapshot and hands its steps back; Ctrl+Y does the reverse. **A change that goes neither through the grid nor through `RunReversibly` is passed over by Ctrl+Z and lost.** At most 20 snapshots are kept.
 * **Keeping rows in order.** A changed row is `_looseRow` until the user leaves it, so that it isn't pulled away while being filled in; `SettleRow` then moves it. Whatever changes many rows calls `ArrangeRows`. Undoing leaves rows where they were, and the order bar offers to put them right.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `GetCellClipboard` returns the remembered source only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
@@ -620,7 +621,7 @@ For something like `[settings]`, mirror what `[functions]` does: read it in `Gri
 
 ### Add a column-menu command
 
-`MainForm.Grid_ColumnContextMenuRequested` builds the menu; add a `ToolStripMenuItem` that calls a model method and then `AfterSchemaEdit()`.
+`MainForm.Grid_ColumnContextMenuRequested` builds the menu; add a `ToolStripMenuItem` that calls a model method inside `RunReversibly(label, ...)`, which also refreshes the window and makes it undoable.
 
 ### Add a menu command
 
@@ -684,8 +685,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 
 Behaviours and limits to be aware of (several are deliberate trade-offs):
 
-* **Sort and filter are not saved**, and are lost when a table's model is replaced (Text view edits, pulls, AI edits, undoing a structural change). Rows are inserted and deleted one at a time (`GridEditor.InsertRow` / `DeleteRow`, `MainForm.Rows.cs`).
-* **Saving over an existing file doesn't drop tables** that were deleted or renamed in the session; only *Save As* to a new file is clean. `SaveDocument` could drop tables absent from the open set.
+* **Sort and filter are not saved**, and are lost when a table's model is replaced (Text view edits, pulls, AI edits). Rows are inserted and deleted one at a time (`GridEditor.InsertRow` / `DeleteRow`, `MainForm.Rows.cs`).
 * **A year can start in another month only for columns of month names**, not month numbers, and an order can't mix ascending and descending columns. Local dates typed as text into a column without a date format sort as text.
 * **Recurrences work only through `LAG`/`LEAD`** in a known order (the table's, or `ORDER BY`), one direction and one order per loop (see [section 8](#8-analytic-functions)). A loop that also goes through `LookupByID` gives `#CYCLE!`.
 * **Row heights of other rows can lag** one relayout behind a change to a multi-line analytic result.

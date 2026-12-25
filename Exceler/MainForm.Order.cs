@@ -155,22 +155,21 @@ namespace Exceler
                     UpdateStatus();
                     return false;
                 }
-                KeepColumn(() =>
-                {
-                    foreach (var (table, order) in orders)
+                if (orders.Count > 0)
+                    RunReversibly("order of the tables", () => KeepColumn(() =>
                     {
-                        if (ReferenceEquals(table.Model, _grid.Model) && table.Model.View.IsSorted) _grid.ChangeView(view => view.ClearSort());
-                        table.Model.DeclareRowOrder(order);
-                    }
-                });
-                _grid.ClearUndo(); // the rows are numbered differently now
-                AfterRowsMoved();
+                        foreach (var (table, order) in orders)
+                        {
+                            if (ReferenceEquals(table.Model, _grid.Model) && table.Model.View.IsSorted) _grid.ChangeView(view => view.ClearSort());
+                            table.Model.DeclareRowOrder(order);
+                        }
+                    }));
             }
 
-            bool moved = false;
-            foreach (var table in tables)
-                moved |= ReferenceEquals(table.Model, _grid.Model) ? _grid.ArrangeRows() : table.Model.ArrangeRows();
-            if (moved) AfterRowsMoved();
+            if (_grid.ArrangeRows()) AfterRowsMoved();
+            var others = tables.Where(t => !ReferenceEquals(t.Model, _grid.Model) && t.Model.NeedsArranging).ToList();
+            if (others.Count > 0)
+                RunReversibly("put the rows in order", () => others.ForEach(t => t.Model.ArrangeRows()));
             return true;
         }
 

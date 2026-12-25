@@ -7,8 +7,9 @@ namespace Exceler
         private const string ForeignHeading = "Exceler did not create this database";
         private const string ForeignText =
             "Exceler is not a database editor. Saving over this file can change its data: empty (NULL) values become " +
-            "blank text, binary data becomes text, and every table gets an ID column. A table whose columns you " +
-            "change is rebuilt, losing its column types, indexes and constraints.\n\n" +
+            "blank text, binary data becomes text, and every table gets an ID column. A table that you rename, or whose " +
+            "columns you change, is rebuilt, losing its column types, indexes and constraints. A table that you delete " +
+            "is removed.\n\n" +
             "Save a copy to leave the original as it is.";
 
         private bool _foreignFile; // the current file was made by another program

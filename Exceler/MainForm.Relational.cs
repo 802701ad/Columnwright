@@ -1,40 +1,8 @@
 namespace Exceler
 {
-    // Getting data in, turning a column into a linked table, and summarising linked rows. These change tables and columns,
-    // which cell undo can't take back, so a copy of the workbook is kept until the next change: Ctrl+Z returns to it.
+    // Getting data in, turning a column into a linked table, and summarising linked rows.
     public partial class MainForm
     {
-        private sealed record Restore(string Label, IReadOnlyList<TableEntry> Tables, int Selected, bool WasDirty);
-
-        private Restore? _restore;
-
-        private void RunReversibly(string label, Action change)
-        {
-            var restore = new Restore(label,
-                CollectTables().Select(t => new TableEntry(t.Name, t.Model.Clone())).ToList(),
-                _tableTabs.SelectedIndex, _isDirty);
-            change();
-            RefreshLibrary();
-            _grid.ClearUndo(); // older cell edits would be undone first, on top of the new structure
-            if (IsTextViewActive) RefreshTextViewFromModel();
-            MarkDirty();
-            _restore = restore; // after MarkDirty, which drops the copy on any later change
-            UpdateFileUiState();
-            UpdateStatus();
-        }
-
-        private void UndoStructureChange()
-        {
-            if (_restore is not { } restore || IsTextViewActive) return;
-            _restore = null;
-            SetTables(restore.Tables, _currentFilePath);
-            if (restore.Selected >= 0) _tableTabs.SelectedIndex = restore.Selected;
-            _isDirty = restore.WasDirty;
-            UpdateFileUiState();
-            FocusActiveView();
-            _hint.Text = $"Undid: {restore.Label}.";
-        }
-
         private void ImportCsv()
         {
             using var dialog = new OpenFileDialog

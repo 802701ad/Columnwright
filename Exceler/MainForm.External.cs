@@ -14,8 +14,7 @@
                 _currentFilePath == null ? null : Path.GetDirectoryName(Path.GetFullPath(_currentFilePath)));
             if (choice == null) return;
 
-            model.External = choice.Source;
-            AfterSchemaEdit();
+            RunReversibly("external source", () => model.External = choice.Source);
             FocusActiveView();
             _hint.Text = choice.Source == null
                 ? "The external source was removed. The rows stay."
@@ -28,8 +27,7 @@
             if (MessageBox.Show(this, "Remove the external source? The rows stay.", "Remove source",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
-            model.External = null;
-            AfterSchemaEdit();
+            RunReversibly("remove external source", () => model.External = null);
         }
 
         private void PullCurrentTable()

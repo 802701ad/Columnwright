@@ -13,6 +13,7 @@ internal static class PersistenceTests
         Check = check;
         XlrsRoundTrip();
         XlrsTableOrder();
+        XlrsClosedTables();
         XlrzInMemoryRoundTrip();
         XlrzRoundTripAndZipLayout();
         XlrzEdgeCases();
@@ -109,6 +110,72 @@ internal static class PersistenceTests
 
             SqliteTableStore.Save(path, new[] { two, three, one }, overwriteTarget: true);
             Check("xlrs order: new file", Names(path), "Two,Three,One");
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    // Saving over a file leaves in it the tables that are open, and those another program has added since.
+    private static void XlrsClosedTables()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            static TableEntry Table(string name)
+            {
+                var model = new GridModel();
+                model.AddColumn("A");
+                model.AddRow(new[] { name });
+                model.SetValueDefinitions(new[] { new KeyValuePair<string, string>("Total", "COLUMN_SUM(A)") });
+                return new TableEntry(name, model);
+            }
+            static string Names(string file) => string.Join(",", SqliteTableStore.Load(file).Select(t => t.Name));
+            static object? Ask(string file, string sql)
+            {
+                using var connection = SqliteTableStore.OpenConnection(file);
+                using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                return command.ExecuteScalar();
+            }
+
+            string path = Path.Combine(dir, "closed.xlrs");
+            TableEntry one = Table("One"), two = Table("Two"), three = Table("Three");
+            SqliteTableStore.Save(path, new[] { one, two, three }, overwriteTarget: true);
+
+            SqliteTableStore.Save(path, new[] { one, three }, overwriteTarget: false, new[] { "One", "Two", "Three" });
+            Check("xlrs closed: deleted", Names(path), "One,Three");
+            Check("xlrs closed: its settings too", Ask(path, "SELECT COUNT(*) FROM table_meta WHERE table_name = 'Two'"), 0L);
+
+            var renamed = new TableEntry("Uno", one.Model);
+            SqliteTableStore.Save(path, new[] { renamed, three }, overwriteTarget: false, new[] { "One", "Three" });
+            Check("xlrs closed: renamed, in its place", Names(path), "Uno,Three");
+            Check("xlrs closed: renamed, with its settings", SqliteTableStore.Load(path)[0].Model.ValueDefinitions.Count, 1);
+
+            var capitals = new TableEntry("UNO", one.Model);
+            SqliteTableStore.Save(path, new[] { capitals, three }, overwriteTarget: false, new[] { "Uno", "Three" });
+            Check("xlrs closed: renamed in capitals only", Names(path), "UNO,Three");
+            Check("xlrs closed: capitals, with its rows", SqliteTableStore.Load(path)[0].Model.GetSource(0, 0), "One");
+            Check("xlrs closed: capitals, with its settings", SqliteTableStore.Load(path)[0].Model.ValueDefinitions.Count, 1);
+
+            // Two tables that swapped names are both still open.
+            SqliteTableStore.Save(path, new[] { new TableEntry("Three", one.Model), new TableEntry("UNO", three.Model) },
+                overwriteTarget: false, new[] { "UNO", "Three" });
+            Check("xlrs closed: swapped", string.Join(",", SqliteTableStore.Load(path).Select(t => t.Name + "=" + t.Model.GetSource(0, 0))),
+                "Three=One,UNO=Three");
+
+            Ask(path, "CREATE TABLE Theirs (X TEXT)");
+            SqliteTableStore.Save(path, new[] { new TableEntry("Three", one.Model) }, overwriteTarget: false, new[] { "UNO", "Three" });
+            Check("xlrs closed: another program's table stays", Names(path), "Three,Theirs");
+
+            using (var snapshot = SqliteTableStore.CreateSavedSnapshot(path, new[] { new TableEntry("New", one.Model) }, new[] { "Three" }))
+            using (var command = snapshot.CreateCommand())
+            {
+                command.CommandText = "SELECT group_concat(name) FROM (SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'table_meta' ORDER BY name)";
+                Check("xlrs closed: not there to query either", command.ExecuteScalar(), "New,Theirs");
+            }
+            Check("xlrs closed: querying leaves the file alone", Names(path), "Three,Theirs");
         }
         finally
         {

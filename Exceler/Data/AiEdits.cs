@@ -17,14 +17,12 @@ namespace Exceler;
 /// <param name="Errors">Why the edits can't be applied.</param>
 /// <param name="Problems">Formula errors and failing rules that the workbook would have and doesn't have now.</param>
 /// <param name="Warnings">Other things worth knowing before applying.</param>
-/// <param name="RemovedTables">True if a table was deleted or renamed.</param>
 internal sealed record AiEditResult(
     IReadOnlyList<TableEntry>? Tables,
     IReadOnlyList<string> Changes,
     IReadOnlyList<string> Errors,
     IReadOnlyList<string> Problems,
-    IReadOnlyList<string> Warnings,
-    bool RemovedTables);
+    IReadOnlyList<string> Warnings);
 
 /// <summary>
 /// Reads the <c>[[edit]]</c> entries an AI assistant replies with (see <see cref="WorkbookExport"/>) and applies them to a
@@ -63,7 +61,7 @@ internal static class AiEdits
         var session = new Session(Copy(current));
         session.Apply(edits);
         if (session.Errors.Count > 0)
-            return new AiEditResult(null, Array.Empty<string>(), session.Errors, Array.Empty<string>(), Array.Empty<string>(), false);
+            return new AiEditResult(null, Array.Empty<string>(), session.Errors, Array.Empty<string>(), Array.Empty<string>());
 
         var warnings = new List<string>();
         if (!HeredocToml.SplitLines(reply).Any(l => l.Trim().Equals(EndMarker, StringComparison.OrdinalIgnoreCase)))
@@ -82,11 +80,11 @@ internal static class AiEdits
             warnings.Add("The queries could not be checked: " + ex.Message);
         }
 
-        return new AiEditResult(session.Tables, session.Changes, Array.Empty<string>(), problems, warnings, session.RemovedTables);
+        return new AiEditResult(session.Tables, session.Changes, Array.Empty<string>(), problems, warnings);
     }
 
     private static AiEditResult Rejected(string error) =>
-        new(null, Array.Empty<string>(), new[] { error }, Array.Empty<string>(), Array.Empty<string>(), false);
+        new(null, Array.Empty<string>(), new[] { error }, Array.Empty<string>(), Array.Empty<string>());
 
     /// <summary>
     /// Picks the edits out of a reply that may have prose and code fences around them. Lines that are left out become
@@ -176,7 +174,6 @@ internal static class AiEdits
         public List<TableEntry> Tables { get; } = tables;
         public List<string> Changes { get; } = new();
         public List<string> Errors { get; } = new();
-        public bool RemovedTables { get; private set; }
 
         public void Apply(IReadOnlyList<IDictionary<object, object>> edits)
         {
@@ -288,14 +285,12 @@ internal static class AiEdits
                     Changes.Add($"Rename table {name} to {to}");
                     Tables[index] = new TableEntry(to, model);
                     foreach (var other in Tables) other.Model.RetargetLinks(name, to);
-                    RemovedTables = true;
                     break;
                 }
                 case "delete_table":
                     Changes.Add($"Delete table {name} ({model.UsedRowCount:N0} filled rows)");
                     Tables.RemoveAt(index);
                     Relink();
-                    RemovedTables = true;
                     break;
                 case "set_function":
                 {

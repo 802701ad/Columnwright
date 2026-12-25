@@ -20,8 +20,8 @@ namespace Exceler
             using var dialog = new AiWizardDialog(
                 (request, maxRows, topics) => WorkbookExport.Build(tables, maxRows, request, topics),
                 reply => AiEdits.Run(tables, reply), settings, error, ReplyOnClipboard());
-            if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Result is { Tables: { } edited } result)
-                ApplyAiEdits(edited, result.RemovedTables);
+            if (dialog.ShowDialog(this) == DialogResult.OK && dialog.Result is { Tables: { } edited })
+                ApplyAiEdits(edited);
         }
 
         private void ExportForAi()
@@ -75,24 +75,17 @@ namespace Exceler
             };
         }
 
-        private void ApplyAiEdits(IReadOnlyList<TableEntry> edited, bool removedTables)
+        private void ApplyAiEdits(IReadOnlyList<TableEntry> edited)
         {
             string? selected = _tableTabs.SelectedTab?.Name;
-            SetTables(edited, _currentFilePath);
-            for (int i = 0; i < _tableTabs.TabCount; i++)
-                if (string.Equals(_tableTabs.Tabs[i].Name, selected, StringComparison.OrdinalIgnoreCase))
-                    _tableTabs.SelectedIndex = i;
+            RunReversibly("AI changes", () =>
+            {
+                _links.Sql.Clear();
+                ShowTables(edited, edited.ToList().FindIndex(t => string.Equals(t.Name, selected, StringComparison.OrdinalIgnoreCase)));
+            });
             ExecuteSqlQuietly(CollectTables());
-            MarkDirty();
-            UpdateStatus();
-
-            // Saving over a SQLite file leaves removed tables in it, with rows whose IDs the new ones may share.
-            if (removedTables && _currentFilePath != null && !IsTomlArchivePath(_currentFilePath))
-                MessageBox.Show(this,
-                    "A table was deleted or renamed. Use Save As with a new file name: saving over this file would keep the old table in it.",
-                    "Ask AI", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _hint.Text = IsTextViewActive ? "Applied the changes." : "Applied the changes. Ctrl+Z undoes them.";
         }
-
         /// <summary>The clipboard's text if it looks like a reply with edits, so it needn't be pasted by hand.</summary>
         private static string? ReplyOnClipboard()
         {
