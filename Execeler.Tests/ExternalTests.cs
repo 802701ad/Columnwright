@@ -340,7 +340,7 @@ internal static class ExternalTests
         Check("a new one does", ExternalPull.Apply(Doc(model), "T", "Date,V\nd3,30").Model == null, true);
 
         model.SetValidationDefinitions(new[] { new KeyValuePair<string, string>("Bad", "Nothing > 0") });
-        Check("a rule that can't be checked blocks",
+        Check("a validation that can't be checked blocks",
             ExternalPull.Apply(Doc(model), "T", "Date,V\nd3,3").Model == null, true);
     }
 

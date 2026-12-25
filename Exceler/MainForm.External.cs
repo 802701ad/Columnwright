@@ -1,7 +1,7 @@
 ﻿namespace Exceler
 {
     // Tables pulled from a file or a URL. Nothing is read until the user asks, and a pull is applied only after the
-    // validation rules have passed on the result (see Data/ExternalPull.cs).
+    // validations have passed on the result (see Data/ExternalPull.cs).
     public partial class MainForm
     {
         private bool _pulling;

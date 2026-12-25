@@ -32,7 +32,7 @@
     <Compile Include="..\Exceler\Data\Reports.cs" Link="Data\Reports.cs" />
     <Compile Include="..\Exceler\Data\DataDictionary.cs" Link="Data\DataDictionary.cs" />
     <Compile Include="..\Exceler\Data\SqlAssistant.cs" Link="Data\SqlAssistant.cs" />
-    <Compile Include="..\Exceler\Data\RuleAssistant.cs" Link="Data\RuleAssistant.cs" />
+    <Compile Include="..\Exceler\Data\ValidationAssistant.cs" Link="Data\ValidationAssistant.cs" />
     <Compile Include="..\Exceler\Data\FeedReader.cs" Link="Data\FeedReader.cs" />
     <Compile Include="..\Exceler\Data\ExternalPull.cs" Link="Data\ExternalPull.cs" />
     <Compile Include="..\Exceler\Data\Exchange.cs" Link="Data\Exchange.cs" />
@@ -43,7 +43,7 @@
     <Compile Include="ReportTests.cs" />
     <Compile Include="AiTests.cs" />
     <Compile Include="SqlAssistantTests.cs" />
-    <Compile Include="RuleAssistantTests.cs" />
+    <Compile Include="ValidationAssistantTests.cs" />
     <Compile Include="RecentFilesTests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\Exceler\Data\RecentFiles.cs" Link="Data\RecentFiles.cs" />
     <Compile Include="FormulaTests.cs" />

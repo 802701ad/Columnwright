@@ -15,7 +15,7 @@ namespace Exceler;
 /// <param name="Tables">The edited copy of the workbook.</param>
 /// <param name="Changes">One line for each change.</param>
 /// <param name="Errors">Why the edits can't be applied.</param>
-/// <param name="Problems">Formula errors and failing rules that the workbook would have and doesn't have now.</param>
+/// <param name="Problems">Formula errors and failing validations that the workbook would have and doesn't have now.</param>
 /// <param name="Warnings">Other things worth knowing before applying.</param>
 internal sealed record AiEditResult(
     IReadOnlyList<TableEntry>? Tables,
@@ -131,7 +131,7 @@ internal static class AiEdits
         return copies;
     }
 
-    /// <summary>Every formula error, value error and failing rule, with the queries answered.</summary>
+    /// <summary>Every formula error, value error and failing validation, with the queries answered.</summary>
     private static List<(string Key, string Message)> FindProblems(IReadOnlyList<TableEntry> tables)
     {
         SqlExecution.Run(tables);
@@ -155,7 +155,7 @@ internal static class AiEdits
                     problems.Add(($"value|{name}|{value.Name}|{value.Display}", $"{name}, value {value.Name}: {value.Display} {value.Error}"));
 
             foreach (var failure in model.GetValidationReport().Failures)
-                problems.Add(($"rule|{name}|{failure.Name}|{failure.Rows.Count}|{failure.CannotCheck}",
+                problems.Add(($"validation|{name}|{failure.Name}|{failure.Rows.Count}|{failure.CannotCheck}",
                     $"{name}, validation {failure.Describe()}"));
         }
         return problems;
@@ -322,15 +322,15 @@ internal static class AiEdits
                 }
                 case "set_validation":
                 {
-                    string rule = Required("name"), formula = Text("formula");
-                    model.SetValidationDefinitions(Replaced(model.ValidationDefinitions, rule, formula));
-                    Defined(name, model, "validation", rule, formula);
+                    string validation = Required("name"), formula = Text("formula");
+                    model.SetValidationDefinitions(Replaced(model.ValidationDefinitions, validation, formula));
+                    Defined(name, model, "validation", validation, formula);
                     break;
                 }
                 case "delete_validation":
                 {
-                    string rule = Required("name");
-                    model.SetValidationDefinitions(Without(name, model.ValidationDefinitions, "validation", rule));
+                    string validation = Required("name");
+                    model.SetValidationDefinitions(Without(name, model.ValidationDefinitions, "validation", validation));
                     break;
                 }
                 case "set_order": SetOrder(name, model); break;
@@ -610,7 +610,7 @@ internal static class AiEdits
                 Tables[0].Model.Links.SetTables(Tables.Select(t => t.Model).ToList());
         }
 
-        // ── functions, values and rules ─────────────────────────────────
+        // ── functions, values and validations ─────────────────────────────────
 
         private void Defined(string table, GridModel model, string what, string name, string definition)
         {

@@ -11,7 +11,7 @@ public sealed partial class GridModel
     private int _usesSqlGeneration = -1;
 
     /// <summary>
-    /// Whether anything here is written to call <c>SQL()</c>: a cell, a column formula, a value, a rule or a function.
+    /// Whether anything here is written to call <c>SQL()</c>: a cell, a column formula, a value, a validation or a function.
     /// It reads the text and runs nothing, so it can say yes for a mention inside a string.
     /// </summary>
     internal bool UsesSql

@@ -64,7 +64,7 @@ Exceler/                          the application project
 │
 ├── Model/                         no UI, no storage: unit-testable
 │   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
-│   ├── GridModel.Validation.cs    validation rules and checking them
+│   ├── GridModel.Validation.cs    validations and checking them
 │   ├── GridModel.Values.cs        named values: evaluation, loops, editing
 │   ├── TableOrder.cs              record: the order declared for a table
 │   ├── GridModel.TableOrder.cs    keeping rows in that order, numbering them, giving it to the formulas
@@ -111,8 +111,8 @@ Exceler/                          the application project
     ├── Theme.cs                   colours and the monospace font
     ├── AiRequestBar.cs            the request box, Ask AI and Copy Prompt, shared by the AI windows
     ├── OrderBar.cs                the line above the grid about the table's order
-    ├── ValidationBanner.cs        the red banner over a table that fails its rules
-    ├── FormulasPanel.cs           the collapsible panel of values, functions and rules
+    ├── ValidationBanner.cs        the red banner over a table that fails its validations
+    ├── FormulasPanel.cs           the collapsible panel of values, functions and validations
     │                              (with ../DefinitionDialog.cs, ../MainForm.Formulas.cs, ../MainForm.Values.cs)
 
 Exceler.Tests/                    beside the app project, not inside it
@@ -219,11 +219,11 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 `OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables as `ValueDatabase.Fill` writes them (formulas replaced by results, all-number columns typed `INTEGER` or `REAL`). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
 
-**AI in the windows.** `UI/AiRequestBar.cs` is the one request box, **Ask AI**, **Copy Prompt**, sample-values box, notice and status that Query with SQL, External Source and Suggest rules all use. A new AI feature should use it, call the built-in service *AI* and the pasted route *your own assistant*, and leave sample values off unless asked.
+**AI in the windows.** `UI/AiRequestBar.cs` is the one request box, **Ask AI**, **Copy Prompt**, sample-values box, notice and status that Query with SQL, External Source and Suggest validations all use. A new AI feature should use it, call the built-in service *AI* and the pasted route *your own assistant*, and leave sample values off unless asked.
 
 **Ask AI in Query with SQL** (`Data/SqlAssistant.cs`) posts `DataDictionary.Build` and the question to an OpenAI-compatible endpoint without a key, and puts the reply in the editor unrun. Sample values are left out unless the box is checked. The address and model come from `SqlAssistantSettings` (defaults, or `%APPDATA%\Exceler\ai.json`), never from the open database, so that someone else's file can't redirect the data.
 
-**Suggest rules** (`Data/RuleAssistant.cs`, `SuggestRulesDialog.cs`) is a conversation over the same `SqlAssistant.ChatAsync`. The reply is JSON holding the whole list; each rule is tried on a copy of the workbook, unusable ones are sent back (at most twice), and only ticked rules reach the model.
+**Suggest validations** (`Data/ValidationAssistant.cs`, `SuggestValidationsDialog.cs`) is a conversation over the same `SqlAssistant.ChatAsync`. The reply is JSON holding the whole list; each validation is tried on a copy of the workbook, unusable ones are sent back (at most twice), and only ticked validations reach the model.
 
 **Reports** (`Data/Reports.cs`, `ReportsDialog.cs`, `MainForm.Reports.cs`) are the rows of an ordinary table named `Reports`, so they need no storage of their own. `Reports.Split` cuts a script into titled statements and `Reports.Run` runs them in order on a fresh snapshot, with `ATTACH` and `DETACH` refused. **Export for Reporting** is `ValueDatabase.Export`: the same tables written to a file.
 
@@ -306,7 +306,7 @@ Rows without formulas keep their line count eagerly (`_rowLines`). A row with fo
 
 ### Validations
 
-`GridModel.Validation.cs`. `SetValidationDefinitions` keeps every rule as written and returns only syntax problems (the Text view reports those; loading ignores them). `GetValidationReport()` evaluates each rule with a `RowScope` on every row holding something other than its ID, and caches the report against `_generation`, so the UI can ask on every status update and repaint. A rule that only reaches columns through whole-column totals (`IsWholeTable`) is evaluated once and marks no rows. An unknown name makes the rule *cannot be checked*. Because rules depend on functions without any cell holding a formula, function changes recalculate when `DependsOnFunctions`, not just when there are formula cells. `RenameColumn` rewrites them.
+`GridModel.Validation.cs`. `SetValidationDefinitions` keeps every validation as written and returns only syntax problems (the Text view reports those; loading ignores them). `GetValidationReport()` evaluates each validation with a `RowScope` on every row holding something other than its ID, and caches the report against `_generation`, so the UI can ask on every status update and repaint. A validation that only reaches columns through whole-column totals (`IsWholeTable`) is evaluated once and marks no rows. An unknown name makes the validation *cannot be checked*. Because validations depend on functions without any cell holding a formula, function changes recalculate when `DependsOnFunctions`, not just when there are formula cells. `RenameColumn` rewrites them.
 
 The UI reads the report in three places: `ValidationBanner` (from `MainForm.UpdateStatus`), the red row headers in `GridEditor.OnPaint`, and `MainForm.ConfirmSaveDespiteFailures` before a save.
 
@@ -519,7 +519,7 @@ Messages are written to teach: argument-count errors end with `Usage: ...`; unkn
 
 ### AI export and edits: `Data/WorkbookExport.cs` + `Data/AiEdits.cs`
 
-* **Export** is one text: `Data/AiGuide.cs` (language and formats; the function list comes from `FunctionCatalog`), then each table as its Text view under a `#=== table: name ===` line, with errors, `SQL()` answers, values and failing rules as comments, then the request. Unused rows at the bottom of a sheet are left out.
+* **Export** is one text: `Data/AiGuide.cs` (language and formats; the function list comes from `FunctionCatalog`), then each table as its Text view under a `#=== table: name ===` line, with errors, `SQL()` answers, values and failing validations as comments, then the request. Unused rows at the bottom of a sheet are left out.
 * `AiTopics` marks the optional parts of the guide (the check boxes in `AiWizardDialog`); `AiGuide.Build` names what it left out.
 * **Import** reads `[[edit]]` entries (TOML, heredocs allowed) and applies them to clones (`GridModel.Clone`, in `Model/GridModel.Editing.cs`) that have their own `TableLinks`. Any bad edit rejects the batch. It then runs the queries on copies of before and after, and reports the errors that are new.
 * `MainForm.Ai.cs` and `AiWizardDialog.cs` are the UI. The wizard (request, reply, review) uses `AiRequestBar` for **Ask AI** and **Copy Prompt**, keeps the conversation with the built-in service for follow-ups, and confirms before the workbook is first sent. The checked result's tables replace the open ones.
@@ -551,7 +551,7 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **New tables** have columns `Column1` to `Column10`, not letters, which would suggest addresses. `ExternalPull.IsPlaceholder` recognises them (and the `A` to `J` of older files) so that a first pull can replace them.
 * **Picking cells.** While a formula is typed, a click (`TryPick`) or an arrow key (`PickNeighbour`) writes a cell's name. `FormulaHelp.FindPick` says whether a name can go at the caret, and `GridModel.PickFor` what to write, counting rows as `LAG` does in the declared order. `_picked` remembers the text written, so that the next pick replaces it; any other change of text or caret ends that.
 * **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), an inserted or deleted row, or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Each step knows its table, and undoing one of another table shows that table first (`ShowTable`). An ID column appended by `RowIds.Ensure` leaves the steps alone; any other column-schema change clears them.
-* **Undoing everything else** (`MainForm.Undo.cs`, `Model/ChangeHistory.cs`). A change to columns, tables, values, functions, rules or sources goes through `RunReversibly(label, change)`. It first keeps a `Snapshot`: clones of all tables, plus the grid's steps so far, pointed at the clones. The grid starts afresh, so its steps are always the ones since the last such change. Ctrl+Z empties them first, then returns to the snapshot and hands its steps back; Ctrl+Y does the reverse. **A change that goes neither through the grid nor through `RunReversibly` is passed over by Ctrl+Z and lost.** At most 20 snapshots are kept.
+* **Undoing everything else** (`MainForm.Undo.cs`, `Model/ChangeHistory.cs`). A change to columns, tables, values, functions, validations or sources goes through `RunReversibly(label, change)`. It first keeps a `Snapshot`: clones of all tables, plus the grid's steps so far, pointed at the clones. The grid starts afresh, so its steps are always the ones since the last such change. Ctrl+Z empties them first, then returns to the snapshot and hands its steps back; Ctrl+Y does the reverse. **A change that goes neither through the grid nor through `RunReversibly` is passed over by Ctrl+Z and lost.** At most 20 snapshots are kept.
 * **Keeping rows in order.** A changed row is `_looseRow` until the user leaves it, so that it isn't pulled away while being filled in; `SettleRow` then moves it. Whatever changes many rows calls `ArrangeRows`. Undoing leaves rows where they were, and the order bar offers to put them right.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `GetCellClipboard` returns the remembered source only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.

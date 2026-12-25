@@ -1,12 +1,12 @@
 namespace Exceler;
 
-/// <summary>A validation rule that the table does not meet.</summary>
-/// <param name="Name">The rule's name, which is what the user is shown.</param>
-/// <param name="Rule">The rule's formula, as written.</param>
+/// <summary>A validation that the table does not meet.</summary>
+/// <param name="Name">The validation's name, which is what the user is shown.</param>
+/// <param name="Formula">The validation's formula, as written.</param>
 /// <param name="Rows">The rows that break it; empty when it is about the table as a whole or could not be checked.</param>
 /// <param name="Problem">The explanation of an error met while checking, if there was one.</param>
-/// <param name="CannotCheck">True when the rule itself is wrong (not a formula, or it names something unknown).</param>
-internal sealed record ValidationFailure(string Name, string Rule, IReadOnlyList<int> Rows, string? Problem, bool CannotCheck)
+/// <param name="CannotCheck">True when the validation itself is wrong (not a formula, or it names something unknown).</param>
+internal sealed record ValidationFailure(string Name, string Formula, IReadOnlyList<int> Rows, string? Problem, bool CannotCheck)
 {
     private const int MaxRowsListed = 10;
 
@@ -25,13 +25,13 @@ internal sealed record ValidationFailure(string Name, string Rule, IReadOnlyList
     }
 }
 
-/// <summary>The outcome of checking every validation rule of a table.</summary>
+/// <summary>The outcome of checking every validation of a table.</summary>
 internal sealed record ValidationReport(IReadOnlyList<ValidationFailure> Failures, IReadOnlySet<int> FailingRows)
 {
     public static readonly ValidationReport Passed = new(Array.Empty<ValidationFailure>(), new HashSet<int>());
 }
 
-// Validation rules: named formulas that must be true. A rule is checked on every row that has something in it; one that
+// Validations: named formulas that must be true. A validation is checked on every row that has something in it; one that
 // only looks at whole columns (COLUMN_SUM(Debit) = COLUMN_SUM(Credit)) is checked once, for the table.
 public sealed partial class GridModel
 {
@@ -39,13 +39,13 @@ public sealed partial class GridModel
     private ValidationReport? _report;
     private int _reportGeneration;
 
-    /// <summary>The table's validation rules as (name, formula) pairs, sorted by name. The leading '=' is optional.</summary>
+    /// <summary>The table's validations as (name, formula) pairs, sorted by name. The leading '=' is optional.</summary>
     public IReadOnlyList<KeyValuePair<string, string>> ValidationDefinitions => _validations;
 
     /// <summary>
-    /// Replaces the validation rules. Every rule is kept as given; the returned list describes those that are not
-    /// formulas. Unknown columns and functions show up when the rules are checked instead, since a table's columns can
-    /// change under a rule.
+    /// Replaces the validations. Every validation is kept as given; the returned list describes those that are not
+    /// formulas. Unknown columns and functions show up when the validations are checked instead, since a table's columns can
+    /// change under a validation.
     /// </summary>
     public IReadOnlyList<string> SetValidationDefinitions(IEnumerable<KeyValuePair<string, string>> definitions)
     {
@@ -61,13 +61,13 @@ public sealed partial class GridModel
         RaiseStructureChanged(false, 0);
 
         var problems = new List<string>();
-        foreach (var (name, rule) in _validations)
-            if (_engine.GetFormula(AsFormula(rule)).Error is { } error)
+        foreach (var (name, validation) in _validations)
+            if (_engine.GetFormula(AsFormula(validation)).Error is { } error)
                 problems.Add($"Validation '{name}': {error}");
         return problems;
     }
 
-    /// <summary>Checks the rules, or returns the last answer if nothing it could depend on has changed.</summary>
+    /// <summary>Checks the validations, or returns the last answer if nothing it could depend on has changed.</summary>
     internal ValidationReport GetValidationReport()
     {
         if (_validations.Count == 0) return ValidationReport.Passed;
@@ -80,12 +80,12 @@ public sealed partial class GridModel
         var failures = new List<ValidationFailure>();
         var failingRows = new HashSet<int>();
 
-        foreach (var (name, rule) in _validations)
+        foreach (var (name, validation) in _validations)
         {
-            var parsed = _engine.GetFormula(AsFormula(rule));
+            var parsed = _engine.GetFormula(AsFormula(validation));
             if (parsed.Root is not { } root)
             {
-                failures.Add(new ValidationFailure(name, rule, Array.Empty<int>(), parsed.Error, CannotCheck: true));
+                failures.Add(new ValidationFailure(name, validation, Array.Empty<int>(), parsed.Error, CannotCheck: true));
                 continue;
             }
 
@@ -108,25 +108,25 @@ public sealed partial class GridModel
                 }
                 else if (!value.TryGetNumber(out _))
                 {
-                    problem ??= $"the rule gives '{value.ToDisplay()}', not true or false";
+                    problem ??= $"the validation gives '{value.ToDisplay()}', not true or false";
                 }
             }
 
             if (failed.Count == 0) continue;
             if (wholeTable || cannotCheck) failed.Clear();
             failingRows.UnionWith(failed);
-            failures.Add(new ValidationFailure(name, rule, failed, problem, cannotCheck));
+            failures.Add(new ValidationFailure(name, validation, failed, problem, cannotCheck));
         }
 
         _reportGeneration = _generation;
         return _report = new ValidationReport(failures, failingRows);
     }
 
-    /// <summary>How many rules refer to the column; used to warn before dropping it.</summary>
+    /// <summary>How many validations refer to the column; used to warn before dropping it.</summary>
     internal int CountValidationsReferencing(int column) =>
         _validations.Count(v => _engine.GetFormula(AsFormula(v.Value)).References.Any(name => ResolveColumn(name) == column));
 
-    /// <summary>Rewrites the rules that name a column about to be renamed. Call while the old name is still in place.</summary>
+    /// <summary>Rewrites the validations that name a column about to be renamed. Call while the old name is still in place.</summary>
     private void RenameInValidations(int column, string header)
     {
         if (_validations.Count == 0) return;
@@ -136,15 +136,15 @@ public sealed partial class GridModel
             string formula = AsFormula(v.Value);
             string updated = FormulaRewriter.RenameColumn(formula, ResolveColumn, column, header);
             if (updated == formula) return v;
-            // Keep the rule the way it was written: without the '=' if it had none.
+            // Keep the validation the way it was written: without the '=' if it had none.
             return new KeyValuePair<string, string>(v.Key, formula == v.Value ? updated : updated[1..]);
         }).ToList();
         _report = null;
     }
 
-    private static string AsFormula(string rule)
+    private static string AsFormula(string validation)
     {
-        string text = rule.Trim();
+        string text = validation.Trim();
         return text.StartsWith('=') ? text : "=" + text;
     }
 

@@ -19,7 +19,7 @@ namespace Exceler;
 /// same in reverse: values are taken verbatim and interpreted by <see cref="GridModel"/>.
 /// </para>
 /// <para>
-/// A table's custom functions, named values and validation rules live in optional <c>[functions]</c>, <c>[values]</c>
+/// A table's custom functions, named values and validations live in optional <c>[functions]</c>, <c>[values]</c>
 /// and <c>[validations]</c>
 /// sections ahead of the rows:
 /// <code>

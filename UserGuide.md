@@ -40,9 +40,9 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 | **Custom functions** | Three functions defined for that one table (`Margin`, `Tier`, `WithVat`) and used in its formulas. |
 | **Library** | 71 ready-made functions (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `ZScore`...) shared by *every* table. Each is written out in plain sight, with an example and a live result. Add your own in the blank rows. |
 | **Using the library** | The library at work on a small sales ledger: dates, shares of total, changes, z-scores, running shares, conditional totals. |
-| **Invoice**, **Rates** | [Values](#14-values-totals-and-other-table-wide-results): totals, tax and constants in the panel on the right, a rate looked up from another table, a query, and a rule on the totals. |
+| **Invoice**, **Rates** | [Values](#14-values-totals-and-other-table-wide-results): totals, tax and constants in the panel on the right, a rate looked up from another table, a query, and a validation on the totals. |
 | **Customers**, **Orders** | [Linked tables](#names-and-links-between-tables): each customer stored once, with a count and total of their orders. |
-| **Stock**, **Sales**, **Reorders**, **Queries** | `SQL()` formulas, which show the answer to a query when you press F9 ([Running SQL](#12-running-sql)). The first three also have [validation rules](#13-validations): type `-1` into OnHand on **Stock** to see the red banner. |
+| **Stock**, **Sales**, **Reorders**, **Queries** | `SQL()` formulas, which show the answer to a query when you press F9 ([Running SQL](#12-running-sql)). The first three also have [validations](#13-validations): type `-1` into OnHand on **Stock** to see the red banner. |
 | **Reports** | Two [saved reports](#saved-reports), run from **Data → Reports...**. |
 | **Function reference** | Every built-in function with its usage, a description and a working example. |
 
@@ -89,7 +89,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
-- **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validation rules](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
+- **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validations](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
 
 ---
@@ -133,7 +133,7 @@ Dates are kept as the file writes them. Pasting into a [date column](#column-for
 
 There are two ways to use AI, and they are named the same everywhere:
 
-- **Ask AI** sends your request to the built-in AI service and brings the answer back into the window. It is in [Query with SQL](#looking-query-with-sql), in step 3 of [External Source](#external-tables-pulling-from-a-file-or-a-url) and in [Suggest Rules](#13-validations).
+- **Ask AI** sends your request to the built-in AI service and brings the answer back into the window. It is in [Query with SQL](#looking-query-with-sql), in step 3 of [External Source](#external-tables-pulling-from-a-file-or-a-url) and in [Suggest Validations](#13-validations).
 - **Copy Prompt** copies the same request for **your own assistant**: paste it into its chat, then bring the reply back.
 
 Those three windows share one layout: a request box (**Enter** asks), **Ask AI**, **Copy Prompt** and **Include sample values**, which starts unchecked. The line below says what Ask AI sends and where. While it waits it counts the seconds, and Ask AI turns into **Stop**.
@@ -269,7 +269,7 @@ A formula refers to columns by name, so each copy works on its own row. Filling 
 
 ### Undo and redo
 
-**Ctrl+Z** takes back your latest change, whatever it was and whichever table it was in, then the one before it, and so on. **Ctrl+Y** does them again. Cells, rows, columns, tables, values, functions, rules, imports, pulls and AI edits are all covered, and saving does not clear the list.
+**Ctrl+Z** takes back your latest change, whatever it was and whichever table it was in, then the one before it, and so on. **Ctrl+Y** does them again. Cells, rows, columns, tables, values, functions, validations, imports, pulls and AI edits are all covered, and saving does not clear the list.
 
 If the change was in another table, Exceler goes there to show you. Changes to columns, tables and formulas in the panel are kept for the last 20; cell edits before those go with them. In the [Text view](#7-the-text-view), Ctrl+Z works on the text; back in the grid, all you changed there is one step. Column widths, row heights, sorting and filtering are not steps of their own.
 
@@ -461,7 +461,7 @@ Net = "=Qty * [Unit price]"
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
 - The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. A following cell is written as `""`.
 - The `[order]` section says [what the rows go by](#the-order-of-the-rows): `by = ["Year", "Month"]`, and where needed `separate = ["Account"]` (starting over for each), `first = "April"`, `shown = "last first"` and `numbered = true` (the last column of `by` is numbered as rows are entered). The rows are put in this order when you apply the text, so new ones can be written anywhere.
-- The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validation rules](#13-validations).
+- The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validations](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
 
   ```toml
@@ -1109,7 +1109,7 @@ mode = "upsert"
 ```
 **What a pull guarantees**
 
-- **All or nothing per table.** The result is built on a copy and the [validation rules](#13-validations) are checked there. If any rule newly fails, or can't be checked, nothing changes and you are told which. Rows that already failed don't block.
+- **All or nothing per table.** The result is built on a copy and the [validations](#13-validations) are checked there. If any validation newly fails, or can't be checked, nothing changes and you are told which. Rows that already failed don't block.
 - **Nothing is run.** Incoming text starting with `=` stays text.
 - **An empty result is an error**, so `purge` can't empty a table because a server had a bad day. A blank or repeated key is also an error.
 - Columns you add beside the imported ones (notes, formulas) stay. A column with a column formula can't also be imported.
@@ -1126,23 +1126,23 @@ mode = "upsert"
 
 ## 13. Validations
 
-A **validation** is a rule that a table has to meet. While any rule is not met, a big red banner is shown over that table.
+A **validation** is something that has to be true of a table, such as `Qty > 0`. While any validation is not met, a big red banner is shown over that table.
 
-Add, change and delete rules on the **Rules** tab of the panel on the right (**F4**), or with **Table → Add Rule...**. The tab shows whether each rule is met, and if not, on which rows.
+Add, change and delete validations on the **Validations** tab of the panel on the right (**F4**), or with **Table → Add Validation...**. The tab shows whether each validation is met, and if not, on which rows.
 
-**Suggested rules**
+**Suggested validations**
 
-**Suggest with AI...** on the Rules tab (or **Table → Suggest Rules with AI...**) opens a window where AI proposes rules for the table. Type anything it should know, such as *these are customer invoices*, and choose **Ask AI**. With your own assistant, choose **Copy Prompt**, copy its reply, then choose **Paste Reply**; the rules are checked in the same way.
+**Suggest with AI...** on the Validations tab (or **Table → Suggest Validations with AI...**) opens a window where AI proposes validations for the table. Type anything it should know, such as *these are customer invoices*, and choose **Ask AI**. With your own assistant, choose **Copy Prompt**, copy its reply, then choose **Paste Reply**; the validations are checked in the same way.
 
-- No rules are suggested for calculated columns (a column formula, or a column whose filled cells are all formulas), including comparisons between one and a typed column. You can still write those yourself.
-- Each rule is tried on your table as it is. The list shows whether it is met or how many rows fail it; select it to see the formula, the reason and the failing rows. A failing row means either a mistake in your data or a wrong rule.
-- Check the rules you want and choose **Add checked**. Nothing is added until you do.
-- To change a rule, select it, say what is wrong (*blank is fine until it ships*) and choose **Send**. The box also takes answers to the assistant's questions; with no rule selected, it is a general remark.
-- Rules that don't parse or name unknown columns are sent back to be corrected, up to twice, so one suggestion can use up to three requests.
-- **What is sent:** the table's column names, column settings (types, formulas, defaults), custom functions, values and existing rules, the names of other tables and their columns, and what you type. Cell values are sent only with **Include sample values**; failing rows are never sent.
+- No validations are suggested for calculated columns (a column formula, or a column whose filled cells are all formulas), including comparisons between one and a typed column. You can still write those yourself.
+- Each validation is tried on your table as it is. The list shows whether it is met or how many rows fail it; select it to see the formula, the reason and the failing rows. A failing row means either a mistake in your data or a wrong validation.
+- Check the validations you want and choose **Add checked**. Nothing is added until you do.
+- To change a validation, select it, say what is wrong (*blank is fine until it ships*) and choose **Send**. The box also takes answers to the assistant's questions; with no validation selected, it is a general remark.
+- Validations that don't parse or name unknown columns are sent back to be corrected, up to twice, so one suggestion can use up to three requests.
+- **What is sent:** the table's column names, column settings (types, formulas, defaults), custom functions, values and existing validations, the names of other tables and their columns, and what you type. Cell values are sent only with **Include sample values**; failing rows are never sent.
 - It uses the [built-in AI service](#working-with-an-ai-assistant), with the same warning about logging, terms and limits.
 
-**Writing rules yourself**
+**Writing validations yourself**
 
 In the Text view, each line is `"what the banner should say" = "formula"`:
 
@@ -1154,14 +1154,14 @@ In the Text view, each line is `"what the banner should say" = "formula"`:
 Status = 'Status = "open" OR Status = "closed"'
 ```
 
-- A rule is an ordinary formula (the leading `=` is optional). It is met when it gives a number other than 0, as the condition of `IF` does. It can use the table's columns, built-in functions, analytic functions, the table's own functions, library functions and `LookupByID`.
-- **Row rules** are checked on every row that has something in it (a row holding only its `ID` counts as blank). The banner lists the rows that fail, and their row numbers turn red.
-- **Table rules** use columns only inside whole-column totals (`COLUMN_SUM`, `COLUMN_COUNT`, `ROW_COUNT`..., without `BY`). They are checked once, and the banner says the table as a whole does not meet them; no row is marked. In a table with no filled rows, nothing is checked.
-- A rule that gives an error fails. A rule that names an unknown column or function is shown as *cannot be checked*, with the reason.
-- The banner shows up to five rules; rest the mouse on it to see all of them and their formulas.
-- **Saving** while any table has a failing rule asks **Save anyway?** first.
-- Renaming a column rewrites the rules that use it (but not the `.Column` of a `LookupByID` inside a rule). Dropping a column that a rule uses asks you to confirm.
-- Rules are saved with the file, in the same `table_meta` table as a table's own functions. Validations never block editing.
+- A validation is an ordinary formula (the leading `=` is optional). It is met when it gives a number other than 0, as the condition of `IF` does. It can use the table's columns, built-in functions, analytic functions, the table's own functions, library functions and `LookupByID`.
+- **Row validations** are checked on every row that has something in it (a row holding only its `ID` counts as blank). The banner lists the rows that fail, and their row numbers turn red.
+- **Table validations** use columns only inside whole-column totals (`COLUMN_SUM`, `COLUMN_COUNT`, `ROW_COUNT`..., without `BY`). They are checked once, and the banner says the table as a whole does not meet them; no row is marked. In a table with no filled rows, nothing is checked.
+- A validation that gives an error fails. A validation that names an unknown column or function is shown as *cannot be checked*, with the reason.
+- The banner shows up to five validations; rest the mouse on it to see all of them and their formulas.
+- **Saving** while any table has a failing validation asks **Save anyway?** first.
+- Renaming a column rewrites the validations that use it (but not the `.Column` of a `LookupByID` inside a validation). Dropping a column that a validation uses asks you to confirm.
+- Validations are saved with the file, in the same `table_meta` table as a table's own functions. Validations never block editing.
 
 ---
 
@@ -1201,7 +1201,7 @@ The **Invoice** table of the sample tables is a larger worked example.
 
 A leading `=` is optional. There is no current row, so a column can only be used inside a total (`COLUMN_SUM`, `COLUMN_AVG`, `COLUMN_MIN`, `COLUMN_MAX`, `COLUMN_COUNT`, without `BY`) or inside a library function that totals it. `Amount * 2` on its own is an error that says so.
 
-### Using values in cells and rules
+### Using values in cells and validations
 
 Row formulas and [validations](#13-validations) use a value by its name: `=Amount / Subtotal`, `=Price * TaxRate`. A name with spaces goes in brackets: `[Total Amount]`.
 
@@ -1235,7 +1235,7 @@ Total = "Subtotal * (1 + TaxRate)"
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
 | Ctrl+Page Up / Ctrl+Page Down | Previous / next table |
-| F4 | Show or hide the panel of values, functions and rules |
+| F4 | Show or hide the panel of values, functions and validations |
 | F9 | Run SQL |
 
 ### In the grid (not editing)

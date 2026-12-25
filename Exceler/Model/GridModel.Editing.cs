@@ -4,7 +4,7 @@ namespace Exceler;
 // and filling down a column.
 public sealed partial class GridModel
 {
-    /// <summary>A separate table with the same columns, sizes, cell sources, functions, values and rules.</summary>
+    /// <summary>A separate table with the same columns, sizes, cell sources, functions, values and validations.</summary>
     internal GridModel Clone()
     {
         var copy = new GridModel { TableName = TableName, External = External };

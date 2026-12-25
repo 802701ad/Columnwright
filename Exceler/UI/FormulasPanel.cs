@@ -1,17 +1,17 @@
 ﻿namespace Exceler;
 
 /// <summary>What the panel lists.</summary>
-internal enum FormulaKind { Values, Functions, Rules, External }
+internal enum FormulaKind { Values, Functions, Validations, External }
 
-/// <summary>A validation rule as the panel shows it.</summary>
-internal sealed record RuleInfo(string Name, string Formula, string Status, string? Problem);
+/// <summary>A validation as the panel shows it.</summary>
+internal sealed record ValidationInfo(string Name, string Formula, string Status, string? Problem);
 
 /// <summary>An entry of one of the panel's lists. A function is <see cref="Shared"/> when it is in the library.</summary>
 internal sealed record PanelItem(FormulaKind Kind, string Name, bool Shared = false);
 
 /// <summary>
 /// The collapsible panel on the right with a tab each for the table's named values, the functions its formulas can
-/// call, its validation rules, and the external source it is pulled from. It only shows and asks: the owner supplies the contents and carries out Add, Edit and
+/// call, its validations, and the external source it is pulled from. It only shows and asks: the owner supplies the contents and carries out Add, Edit and
 /// Delete.
 /// </summary>
 internal sealed class FormulasPanel : UserControl
@@ -32,7 +32,7 @@ internal sealed class FormulasPanel : UserControl
     private readonly ToolTip _toolTip = new();
     private IReadOnlyList<ValueResult> _values = Array.Empty<ValueResult>();
     private IReadOnlyList<KnownFunction> _functions = Array.Empty<KnownFunction>();
-    private IReadOnlyList<RuleInfo> _rules = Array.Empty<RuleInfo>();
+    private IReadOnlyList<ValidationInfo> _validations = Array.Empty<ValidationInfo>();
     private int _expandedWidth;
     private bool _expanded;
 
@@ -40,7 +40,7 @@ internal sealed class FormulasPanel : UserControl
     public event EventHandler<PanelItem>? EditRequested;
     public event EventHandler<PanelItem>? DeleteRequested;
     public event EventHandler? ExpandedChanged;
-    public event EventHandler? SuggestRulesRequested;
+    public event EventHandler? SuggestValidationsRequested;
     public event EventHandler? PullRequested;
 
     public FormulasPanel()
@@ -51,8 +51,8 @@ internal sealed class FormulasPanel : UserControl
         _expand.FlatAppearance.BorderSize = 0;
         _expand.Paint += PaintCollapsed;
         _expand.Click += (_, _) => Expanded = true;
-        _expand.AccessibleName = "Show values, functions, rules and the external source";
-        _toolTip.SetToolTip(_expand, "Show the table's values, functions, rules and external source (F4)");
+        _expand.AccessibleName = "Show values, functions, validations and the external source";
+        _toolTip.SetToolTip(_expand, "Show the table's values, functions, validations and external source (F4)");
 
         var header = new Panel { Dock = DockStyle.Top, Height = LogicalToDeviceUnits(28) };
         var title = new Label
@@ -75,7 +75,7 @@ internal sealed class FormulasPanel : UserControl
             ("Name", 110, HorizontalAlignment.Left), ("Value", 90, HorizontalAlignment.Right), ("Formula", 130, HorizontalAlignment.Left));
         AddTab(FormulaKind.Functions, "Your own functions, for this table or for all tables",
             ("Name", 130, HorizontalAlignment.Left), ("Used in", 75, HorizontalAlignment.Left), ("Definition", 130, HorizontalAlignment.Left));
-        AddTab(FormulaKind.Rules, "Rules the table has to meet",
+        AddTab(FormulaKind.Validations, "Validations the table has to meet",
             ("Message", 150, HorizontalAlignment.Left), ("Status", 90, HorizontalAlignment.Left), ("Formula", 130, HorizontalAlignment.Left));
         AddTab(FormulaKind.External, "Where the table's rows are pulled from",
             ("Setting", 100, HorizontalAlignment.Left), ("Value", 230, HorizontalAlignment.Left));
@@ -88,10 +88,10 @@ internal sealed class FormulasPanel : UserControl
         _add.Click += (_, _) => AddRequested?.Invoke(this, Kind);
         _edit.Click += (_, _) => Raise(EditRequested);
         _delete.Click += (_, _) => Raise(DeleteRequested);
-        _suggest.Click += (_, _) => SuggestRulesRequested?.Invoke(this, EventArgs.Empty);
+        _suggest.Click += (_, _) => SuggestValidationsRequested?.Invoke(this, EventArgs.Empty);
         _pull.Click += (_, _) => PullRequested?.Invoke(this, EventArgs.Empty);
         _toolTip.SetToolTip(_pull, "Read the source and update the table");
-        _toolTip.SetToolTip(_suggest, "Have AI suggest rules for this table");
+        _toolTip.SetToolTip(_suggest, "Have AI suggest validations for this table");
         buttons.Controls.AddRange(new Control[] { _add, _edit, _delete, _suggest, _pull });
 
         _body.Controls.Add(_tabs);
@@ -124,7 +124,7 @@ internal sealed class FormulasPanel : UserControl
     private ListView CurrentList => _lists[(int)Kind];
 
     /// <summary>Shows these. A list whose contents are what it already shows is left alone, so this can be called freely.</summary>
-    public void ShowContents(IReadOnlyList<ValueResult> values, IReadOnlyList<KnownFunction> functions, IReadOnlyList<RuleInfo> rules,
+    public void ShowContents(IReadOnlyList<ValueResult> values, IReadOnlyList<KnownFunction> functions, IReadOnlyList<ValidationInfo> validations,
         IReadOnlyList<(string Setting, string Value)> external)
     {
         if (!_values.SequenceEqual(values))
@@ -148,11 +148,11 @@ internal sealed class FormulasPanel : UserControl
                 f.Error != null ? Theme.ErrorText : f.Replaced ? SystemColors.GrayText : null)));
         }
 
-        if (!_rules.SequenceEqual(rules))
+        if (!_validations.SequenceEqual(validations))
         {
-            _rules = rules;
-            Fill(FormulaKind.Rules, rules.Select(r => Row(
-                new PanelItem(FormulaKind.Rules, r.Name),
+            _validations = validations;
+            Fill(FormulaKind.Validations, validations.Select(r => Row(
+                new PanelItem(FormulaKind.Validations, r.Name),
                 new[] { r.Name, r.Status, OneLine(r.Formula) },
                 Lines(r.Name, r.Formula, r.Problem),
                 r.Problem != null ? Theme.ErrorText : null)));
@@ -269,7 +269,7 @@ internal sealed class FormulasPanel : UserControl
         _add.Enabled = !external || _external.Count == 0; // a table has one source
         _pull.Visible = external;
         _pull.Enabled = _external.Count > 0;
-        _suggest.Visible = Kind == FormulaKind.Rules;
+        _suggest.Visible = Kind == FormulaKind.Validations;
     }
 
     private void ApplyExpanded()
@@ -285,7 +285,7 @@ internal sealed class FormulasPanel : UserControl
 
         // Shared functions are there in every table, so only the table's own are counted.
         string text = $"\u00AB {Count("Values", _values.Count)}  \u00B7  {Count("Functions", _functions.Count(f => !f.Shared))}" +
-            $"  \u00B7  {Count("Rules", _rules.Count)}  \u00B7  External{(_external.Count > 0 ? " (set)" : "")}";
+            $"  \u00B7  {Count("Validations", _validations.Count)}  \u00B7  External{(_external.Count > 0 ? " (set)" : "")}";
         var g = e.Graphics;
         var state = g.Save();
         g.TranslateTransform(_expand.Width, LogicalToDeviceUnits(8));

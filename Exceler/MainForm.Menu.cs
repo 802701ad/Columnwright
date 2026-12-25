@@ -63,8 +63,8 @@ namespace Exceler
                 Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
                 Item("Add &Value...", AddValue, enabled: HasTable),
                 Item("Add F&unction...", AddFunction, enabled: HasTable),
-                Item("Add Ru&le...", AddRule, enabled: HasTable),
-                Item("Su&ggest Rules with AI...", SuggestRules, enabled: HasTable),
+                Item("Add Val&idation...", AddValidation, enabled: HasTable),
+                Item("Suggest Validations wit&h AI...", SuggestValidations, enabled: HasTable),
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
                 Item("Dro&p Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));

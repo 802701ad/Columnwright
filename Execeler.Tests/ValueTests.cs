@@ -27,7 +27,7 @@ internal static class ValueTests
         Check("sample: amount due", Value(invoice, "Amount due"), "568.25");
         Check("sample: rate from the other table", Value(invoice, "VAT rate"), "0.23");
         Check("sample: query", Value(invoice, "Units sold"), "25");
-        Check("sample: rule met", invoice.GetValidationReport().Failures.Count, 0);
+        Check("sample: validation met", invoice.GetValidationReport().Failures.Count, 0);
     }
 
     private static GridModel Sheet(string[] columns, params string[][] rows)
@@ -92,13 +92,13 @@ internal static class ValueTests
         Check("values: a column of the same name wins", m.GetCell(0, 1), "10");
         Check("values: and the value says so", m.GetValueResults().First(v => v.Name == "Amount").Warning != null, true);
 
-        var rules = Sales();
-        Set(rules, ("Limit", "25"), ("Subtotal", "COLUMN_SUM(Amount)"));
-        rules.SetValidationDefinitions(new[] { new KeyValuePair<string, string>("under", "Subtotal <= Limit") });
-        var report = rules.GetValidationReport();
-        Check("values: a rule about values only is checked once", report.Failures.Count == 1 && report.FailingRows.Count == 0, true);
-        Set(rules, ("Limit", "100"), ("Subtotal", "COLUMN_SUM(Amount)"));
-        Check("values: rules follow a changed value", rules.GetValidationReport().Failures.Count, 0);
+        var limited = Sales();
+        Set(limited, ("Limit", "25"), ("Subtotal", "COLUMN_SUM(Amount)"));
+        limited.SetValidationDefinitions(new[] { new KeyValuePair<string, string>("under", "Subtotal <= Limit") });
+        var report = limited.GetValidationReport();
+        Check("values: a validation about values only is checked once", report.Failures.Count == 1 && report.FailingRows.Count == 0, true);
+        Set(limited, ("Limit", "100"), ("Subtotal", "COLUMN_SUM(Amount)"));
+        Check("values: validations follow a changed value", limited.GetValidationReport().Failures.Count, 0);
     }
 
     private static void Loops()

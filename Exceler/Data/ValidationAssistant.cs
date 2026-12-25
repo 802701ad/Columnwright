@@ -7,45 +7,45 @@ using System.Text.RegularExpressions;
 
 namespace Exceler;
 
-/// <summary>A suggested validation rule and how it fares against the table as it is.</summary>
+/// <summary>A suggested validation and how it fares against the table as it is.</summary>
 /// <param name="Error">Why it can't be used; null if it can.</param>
 /// <param name="FailingRows">The rows that break it, counted from 0.</param>
 /// <param name="TableFails">True when it is about the table as a whole and is not met.</param>
-internal sealed record RuleProposal(string Name, string Formula, string Reason, string? Error,
+internal sealed record ValidationProposal(string Name, string Formula, string Reason, string? Error,
     IReadOnlyList<int> FailingRows, bool TableFails);
 
 /// <summary>
-/// A conversation with the service about validation rules for one table. Every suggestion is checked here, on this
-/// machine; rules that can't work are sent back to be mended without troubling the user. No cell values are sent unless
+/// A conversation with the service about validations for one table. Every suggestion is checked here, on this
+/// machine; validations that can't work are sent back to be mended without troubling the user. No cell values are sent unless
 /// asked for, and of the checks only the service's own mistakes are.
 /// </summary>
-internal sealed class RuleAssistant
+internal sealed class ValidationAssistant
 {
     private const int Repairs = 2;
     private const int SampleCount = 5;
     private const int SampleLength = 40;
 
     private const string Task =
-        "You suggest validation rules for a table in Exceler. A rule is a formula that is true (non-zero) for good data. " +
-        "A row rule is checked on every row; one using columns only inside COLUMN_* or ROW_COUNT is checked once. " +
-        "Suggest rules that follow from what the columns mean, not ones that only describe the values seen so far. " +
-        "Don't repeat existing rules, don't use SQL(), and allow blanks where a value may not be known yet. " +
-        "Columns marked (calculated) are worked out by formulas: suggest no rule that uses one. " +
-        "Reply with only JSON: {\"rules\":[{\"name\":\"what to tell the user when it fails\",\"formula\":\"...\"," +
+        "You suggest validations for a table in Exceler. A validation is a formula that is true (non-zero) for good data. " +
+        "A row validation is checked on every row; one using columns only inside COLUMN_* or ROW_COUNT is checked once. " +
+        "Suggest validations that follow from what the columns mean, not ones that only describe the values seen so far. " +
+        "Don't repeat existing validations, don't use SQL(), and allow blanks where a value may not be known yet. " +
+        "Columns marked (calculated) are worked out by formulas: suggest no validation that uses one. " +
+        "Reply with only JSON: {\"validations\":[{\"name\":\"what to tell the user when it fails\",\"formula\":\"...\"," +
         "\"reason\":\"why\"}],\"note\":\"a short question or comment, or empty\"}. " +
         "Every reply holds the whole current list of suggestions.";
 
     private readonly SqlAssistantSettings? _settings;
     private readonly HttpClient? _client;
     private readonly GridModel _original;
-    private readonly GridModel _trial; // a copy to try rules on
+    private readonly GridModel _trial; // a copy to try validations on
     private readonly IReadOnlyList<TableEntry> _tables;
     private readonly string _tableName;
     private readonly bool _probed;
     private List<JsonObject> _history = new();
     private string? _copied; // the request last made into a prompt
 
-    public RuleAssistant(SqlAssistantSettings? settings, IReadOnlyList<TableEntry> tables, string tableName,
+    public ValidationAssistant(SqlAssistantSettings? settings, IReadOnlyList<TableEntry> tables, string tableName,
         HttpClient? client = null)
     {
         _settings = settings;
@@ -60,12 +60,12 @@ internal sealed class RuleAssistant
         }
         catch (SQLiteException)
         {
-            // Columns filled by queries stay unanswered; rules on them will show as failing.
+            // Columns filled by queries stay unanswered; validations on them will show as failing.
         }
         _original = tables.First(t => t.Name == tableName).Model;
         _trial = copies.First(t => t.Name == tableName).Model;
 
-        // Rules are only run on rows with something in them, so an empty table gets one, to find unknown names.
+        // Validations are only run on rows with something in them, so an empty table gets one, to find unknown names.
         int id = _trial.IdColumn;
         bool Blank(int r) => Enumerable.Range(0, _trial.ColumnCount)
             .All(c => c == id || string.IsNullOrWhiteSpace(_trial.GetSource(r, c)));
@@ -77,7 +77,7 @@ internal sealed class RuleAssistant
         }
     }
 
-    public IReadOnlyList<RuleProposal> Proposals { get; private set; } = Array.Empty<RuleProposal>();
+    public IReadOnlyList<ValidationProposal> Proposals { get; private set; } = Array.Empty<ValidationProposal>();
 
     /// <summary>The AI's question or comment.</summary>
     public string Note { get; private set; } = string.Empty;
@@ -97,15 +97,15 @@ internal sealed class RuleAssistant
     }
 
     /// <summary>
-    /// Takes the reply of the user's own assistant, checking its rules as the AI's are. Returns why it can't, or null.
+    /// Takes the reply of the user's own assistant, checking its validations as the AI's are. Returns why it can't, or null.
     /// </summary>
     public string? Accept(string reply)
     {
         if (reply.Contains(Task, StringComparison.Ordinal))
             return "That is the prompt. Copy your assistant's reply, then choose Paste Reply.";
-        if (Parse(reply) is not { } parsed) return "The clipboard doesn't hold a reply with rules in it.";
+        if (Parse(reply) is not { } parsed) return "The clipboard doesn't hold a reply with validations in it.";
 
-        Proposals = Check(parsed.Rules);
+        Proposals = Check(parsed.Validations);
         Note = parsed.Note;
         _history = new List<JsonObject>
         {
@@ -124,9 +124,9 @@ internal sealed class RuleAssistant
         return hint.Trim().Length > 0 ? request + "\nFROM THE USER: " + hint.Trim() : request;
     }
 
-    /// <summary>Passes on what the user says, about one rule or in general.</summary>
+    /// <summary>Passes on what the user says, about one validation or in general.</summary>
     public System.Threading.Tasks.Task<string?> ReviseAsync(string comment, string? about, CancellationToken cancel) =>
-        ExchangeAsync(about == null ? comment.Trim() : $"About the rule \"{about}\": {comment.Trim()}", cancel);
+        ExchangeAsync(about == null ? comment.Trim() : $"About the validation \"{about}\": {comment.Trim()}", cancel);
 
     private async System.Threading.Tasks.Task<string?> ExchangeAsync(string request, CancellationToken cancel)
     {
@@ -134,7 +134,7 @@ internal sealed class RuleAssistant
 
         // Kept apart until it succeeds, so that a failure or cancelling leaves the conversation as it was.
         var history = new List<JsonObject>(_history) { SqlAssistant.Message("user", request) };
-        List<RuleProposal> proposals;
+        List<ValidationProposal> proposals;
         string note;
 
         for (int attempt = 0; ; attempt++)
@@ -142,15 +142,15 @@ internal sealed class RuleAssistant
             var messages = new JsonArray(history.Select(m => (JsonNode)m.DeepClone()).ToArray());
             var (reply, error) = await SqlAssistant.ChatAsync(_settings, messages, cancel, _client);
             if (reply == null) return error;
-            if (Parse(reply) is not { } parsed) return "The AI's answer was not a list of rules.";
+            if (Parse(reply) is not { } parsed) return "The AI's answer was not a list of validations.";
 
             history.Add(SqlAssistant.Message("assistant", reply));
             note = parsed.Note;
-            proposals = Check(parsed.Rules);
+            proposals = Check(parsed.Validations);
 
             var broken = proposals.Where(p => p.Error != null).ToList();
             if (broken.Count == 0 || attempt == Repairs) break;
-            history.Add(SqlAssistant.Message("user", "These rules can't be used. Correct or drop them, and send the whole list.\n" +
+            history.Add(SqlAssistant.Message("user", "These validations can't be used. Correct or drop them, and send the whole list.\n" +
                 string.Join("\n", broken.Select(p => $"- \"{p.Name}\": {p.Error}"))));
         }
 
@@ -160,7 +160,7 @@ internal sealed class RuleAssistant
         return null;
     }
 
-    private static (List<(string Name, string Formula, string Reason)> Rules, string Note)? Parse(string reply)
+    private static (List<(string Name, string Formula, string Reason)> Validations, string Note)? Parse(string reply)
     {
         int start = reply.IndexOf('{'), end = reply.LastIndexOf('}');
         if (start < 0 || end < start) return null;
@@ -169,10 +169,10 @@ internal sealed class RuleAssistant
             var json = JsonNode.Parse(reply[start..(end + 1)])!;
             static string Text(JsonNode? node) => node?.GetValue<string>().ReplaceLineEndings(" ").Trim() ?? string.Empty;
 
-            var rules = json["rules"]!.AsArray()
+            var validations = json["validations"]!.AsArray()
                 .Select(r => (Text(r!["name"]), Text(r["formula"]), Text(r["reason"])))
                 .ToList();
-            return (rules, Text(json["note"]));
+            return (validations, Text(json["note"]));
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NullReferenceException
                                        or FormatException or ArgumentException)
@@ -181,26 +181,26 @@ internal sealed class RuleAssistant
         }
     }
 
-    private List<RuleProposal> Check(List<(string Name, string Formula, string Reason)> rules)
+    private List<ValidationProposal> Check(List<(string Name, string Formula, string Reason)> validations)
     {
-        rules = rules.Where(r => !UsesCalculated(r.Name, r.Formula)).ToList();
+        validations = validations.Where(r => !UsesCalculated(r.Name, r.Formula)).ToList();
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var errors = rules.Select(r =>
-            !names.Add(r.Name) ? "Two rules have this name."
-            : Regex.IsMatch(r.Formula, @"\bSQL\s*\(", RegexOptions.IgnoreCase) ? "Rules can't use SQL()."
+        var errors = validations.Select(r =>
+            !names.Add(r.Name) ? "Two validations have this name."
+            : Regex.IsMatch(r.Formula, @"\bSQL\s*\(", RegexOptions.IgnoreCase) ? "Validations can't use SQL()."
             : _original.CheckValidation(r.Name, r.Formula, existing: null)).ToList();
 
-        _trial.SetValidationDefinitions(rules.Where((_, i) => errors[i] == null)
+        _trial.SetValidationDefinitions(validations.Where((_, i) => errors[i] == null)
             .Select(r => new KeyValuePair<string, string>(r.Name, r.Formula)));
         var failures = _trial.GetValidationReport().Failures.ToDictionary(f => f.Name);
 
-        return rules.Select((r, i) =>
+        return validations.Select((r, i) =>
         {
             var failure = errors[i] == null ? failures.GetValueOrDefault(r.Name) : null;
             string? error = errors[i] ?? (failure is { CannotCheck: true } ? failure.Problem : null);
             bool fails = error == null && failure != null && !_probed;
-            return new RuleProposal(r.Name, r.Formula, r.Reason, error,
+            return new ValidationProposal(r.Name, r.Formula, r.Reason, error,
                 fails ? failure!.Rows : Array.Empty<int>(), fails && failure!.Rows.Count == 0);
         }).ToList();
     }

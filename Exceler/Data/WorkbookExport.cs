@@ -4,7 +4,7 @@ namespace Exceler;
 
 /// <summary>
 /// Writes a whole workbook as one piece of text to hand to an AI assistant: every table in the Text view's format, with
-/// formula errors, SQL() answers, values and failing rules as comments, preceded by <see cref="AiGuide"/> and followed
+/// formula errors, SQL() answers, values and failing validations as comments, preceded by <see cref="AiGuide"/> and followed
 /// by the user's request.
 /// </summary>
 internal static class WorkbookExport

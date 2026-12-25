@@ -1,12 +1,12 @@
 namespace Exceler;
 
-/// <summary>Has validation rules suggested for a table; the user talks them over and picks the ones to add.</summary>
-internal sealed class SuggestRulesDialog : Form
+/// <summary>Has validations suggested for a table; the user talks them over and picks the ones to add.</summary>
+internal sealed class SuggestValidationsDialog : Form
 {
     private const int RowsShown = 10;
 
     private readonly GridModel _model;
-    private readonly RuleAssistant _assistant;
+    private readonly ValidationAssistant _assistant;
     private readonly bool _canAsk; // false if the AI settings can't be used
     private readonly AiRequestBar _ai;
     private readonly Button _paste = new() { Name = "paste", Text = "Paste &Reply", AutoSize = true };
@@ -23,42 +23,42 @@ internal sealed class SuggestRulesDialog : Form
     private readonly TextBox _comment = new()
     {
         Dock = DockStyle.Fill,
-        PlaceholderText = "Answer the AI, or say what's wrong with the selected rule"
+        PlaceholderText = "Answer the AI, or say what's wrong with the selected validation"
     };
     private readonly Button _send = new() { Text = "Se&nd", AutoSize = true, Enabled = false };
     private readonly Button _add = new() { Text = "&Add checked", AutoSize = true, Enabled = false };
     private CancellationTokenSource? _asking;
 
-    /// <summary>The rules to add, when the dialog returns OK.</summary>
-    public IReadOnlyList<RuleProposal> Chosen =>
-        _list.CheckedItems.Cast<ListViewItem>().Select(i => (RuleProposal)i.Tag!).ToList();
+    /// <summary>The validations to add, when the dialog returns OK.</summary>
+    public IReadOnlyList<ValidationProposal> Chosen =>
+        _list.CheckedItems.Cast<ListViewItem>().Select(i => (ValidationProposal)i.Tag!).ToList();
 
-    public SuggestRulesDialog(IReadOnlyList<TableEntry> tables, string tableName)
+    public SuggestValidationsDialog(IReadOnlyList<TableEntry> tables, string tableName)
     {
         _model = tables.First(t => t.Name == tableName).Model;
         var (settings, settingsError) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
-        _assistant = new RuleAssistant(settings, tables, tableName);
+        _assistant = new ValidationAssistant(settings, tables, tableName);
         _canAsk = settings != null;
         _ai = new AiRequestBar("Optional: anything the AI should know, such as: these are customer invoices",
             AiRequestBar.Notice(settings, settingsError,
-                "what you type, column names and settings, formulas, values, rules and other tables' column names",
+                "what you type, column names and settings, formulas, values, validations and other tables' column names",
                 "copy its reply, then choose Paste Reply"));
         _ai.AddButton(_paste);
 
-        Text = $"Suggest rules for {tableName}";
+        Text = $"Suggest validations for {tableName}";
         ClientSize = new Size(820, 620);
         MinimumSize = new Size(620, 480);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
 
-        _list.Columns.Add("Rule", LogicalToDeviceUnits(520));
+        _list.Columns.Add("Validation", LogicalToDeviceUnits(520));
         _list.Columns.Add("On your data", LogicalToDeviceUnits(200));
         _list.SelectedIndexChanged += (_, _) => ShowDetail();
         _list.ItemCheck += (_, e) =>
         {
-            // a rule that can't work can't be added
-            if (((RuleProposal)_list.Items[e.Index].Tag!).Error != null) e.NewValue = CheckState.Unchecked;
+            // a validation that can't work can't be added
+            if (((ValidationProposal)_list.Items[e.Index].Tag!).Error != null) e.NewValue = CheckState.Unchecked;
         };
         _list.ItemChecked += (_, _) => _add.Enabled = _asking == null && _list.CheckedItems.Count > 0;
 
@@ -114,7 +114,7 @@ internal sealed class SuggestRulesDialog : Form
         FormClosed += (_, _) => _asking?.Cancel();
     }
 
-    private RuleProposal? Selected => _list.SelectedItems.Count == 0 ? null : (RuleProposal)_list.SelectedItems[0].Tag!;
+    private ValidationProposal? Selected => _list.SelectedItems.Count == 0 ? null : (ValidationProposal)_list.SelectedItems[0].Tag!;
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
@@ -132,7 +132,7 @@ internal sealed class SuggestRulesDialog : Form
         _asking = asking;
         _ai.Asking = true;
         _paste.Enabled = _send.Enabled = _add.Enabled = false;
-        _ai.Waiting("Waiting for the AI's rules...");
+        _ai.Waiting("Waiting for the AI's validations...");
         try
         {
             string? error = await ask(asking.Token);
@@ -194,44 +194,44 @@ internal sealed class SuggestRulesDialog : Form
         var ticked = Chosen.Select(p => (p.Name, p.Formula)).ToHashSet();
         _list.BeginUpdate();
         _list.Items.Clear();
-        foreach (var rule in _assistant.Proposals)
+        foreach (var validation in _assistant.Proposals)
         {
-            string result = rule.Error != null ? "Can't be used"
-                : rule.TableFails ? "Not met"
-                : rule.FailingRows.Count == 0 ? "Met"
-                : rule.FailingRows.Count == 1 ? "1 row fails"
-                : $"{rule.FailingRows.Count:N0} rows fail";
-            var item = new ListViewItem(new[] { rule.Name, result }) { Tag = rule };
-            if (rule.Error != null) item.ForeColor = Theme.ErrorText;
+            string result = validation.Error != null ? "Can't be used"
+                : validation.TableFails ? "Not met"
+                : validation.FailingRows.Count == 0 ? "Met"
+                : validation.FailingRows.Count == 1 ? "1 row fails"
+                : $"{validation.FailingRows.Count:N0} rows fail";
+            var item = new ListViewItem(new[] { validation.Name, result }) { Tag = validation };
+            if (validation.Error != null) item.ForeColor = Theme.ErrorText;
             _list.Items.Add(item);
-            item.Checked = ticked.Contains((rule.Name, rule.Formula)); // a revised rule is to be looked at again
+            item.Checked = ticked.Contains((validation.Name, validation.Formula)); // a revised validation is to be looked at again
         }
         _list.EndUpdate();
         _detail.Clear();
 
         _ai.Say(_assistant.Note.Length > 0 ? _assistant.Note
-            : _list.Items.Count == 0 ? "No rules were suggested." : "Check the rules you want.");
+            : _list.Items.Count == 0 ? "No validations were suggested." : "Check the validations you want.");
     }
 
     // The failing rows are shown from the user's own table; they are not sent anywhere.
     private void ShowDetail()
     {
-        if (Selected is not { } rule)
+        if (Selected is not { } validation)
         {
             _detail.Clear();
             return;
         }
 
-        var lines = new List<string> { rule.Name, "", rule.Formula, "", rule.Reason };
-        if (rule.Error != null) lines.AddRange(new[] { "", rule.Error });
-        if (rule.FailingRows.Count > 0)
+        var lines = new List<string> { validation.Name, "", validation.Formula, "", validation.Reason };
+        if (validation.Error != null) lines.AddRange(new[] { "", validation.Error });
+        if (validation.FailingRows.Count > 0)
         {
             lines.AddRange(new[] { "", "Rows that fail:" });
-            foreach (int row in rule.FailingRows.Take(RowsShown))
+            foreach (int row in validation.FailingRows.Take(RowsShown))
                 lines.Add($"{row + 1}:  " + string.Join(",  ", Enumerable.Range(0, _model.ColumnCount)
                     .Where(c => c != _model.IdColumn)
                     .Select(c => $"{_model.Columns[c].Header} = {_model.GetCell(row, c)}")));
-            if (rule.FailingRows.Count > RowsShown) lines.Add($"and {rule.FailingRows.Count - RowsShown:N0} more");
+            if (validation.FailingRows.Count > RowsShown) lines.Add($"and {validation.FailingRows.Count - RowsShown:N0} more");
         }
         _detail.Text = string.Join("\r\n", lines);
     }

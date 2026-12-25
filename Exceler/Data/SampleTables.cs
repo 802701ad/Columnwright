@@ -399,7 +399,7 @@ internal static class SampleTables
             Value("Lines over 50", "CountIf([Line total] > 50)"),
             Value("Units sold", "SQL(\"SELECT TOTAL(Qty) FROM Sales\")"),
         });
-        model.SetValidationDefinitions(new[] { Rule("Amount due is within the credit limit", "[Amount due] <= [Credit limit]") });
+        model.SetValidationDefinitions(new[] { Validation("Amount due is within the credit limit", "[Amount due] <= [Credit limit]") });
         return model;
     }
 
@@ -484,8 +484,8 @@ internal static class SampleTables
         model.EndUpdate();
         model.SetValidationDefinitions(new[]
         {
-            Rule("Stock cannot be negative", "OnHand >= 0"),
-            Rule("Each SKU appears once", "COLUMN_COUNT(Sku BY Sku) = 1"),
+            Validation("Stock cannot be negative", "OnHand >= 0"),
+            Validation("Each SKU appears once", "COLUMN_COUNT(Sku BY Sku) = 1"),
         });
         return model;
     }
@@ -508,8 +508,8 @@ internal static class SampleTables
         model.EndUpdate();
         model.SetValidationDefinitions(new[]
         {
-            Rule("Quantity must be above zero", "Qty > 0"),
-            Rule("Status is new or shipped", "Status = \"new\" OR Status = \"shipped\""),
+            Validation("Quantity must be above zero", "Qty > 0"),
+            Validation("Status is new or shipped", "Status = \"new\" OR Status = \"shipped\""),
         });
         return model;
     }
@@ -523,7 +523,7 @@ internal static class SampleTables
         model.EndUpdate();
         model.SetValidationDefinitions(new[]
         {
-            Rule("Status is open or received", "Status = \"open\" OR Status = \"received\""),
+            Validation("Status is open or received", "Status = \"open\" OR Status = \"received\""),
         });
         return model;
     }
@@ -546,7 +546,7 @@ internal static class SampleTables
         return model;
     }
 
-    private static KeyValuePair<string, string> Rule(string name, string rule) => new(name, rule);
+    private static KeyValuePair<string, string> Validation(string name, string validation) => new(name, validation);
 
     private static KeyValuePair<string, string> Value(string name, string formula) => new(name, formula);
 

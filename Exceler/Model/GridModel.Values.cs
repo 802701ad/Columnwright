@@ -56,7 +56,7 @@ public sealed partial class GridModel
 
     private void ValuesChanged()
     {
-        RefreshFormulaRows(); // any formula or rule may use a value
+        RefreshFormulaRows(); // any formula or validation may use a value
         _report = null;
         RaiseStructureChanged(false, 0);
     }
@@ -126,7 +126,7 @@ public sealed partial class GridModel
 
     /// <summary>
     /// Adds a value, or replaces the one called <paramref name="existing"/>. When that changes its name, the formulas
-    /// and rules that use it are rewritten.
+    /// and validations that use it are rewritten.
     /// </summary>
     internal void DefineValue(string name, string formula, string? existing = null)
     {
@@ -187,7 +187,7 @@ public sealed partial class GridModel
         return cellsRewritten;
     }
 
-    /// <summary>How many formula cells, values and rules use the value; used to warn before deleting it.</summary>
+    /// <summary>How many formula cells, values and validations use the value; used to warn before deleting it.</summary>
     internal int CountReferencesToValue(string name)
     {
         if (ResolveColumn(name) >= 0) return 0;

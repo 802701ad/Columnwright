@@ -66,7 +66,7 @@ public static class FormulaTests
         ExternalTests.Run(Check);
         ReportTests.Run(Check);
         SqlAssistantTests.Run(Check);
-        RuleAssistantTests.Run(Check);
+        ValidationAssistantTests.Run(Check);
         RecentFilesTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
@@ -74,62 +74,62 @@ public static class FormulaTests
 
     static void ValidationTests()
     {
-        static KeyValuePair<string, string> Rule(string name, string rule) => new(name, rule);
+        static KeyValuePair<string, string> Validation(string name, string validation) => new(name, validation);
         static string Told(GridModel m) => string.Join(" | ", m.GetValidationReport().Failures.Select(f => f.Describe()));
 
         var m = Sheet(new[] { "Item", "Qty", "ID" },
             new[] { "a", "5", "1" }, new[] { "b", "-2", "2" }, new[] { "", "", "3" });
-        Check("no rules", m.GetValidationReport().Failures.Count, 0);
+        Check("no validations", m.GetValidationReport().Failures.Count, 0);
 
-        Check("rules parse", m.SetValidationDefinitions(new[] { Rule("Qty not negative", "Qty >= 0") }).Count, 0);
+        Check("validations parse", m.SetValidationDefinitions(new[] { Validation("Qty not negative", "Qty >= 0") }).Count, 0);
         Check("failing row named", Told(m), "Qty not negative: row 2");
         Check("failing row marked", m.GetValidationReport().FailingRows.Single(), 1);
         m.SetCell(1, 1, "2");
         Check("passes after an edit; a row with only an ID is not checked", Told(m), "");
 
-        m.SetValidationDefinitions(new[] { Rule("Total", "=COLUMN_SUM(Qty) = 10") });
-        Check("whole-table rule", Told(m), "Total: not met by the table as a whole");
-        Check("whole-table rule marks no rows", m.GetValidationReport().FailingRows.Count, 0);
+        m.SetValidationDefinitions(new[] { Validation("Total", "=COLUMN_SUM(Qty) = 10") });
+        Check("whole-table validation", Told(m), "Total: not met by the table as a whole");
+        Check("whole-table validation marks no rows", m.GetValidationReport().FailingRows.Count, 0);
         m.SetCell(0, 1, "8");
-        Check("whole-table rule met", Told(m), "");
+        Check("whole-table validation met", Told(m), "");
 
-        m.SetValidationDefinitions(new[] { Rule("Unique", "COLUMN_COUNT(Item BY Item) = 1") });
+        m.SetValidationDefinitions(new[] { Validation("Unique", "COLUMN_COUNT(Item BY Item) = 1") });
         m.SetCell(1, 0, "A");
         Check("a grouped total is per row", Told(m), "Unique: rows 1, 2");
 
-        m.SetValidationDefinitions(new[] { Rule("Share", "PctOfTotal(Qty) <= 0.5") });
-        m.SetSharedFunctionDefinitions(new[] { Rule("PctOfTotal", "x => x / COLUMN_SUM(x)") });
+        m.SetValidationDefinitions(new[] { Validation("Share", "PctOfTotal(Qty) <= 0.5") });
+        m.SetSharedFunctionDefinitions(new[] { Validation("PctOfTotal", "x => x / COLUMN_SUM(x)") });
         Check("library analytic function", Told(m), "Share: row 1");
-        m.SetSharedFunctionDefinitions(new[] { Rule("PctOfTotal", "x => x / COLUMN_SUM(x) / 10") });
+        m.SetSharedFunctionDefinitions(new[] { Validation("PctOfTotal", "x => x / COLUMN_SUM(x) / 10") });
         Check("changing a function rechecks", Told(m), "");
 
-        m.SetValidationDefinitions(new[] { Rule("Small", "Qty < Limit()") });
-        m.SetFunctionDefinitions(new[] { Rule("Limit", "() => 5") });
+        m.SetValidationDefinitions(new[] { Validation("Small", "Qty < Limit()") });
+        m.SetFunctionDefinitions(new[] { Validation("Limit", "() => 5") });
         Check("own function", Told(m), "Small: row 1");
 
-        m.SetValidationDefinitions(new[] { Rule("Typo", "Qtyy > 0") });
+        m.SetValidationDefinitions(new[] { Validation("Typo", "Qtyy > 0") });
         Check("unknown column", m.GetValidationReport().Failures.Single().CannotCheck, true);
         Check("unknown column is explained", Told(m).StartsWith("Typo: cannot be checked. Unknown column 'Qtyy'"), true);
-        Check("syntax error is reported", m.SetValidationDefinitions(new[] { Rule("Bad", "Qty >") }).Count, 1);
+        Check("syntax error is reported", m.SetValidationDefinitions(new[] { Validation("Bad", "Qty >") }).Count, 1);
         Check("syntax error fails", m.GetValidationReport().Failures.Single().CannotCheck, true);
 
-        m.SetValidationDefinitions(new[] { Rule("Ratio", "1 / Qty > 0") });
+        m.SetValidationDefinitions(new[] { Validation("Ratio", "1 / Qty > 0") });
         m.SetCell(1, 1, "0");
         Check("an error fails the row", Told(m), "Ratio: row 2 (Division by zero)");
 
-        m.SetValidationDefinitions(new[] { Rule("Positive", "Qty > 0"), Rule("Bare", "=Qty > 0") });
+        m.SetValidationDefinitions(new[] { Validation("Positive", "Qty > 0"), Validation("Bare", "=Qty > 0") });
         m.RenameColumn(1, "On hand");
-        Check("rename rewrites a rule", m.ValidationDefinitions[1].Value, "[On hand] > 0");
+        Check("rename rewrites a validation", m.ValidationDefinitions[1].Value, "[On hand] > 0");
         Check("rename keeps the '='", m.ValidationDefinitions[0].Value, "=[On hand] > 0");
-        Check("rules that use a column", m.CountValidationsReferencing(1), 2);
+        Check("validations that use a column", m.CountValidationsReferencing(1), 2);
 
         var many = Sheet(new[] { "n" }, Enumerable.Range(0, 13).Select(_ => new[] { "0" }).ToArray());
-        many.SetValidationDefinitions(new[] { Rule("One", "n = 1") });
+        many.SetValidationDefinitions(new[] { Validation("One", "n = 1") });
         Check("long row lists are cut off", Told(many), "One: rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 3 more");
 
         var samples = SampleTables.Create();
-        Check("sample tables have rules", samples.Count(t => t.Model.ValidationDefinitions.Count > 0), 4);
-        Check("sample rules all pass", samples.Sum(t => t.Model.GetValidationReport().Failures.Count), 0);
+        Check("sample tables have validations", samples.Count(t => t.Model.ValidationDefinitions.Count > 0), 4);
+        Check("sample validations all pass", samples.Sum(t => t.Model.GetValidationReport().Failures.Count), 0);
         SqlExecution.Run(samples);
         Check("and still pass after Execute SQL", samples.Sum(t => t.Model.GetValidationReport().Failures.Count), 0);
 
@@ -140,10 +140,10 @@ public static class FormulaTests
             SqliteTableStore.Save(path, new[] { new TableEntry("T", many) }, overwriteTarget: true);
             var loaded = SqliteTableStore.Load(path);
             Check("metadata table stays hidden", loaded.Count, 1);
-            Check("rules survive a save", Told(loaded[0].Model), Told(many));
+            Check("validations survive a save", Told(loaded[0].Model), Told(many));
             many.SetValidationDefinitions(Array.Empty<KeyValuePair<string, string>>());
             SqliteTableStore.Save(path, new[] { new TableEntry("T", many) }, overwriteTarget: false);
-            Check("removed rules stay removed", SqliteTableStore.Load(path)[0].Model.ValidationDefinitions.Count, 0);
+            Check("removed validations stay removed", SqliteTableStore.Load(path)[0].Model.ValidationDefinitions.Count, 0);
         }
         finally
         {

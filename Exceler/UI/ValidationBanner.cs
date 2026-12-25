@@ -1,12 +1,12 @@
 namespace Exceler;
 
 /// <summary>
-/// The big red banner shown over a table that does not meet its validation rules: a heading, then one line per broken
-/// rule. It hides itself when every rule is met.
+/// The big red banner shown over a table that does not meet its validations: a heading, then one line per broken
+/// validation. It hides itself when every validation is met.
 /// </summary>
 internal sealed class ValidationBanner : Control
 {
-    private const int MaxRules = 5;
+    private const int MaxValidations = 5;
     private const int Inset = 12;
 
     private const TextFormatFlags LineFlags =
@@ -33,15 +33,15 @@ internal sealed class ValidationBanner : Control
         string heading = count == 0 ? string.Empty
             : count == 1 ? "\u26A0  VALIDATION FAILED"
             : $"\u26A0  {count} VALIDATIONS FAILED";
-        var lines = report.Failures.Take(MaxRules).Select(f => f.Describe().Replace('\n', ' ')).ToList();
-        if (count > MaxRules) lines.Add($"...and {count - MaxRules} more");
+        var lines = report.Failures.Take(MaxValidations).Select(f => f.Describe().Replace('\n', ' ')).ToList();
+        if (count > MaxValidations) lines.Add($"...and {count - MaxValidations} more");
 
         if (heading == _heading && lines.SequenceEqual(_lines)) return;
         _heading = heading;
         _lines = lines;
 
-        // The tip has every rule and its formula, for what doesn't fit on the banner.
-        _toolTip.SetToolTip(this, string.Join("\n", report.Failures.Select(f => $"{f.Describe()}\n    {f.Rule}")));
+        // The tip has every validation and its formula, for what doesn't fit on the banner.
+        _toolTip.SetToolTip(this, string.Join("\n", report.Failures.Select(f => $"{f.Describe()}\n    {f.Formula}")));
         Height = 2 * Inset + _headingFont.Height + _lines.Count * _lineFont.Height;
         Visible = count > 0;
         Invalidate();

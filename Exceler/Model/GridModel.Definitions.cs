@@ -1,6 +1,6 @@
 namespace Exceler;
 
-// Adding, changing and removing one custom function or validation rule at a time, for the panel on the right.
+// Adding, changing and removing one custom function or validation at a time, for the panel on the right.
 // (The Text view replaces whole sections; see SetFunctionDefinitions and SetValidationDefinitions.)
 public sealed partial class GridModel
 {
@@ -45,7 +45,7 @@ public sealed partial class GridModel
             .Where(d => !string.Equals(d.Key, name, StringComparison.OrdinalIgnoreCase))
             .ToList());
 
-    /// <summary>How many formula cells, column rules, values, rules and own functions call the function.</summary>
+    /// <summary>How many formula cells, column rules, values, validations and own functions call the function.</summary>
     internal int CountCallsTo(string name)
     {
         bool Same(CallNode call) => string.Equals(call.Name, name, StringComparison.OrdinalIgnoreCase);
@@ -59,19 +59,19 @@ public sealed partial class GridModel
             + _functionDefinitions.Count(f => FormulaParser.ParseDefinition(f.Value).Calls.Any(Same));
     }
 
-    /// <summary>Why <paramref name="name"/> and <paramref name="formula"/> can't make a rule, or null if they can.</summary>
+    /// <summary>Why <paramref name="name"/> and <paramref name="formula"/> can't make a validation, or null if they can.</summary>
     internal string? CheckValidation(string name, string formula, string? existing)
     {
         if (string.IsNullOrWhiteSpace(name)) return "The message cannot be empty.";
         if (name.Contains('\n') || name.Contains('\r')) return "The message must be on one line.";
         if (!string.Equals(name, existing, StringComparison.OrdinalIgnoreCase)
             && _validations.Any(v => string.Equals(v.Key, name, StringComparison.OrdinalIgnoreCase)))
-            return $"A rule called \"{name}\" already exists.";
+            return $"A validation called \"{name}\" already exists.";
         if (formula.Trim().Length == 0) return "The formula cannot be empty.";
         return _engine.GetFormula(AsFormula(formula)).Error;
     }
 
-    /// <summary>Adds a validation rule, or replaces the one called <paramref name="existing"/>.</summary>
+    /// <summary>Adds a validation, or replaces the one called <paramref name="existing"/>.</summary>
     internal void DefineValidation(string name, string formula, string? existing = null) =>
         SetValidationDefinitions(_validations
             .Where(v => v.Key != (existing ?? name))

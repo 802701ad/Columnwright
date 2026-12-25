@@ -379,7 +379,7 @@ public sealed partial class GridModel
         IsFormula(row, column) ? ResultsFor(row).Cells[column].Error : null;
 
     /// <summary>
-    /// Calculates every formula and rule afresh, without telling anyone, so that each SQL() query without an answer is
+    /// Calculates every formula and validation afresh, without telling anyone, so that each SQL() query without an answer is
     /// noted as waiting. Call <see cref="ForgetResults"/> afterwards to have the table shown again.
     /// </summary>
     internal void CalculateAll()

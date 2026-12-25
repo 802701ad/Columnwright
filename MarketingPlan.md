@@ -32,7 +32,7 @@ Not for: editing an existing application's database, Mac or Linux users, teams e
 
 **Three proofs**, each a short animated clip:
 
-1. **Pull it in.** Give a file or web address, then pull again whenever you like. Rows update by key, and your own columns stay. A pull that would newly break a validation rule changes nothing.
+1. **Pull it in.** Give a file or web address, then pull again whenever you like. Rows update by key, and your own columns stay. A pull that would newly break a validation changes nothing.
 2. **Use your own AI.** Copy Prompt, paste into any assistant, paste the reply back. For workbook changes, review before applying. No API key.
 3. **Formulas that read like sentences.** `=Qty * [Unit price]`, `=RUNNING_SUM(Amount BY Region)`.
 
@@ -96,7 +96,7 @@ One useful post every two weeks, each ending in a sample file:
 - Keeping a CPI table up to date
 - A household budget from bank CSVs
 - Turning a JSON feed into a table with your own AI
-- Stock tracking with validation rules
+- Stock tracking with validations
 
 Answer every issue within a few days for the first three months.
 

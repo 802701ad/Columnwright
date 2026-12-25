@@ -154,7 +154,7 @@ namespace Exceler
             _formulasPanel.AddRequested += (_, kind) => AddFromPanel(kind);
             _formulasPanel.EditRequested += (_, item) => EditFromPanel(item);
             _formulasPanel.DeleteRequested += (_, item) => DeleteFromPanel(item);
-            _formulasPanel.SuggestRulesRequested += (_, _) => SuggestRules();
+            _formulasPanel.SuggestValidationsRequested += (_, _) => SuggestValidations();
             _formulasPanel.PullRequested += (_, _) => PullCurrentTable();
 
             _grid.CurrentCellChanged += (_, _) => UpdateStatus();
@@ -705,9 +705,9 @@ namespace Exceler
                 return;
             }
             int referencing = model.CountFormulasReferencing(columnIndex);
-            int rules = model.CountValidationsReferencing(columnIndex);
+            int validations = model.CountValidationsReferencing(columnIndex);
             int values = model.CountValuesReferencing(columnIndex);
-            if (ColumnHasData(model, columnIndex) || referencing > 0 || rules > 0 || values > 0)
+            if (ColumnHasData(model, columnIndex) || referencing > 0 || validations > 0 || values > 0)
             {
                 string message = $"Drop column \"{columnName}\" and all its values?";
                 if (referencing > 0)
@@ -715,10 +715,10 @@ namespace Exceler
                         ? "\n\n1 formula cell refers to this column and will show #NAME? until it is fixed."
                         : $"\n\n{referencing:N0} formula cells refer to this column and will show #NAME? until they are fixed.";
 
-                if (rules > 0)
-                    message += rules == 1
+                if (validations > 0)
+                    message += validations == 1
                         ? "\n\n1 validation refers to this column and will fail until it is fixed."
-                        : $"\n\n{rules:N0} validations refer to this column and will fail until they are fixed.";
+                        : $"\n\n{validations:N0} validations refer to this column and will fail until they are fixed.";
 
                 if (values > 0)
                     message += values == 1

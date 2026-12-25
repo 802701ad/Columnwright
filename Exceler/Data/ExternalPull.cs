@@ -227,7 +227,7 @@ internal static class ExternalPull
 
     /// <summary>
     /// Works out the table that results from merging <paramref name="text"/> into the named one, and checks the
-    /// validation rules against it. <paramref name="tables"/> is not changed.
+    /// validations against it. <paramref name="tables"/> is not changed.
     /// </summary>
     public static PullResult Apply(IReadOnlyList<TableEntry> tables, string tableName, string text)
     {
@@ -239,7 +239,7 @@ internal static class ExternalPull
             if (target.External is not { } source) return PullResult.Refused(tableName, "It has no external source.");
             if (source.Check() is { } problem) return PullResult.Refused(tableName, problem);
             from = $"\nSource: {source.RedactedSource()} (read as {source.Format})";
-            RowIds.Ensure(target); // rows are told apart by ID when the rules are compared
+            RowIds.Ensure(target); // rows are told apart by ID when the validations are compared
 
             var incoming = Preview(text, source);
             var merged = Merge(target, source, incoming);
@@ -513,7 +513,7 @@ internal static class ExternalPull
     }
 
     /// <summary>
-    /// The validation failures there would be after the pull that there aren't now, in any table. A rule that cannot be
+    /// The validation failures there would be after the pull that there aren't now, in any table. A validation that cannot be
     /// checked at all always counts, since the data would go in unchecked.
     /// </summary>
     private static List<string> NewFailures(IReadOnlyList<TableEntry> before, IReadOnlyList<TableEntry> after)

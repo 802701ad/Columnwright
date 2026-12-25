@@ -1322,7 +1322,7 @@ public sealed class GridEditor : Control
         g.FillRectangle(headerBack, 0, _headerH, _rowHeaderW, Math.Max(0, ClientSize.Height - _headerH));
         if (any)
         {
-            var failing = _model.GetValidationReport().FailingRows; // rows that break a validation rule
+            var failing = _model.GetValidationReport().FailingRows; // rows that break a validation
             using var failBack = new SolidBrush(Theme.ValidationBack);
             for (int v = r0; v <= r1; v++)
             {

@@ -3,7 +3,7 @@ namespace Exceler;
 /// <summary>What <see cref="DefinitionDialog"/> gave back. <see cref="Shared"/> means "for all tables".</summary>
 internal sealed record Definition(string Name, string Formula, bool Shared);
 
-/// <summary>Asks for the name and formula of a named value, custom function or validation rule.</summary>
+/// <summary>Asks for the name and formula of a named value, custom function or validation.</summary>
 internal sealed class DefinitionDialog : Form
 {
     private readonly TextBox _name;
@@ -16,7 +16,7 @@ internal sealed class DefinitionDialog : Form
         var (nameText, formulaText, example) = kind switch
         {
             FormulaKind.Functions => ("Name:", "Parameters => expression:", "e.g. price, cost => (price - cost) / price"),
-            FormulaKind.Rules => ("Message shown when the rule is not met:", "Formula that must be true:",
+            FormulaKind.Validations => ("Message shown when the validation is not met:", "Formula that must be true:",
                 "e.g. OnHand >= 0, or COLUMN_SUM(Debit) = COLUMN_SUM(Credit)"),
             _ => ("Name:", "Formula:", "e.g. COLUMN_SUM(Amount), 0.08 or Subtotal * TaxRate. Quote text.")
         };

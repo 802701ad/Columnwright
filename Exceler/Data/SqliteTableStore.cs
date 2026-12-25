@@ -13,7 +13,7 @@ namespace Exceler;
 /// <para>
 /// Per-table settings that aren't cell data live in one generic key/value table, <c>table_meta</c>, created only when
 /// there is something to put in it. Its sections are <c>columns</c> (column formats), <c>functions</c> (a table's custom functions) and
-/// <c>values</c> (its named values) and <c>validations</c> (its validation rules), one row per entry: key = name, value = formula text;
+/// <c>values</c> (its named values) and <c>validations</c> (its validations), one row per entry: key = name, value = formula text;
 /// <c>external</c> and <c>row_order</c> hold the section of that kind in the Text view as one entry. A table that has this
 /// name but a different structure is left alone and is loaded as an ordinary sheet.
 /// </para>
@@ -104,8 +104,8 @@ internal static class SqliteTableStore
             var model = LoadTable(connection, tableName, definitions);
             if (values.TryGetValue(tableName, out var named))
                 model.SetValueDefinitions(named);
-            if (validations.TryGetValue(tableName, out var rules))
-                model.SetValidationDefinitions(rules);
+            if (validations.TryGetValue(tableName, out var ownValidations))
+                model.SetValidationDefinitions(ownValidations);
             if (columns.TryGetValue(tableName, out var formats))
                 ApplyColumnFormats(model, formats);
             if (external.TryGetValue(tableName, out var source))

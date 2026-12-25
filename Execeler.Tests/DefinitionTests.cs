@@ -1,6 +1,6 @@
 namespace Exceler;
 
-/// <summary>Adding, changing and removing one function or rule at a time, as the panel does.</summary>
+/// <summary>Adding, changing and removing one function or validation at a time, as the panel does.</summary>
 internal static class DefinitionTests
 {
     private static Action<string, object?, object?> Check = null!;
@@ -11,7 +11,7 @@ internal static class DefinitionTests
         Checking();
         OwnFunctions();
         SharedFunctions();
-        Rules();
+        Validations();
     }
 
     private static GridModel Sheet(string formula)
@@ -102,24 +102,24 @@ internal static class DefinitionTests
         Check("describe: no library", FunctionLibrary.Describe(table, null).Count, 1);
     }
 
-    private static void Rules()
+    private static void Validations()
     {
         var m = Sheet("1");
-        Check("rule: accepted", m.CheckValidation("Positive", "A > 0", null), null);
-        Check("rule: needs a message", m.CheckValidation(" ", "A > 0", null) != null, true);
-        Check("rule: needs a formula", m.CheckValidation("Positive", "", null) != null, true);
-        Check("rule: not a formula", m.CheckValidation("Positive", "A >", null) != null, true);
+        Check("validation: accepted", m.CheckValidation("Positive", "A > 0", null), null);
+        Check("validation: needs a message", m.CheckValidation(" ", "A > 0", null) != null, true);
+        Check("validation: needs a formula", m.CheckValidation("Positive", "", null) != null, true);
+        Check("validation: not a formula", m.CheckValidation("Positive", "A >", null) != null, true);
 
         m.DefineValidation("Positive", "A > 0");
         m.DefineValidation("Small", "A < 3");
-        Check("rule: taken", m.CheckValidation("small", "A < 3", "Positive") != null, true);
-        Check("rule: one fails", m.GetValidationReport().Failures.Single().Name, "Small");
+        Check("validation: taken", m.CheckValidation("small", "A < 3", "Positive") != null, true);
+        Check("validation: one fails", m.GetValidationReport().Failures.Single().Name, "Small");
 
         m.DefineValidation("Under ten", "A < 10", "Small");
-        Check("rule: replaced", string.Join(",", m.ValidationDefinitions.Select(v => v.Key)), "Positive,Under ten");
-        Check("rule: now met", m.GetValidationReport().Failures.Count, 0);
+        Check("validation: replaced", string.Join(",", m.ValidationDefinitions.Select(v => v.Key)), "Positive,Under ten");
+        Check("validation: now met", m.GetValidationReport().Failures.Count, 0);
 
         m.RemoveValidation("Positive");
-        Check("rule: removed", m.ValidationDefinitions.Single().Key, "Under ten");
+        Check("validation: removed", m.ValidationDefinitions.Single().Key, "Under ten");
     }
 }

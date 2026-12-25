@@ -209,7 +209,7 @@ public sealed partial class GridModel
     };
 
     /// <summary>
-    /// The functions in this table's formulas and rules whose results follow the order the rows happen to be
+    /// The functions in this table's formulas and validations whose results follow the order the rows happen to be
     /// stored in: nobody has declared one, and they have no ORDER BY of their own.
     /// </summary>
     internal IReadOnlyList<string> FunctionsInTableOrder() =>
@@ -258,7 +258,7 @@ public sealed partial class GridModel
                 if (FormulaSyntax.IsFormula(source)) sources.Add(source);
             }
         }
-        foreach (var (_, rule) in _validations) sources.Add(AsFormula(rule));
+        foreach (var (_, validation) in _validations) sources.Add(AsFormula(validation));
         var names = sources.SelectMany(source => OrderFunctionsIn(_engine.GetFormula(source).Calls))
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
         _goingByRows = (_generation, names);

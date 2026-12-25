@@ -5,7 +5,7 @@ namespace Exceler;
 
 /// <summary>
 /// How a column's cells are shown, and how what is typed into them is read. It never checks, rejects or changes what a
-/// table already holds: that is what validation rules are for.
+/// table already holds: that is what validations are for.
 /// </summary>
 /// <remarks>
 /// <para>

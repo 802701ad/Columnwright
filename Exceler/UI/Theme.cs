@@ -44,7 +44,7 @@ internal static class Theme
 
     public static readonly Color BrokenLinkBack = Color.FromArgb(253, 226, 226);
 
-    /// <summary>The validation banner, and the row numbers of rows that break a rule.</summary>
+    /// <summary>The validation banner, and the row numbers of rows that break a validation.</summary>
     public static readonly Color ValidationBack = Color.FromArgb(196, 0, 0);
 
     /// <summary>The fixed-pitch font used for cell text and the TOML view (the cell editor assumes monospace).</summary>

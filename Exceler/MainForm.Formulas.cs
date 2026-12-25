@@ -1,6 +1,6 @@
 ﻿namespace Exceler
 {
-    // The panel on the right: what it shows, and what its Add, Edit and Delete do for functions and rules.
+    // The panel on the right: what it shows, and what its Add, Edit and Delete do for functions and validations.
     // (Values are in MainForm.Values.cs.)
     public partial class MainForm
     {
@@ -12,24 +12,24 @@
             var model = CurrentModel;
             if (model == null)
             {
-                _formulasPanel.ShowContents(Array.Empty<ValueResult>(), Array.Empty<KnownFunction>(), Array.Empty<RuleInfo>(),
+                _formulasPanel.ShowContents(Array.Empty<ValueResult>(), Array.Empty<KnownFunction>(), Array.Empty<ValidationInfo>(),
                     Array.Empty<(string, string)>());
                 return;
             }
 
             var report = model.GetValidationReport();
-            var rules = model.ValidationDefinitions.Select(rule =>
+            var validations = model.ValidationDefinitions.Select(validation =>
             {
-                var failure = report.Failures.FirstOrDefault(f => f.Name == rule.Key);
+                var failure = report.Failures.FirstOrDefault(f => f.Name == validation.Key);
                 string status = failure == null ? "Met"
                     : failure.CannotCheck ? "Can't check"
                     : failure.Rows.Count == 0 ? "Not met"
                     : failure.Rows.Count == 1 ? $"Row {failure.Rows[0] + 1}"
                     : $"{failure.Rows.Count:N0} rows";
-                return new RuleInfo(rule.Key, rule.Value, status, failure?.Describe());
+                return new ValidationInfo(validation.Key, validation.Value, status, failure?.Describe());
             }).ToList();
 
-            _formulasPanel.ShowContents(model.GetValueResults(), FunctionLibrary.Describe(model, LibraryModel), rules,
+            _formulasPanel.ShowContents(model.GetValueResults(), FunctionLibrary.Describe(model, LibraryModel), validations,
                 model.External?.Describe() ?? Array.Empty<(string, string)>());
         }
 
@@ -39,7 +39,7 @@
             {
                 case FormulaKind.Values: AddValue(); break;
                 case FormulaKind.Functions: AddFunction(); break;
-                case FormulaKind.Rules: AddRule(); break;
+                case FormulaKind.Validations: AddValidation(); break;
                 case FormulaKind.External: PromptExternalSource(); break;
             }
         }
@@ -50,7 +50,7 @@
             {
                 case FormulaKind.Values: EditValue(item.Name); break;
                 case FormulaKind.Functions: EditFunction(item); break;
-                case FormulaKind.Rules: EditRule(item.Name); break;
+                case FormulaKind.Validations: EditValidation(item.Name); break;
                 case FormulaKind.External: PromptExternalSource(); break;
             }
         }
@@ -61,7 +61,7 @@
             {
                 case FormulaKind.Values: DeleteValue(item.Name); break;
                 case FormulaKind.Functions: DeleteFunction(item); break;
-                case FormulaKind.Rules: DeleteRule(item.Name); break;
+                case FormulaKind.Validations: DeleteValidation(item.Name); break;
                 case FormulaKind.External: DeleteExternalSource(); break;
             }
         }
@@ -177,56 +177,56 @@
         }
 
 
-        // ── rules ───────────────────────────────────────────────────────
+        // ── validations ───────────────────────────────────────────────────────
 
-        private void AddRule()
+        private void AddValidation()
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
-            PromptForRule(model, "Add Rule", string.Empty, string.Empty, existing: null);
+            PromptForValidation(model, "Add Validation", string.Empty, string.Empty, existing: null);
         }
 
-        private void EditRule(string name)
+        private void EditValidation(string name)
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
             var entry = model.ValidationDefinitions.FirstOrDefault(v => v.Key == name);
             if (entry.Key == null) return;
-            PromptForRule(model, "Edit Rule", entry.Key, entry.Value, existing: entry.Key);
+            PromptForValidation(model, "Edit Validation", entry.Key, entry.Value, existing: entry.Key);
         }
 
-        private void PromptForRule(GridModel model, string title, string name, string formula, string? existing)
+        private void PromptForValidation(GridModel model, string title, string name, string formula, string? existing)
         {
-            var answer = DefinitionDialog.ShowPrompt(this, FormulaKind.Rules, title, new Definition(name, formula, false),
+            var answer = DefinitionDialog.ShowPrompt(this, FormulaKind.Validations, title, new Definition(name, formula, false),
                 entered => model.CheckValidation(entered.Name, entered.Formula, existing), model.EffectiveFunctionDefinitions);
             if (answer == null) return;
 
-            RunReversibly($"{(existing == null ? "add" : "edit")} rule \"{existing ?? answer.Name}\"",
+            RunReversibly($"{(existing == null ? "add" : "edit")} validation \"{existing ?? answer.Name}\"",
                 () => model.DefineValidation(answer.Name, answer.Formula, existing));
-            _formulasPanel.Select(new PanelItem(FormulaKind.Rules, answer.Name));
+            _formulasPanel.Select(new PanelItem(FormulaKind.Validations, answer.Name));
         }
 
-        private void SuggestRules()
+        private void SuggestValidations()
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
             var tables = CollectTables();
-            using var dialog = new SuggestRulesDialog(tables, tables.First(t => t.Model == model).Name);
+            using var dialog = new SuggestValidationsDialog(tables, tables.First(t => t.Model == model).Name);
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
             var chosen = dialog.Chosen;
             if (chosen.Count == 0) return;
-            RunReversibly("add rules", () =>
+            RunReversibly("add validations", () =>
             {
-                foreach (var rule in chosen)
-                    model.DefineValidation(rule.Name, rule.Formula);
+                foreach (var validation in chosen)
+                    model.DefineValidation(validation.Name, validation.Formula);
             });
-            _formulasPanel.Select(new PanelItem(FormulaKind.Rules, chosen[0].Name));
+            _formulasPanel.Select(new PanelItem(FormulaKind.Validations, chosen[0].Name));
         }
 
-        private void DeleteRule(string name)        {
+        private void DeleteValidation(string name)        {
             if (!TryCommitAndGetActiveModel(out var model)) return;
-            if (MessageBox.Show(this, $"Delete the rule \"{name}\"?", "Delete rule", MessageBoxButtons.YesNo,
+            if (MessageBox.Show(this, $"Delete the validation \"{name}\"?", "Delete validation", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
-            RunReversibly($"delete rule \"{name}\"", () => model.RemoveValidation(name));
+            RunReversibly($"delete validation \"{name}\"", () => model.RemoveValidation(name));
         }
     }
 }
