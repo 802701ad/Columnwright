@@ -12,14 +12,25 @@ namespace Exceler
 
         private void AddRowAtEnd() => InsertRow(int.MaxValue);
 
-        private void InsertRowAbove() => InsertRow(_grid.CurrentRow);
+        private void InsertRowAbove() => InsertRowBeside(above: true);
 
-        private void InsertRowBelow() => InsertRow(_grid.CurrentRow + 1);
+        private void InsertRowBelow() => InsertRowBeside(above: false);
+
+        private void InsertRowBeside(bool above)
+        {
+            if (!TryCommitAndGetActiveModel(out _)) return;
+            _grid.InsertRowBeside(above);
+            FocusActiveView();
+        }
+
+        /// <summary>The name of the command says how many rows it is about to take out.</summary>
+        private string DeleteRowsText(string one, string many) =>
+            _grid.SelectedRowCount is var n && n > 1 ? string.Format(many, n.ToString("N0")) : one;
 
         private void DeleteRow()
         {
             if (!TryCommitAndGetActiveModel(out _)) return;
-            _grid.DeleteRow();
+            _grid.DeleteRows();
             UpdateStatus();
             FocusActiveView();
         }
@@ -88,7 +99,7 @@ namespace Exceler
                     { ShortcutKeyDisplayString = "Ctrl+Enter" });
                 items.Add(new ToolStripMenuItem("Edit Row as Text...", null, (_, _) => EditRowAsText())
                     { ShortcutKeyDisplayString = "Shift+F2" });
-                items.Add(new ToolStripMenuItem("Delete Row", null, (_, _) => DeleteRow())
+                items.Add(new ToolStripMenuItem(DeleteRowsText("Delete Row", "Delete {0} Rows"), null, (_, _) => DeleteRow())
                     { ShortcutKeyDisplayString = "Ctrl+-" });
             }
             else

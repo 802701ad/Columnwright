@@ -40,8 +40,12 @@ namespace Exceler
                 Item("&Copy", () => EditCommand(Keys.Control | Keys.C, _textEditor.Copy), "Ctrl+C", HasColumn),
                 Item("&Paste", () => EditCommand(Keys.Control | Keys.V, _textEditor.Paste), "Ctrl+V", HasColumn),
                 Item("Paste as New Ta&ble", PasteAsNewTable),
-                Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.SelectedText = string.Empty), "Del", HasColumn));
+                Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.SelectedText = string.Empty), "Del", HasColumn),
+                new ToolStripSeparator(),
+                Item("Fill &Down", () => _grid.PerformKey(Keys.Control | Keys.D), "Ctrl+D", OnRow),
+                Item("Select &All", () => EditCommand(Keys.Control | Keys.A, _textEditor.SelectAll), "Ctrl+A", HasColumn));
 
+            var deleteRows = Item("De&lete Row", DeleteRow, "Ctrl+-", OnRow);
             var table = DropDown("&Table",
                 Item("&New Table", CreateNewTable, enabled: Open),
                 Item("&Rename Table...", () => _tableTabs.BeginRename(_tableTabs.SelectedIndex), enabled: HasTable),
@@ -52,7 +56,7 @@ namespace Exceler
                 Item("Add Row at &End", AddRowAtEnd, enabled: InGrid),
                 Item("Edit Row as Te&xt...", EditRowAsText, "Shift+F2", OnRow),
                 Item("New Row a&s Text...", NewRowAsText, enabled: InGrid),
-                Item("De&lete Row", DeleteRow, "Ctrl+-", OnRow),
+                deleteRows,
                 new ToolStripSeparator(),
                 Item("&Add Column...",() => PromptAndInsertColumn(int.MaxValue, "Add Column"), enabled: HasTable),
                 Item("Insert Column &Before...", () => PromptAndInsertColumn(_grid.CurrentColumn, "Insert Column Before"), enabled: InGrid),
@@ -68,6 +72,7 @@ namespace Exceler
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
                 Item("Dro&p Column", () => DropColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
+            table.DropDownOpening += (_, _) => deleteRows.Text = DeleteRowsText("De&lete Row", "De&lete {0} Rows");
 
             var data = DropDown("&Data",
                 Item("Sort &Ascending", () => SortColumn(_grid.CurrentColumn, false), enabled: InGrid),

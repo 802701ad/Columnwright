@@ -264,6 +264,29 @@ public sealed class RowView
         if (_order.Count == 0) Clear();
     }
 
+    /// <summary>Several rows were taken out at once: those marked.</summary>
+    internal void RowsRemoved(bool[] gone)
+    {
+        if (_order == null) return;
+        var now = new int[gone.Length];
+        for (int r = 0, kept = 0; r < gone.Length; r++) now[r] = gone[r] ? -1 : kept++;
+        _order = _order.Select(r => now[r]).Where(r => r >= 0).ToList();
+        _positions = null;
+        if (_order.Count == 0) Clear();
+    }
+
+    /// <summary>Those rows were put back. They show where they did.</summary>
+    internal void RowsRestored(IReadOnlyList<DeletedRow> rows)
+    {
+        if (_order == null) return;
+        var back = rows.Select(r => r.Row).ToHashSet();
+        var now = Enumerable.Range(0, _model.RowCount).Where(r => !back.Contains(r)).ToArray();
+        for (int i = 0; i < _order.Count; i++) _order[i] = now[_order[i]];
+        foreach (var row in rows.OrderBy(r => r.Position))
+            _order.Insert(Math.Clamp(row.Position, 0, _order.Count), row.Row);
+        _positions = null;
+    }
+
     /// <summary>The table's rows were rearranged: at each place is now the row that had the number given.</summary>
     internal void RowsMoved(int[] rows)
     {

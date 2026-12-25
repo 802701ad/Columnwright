@@ -53,6 +53,7 @@
     <Compile Include="ValueTests.cs" />
     <Compile Include="DefinitionTests.cs" />
     <Compile Include="RowTests.cs" />
+    <Compile Include="BlockTests.cs" />
     <Compile Include="RowViewTests.cs" />
     <Compile Include="OrderTests.cs" />
     <Compile Include="PickTests.cs" />

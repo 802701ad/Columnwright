@@ -34,6 +34,17 @@ internal static class DelimitedText
         return rows;
     }
 
+    /// <summary>
+    /// The text for a block of cells, as a spreadsheet puts it on the clipboard. A cell that would be read back differently
+    /// is quoted; line breaks inside one are bare line feeds, which is how a spreadsheet tells them from the end of a row.
+    /// </summary>
+    public static string Write(IEnumerable<IReadOnlyList<string>> rows, char delimiter)
+    {
+        string Quoted(string cell) =>
+            cell.Contains(delimiter) || cell.Contains('\n') || cell.StartsWith('"') ? "\"" + cell.Replace("\"", "\"\"") + "\"" : cell;
+        return string.Join("\r\n", rows.Select(row => string.Join(delimiter, row.Select(Quoted))));
+    }
+
     private static string ReadCell(string text, ref int i, char delimiter)
     {
         if (i < text.Length && text[i] == '"')

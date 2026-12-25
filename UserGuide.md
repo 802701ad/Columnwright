@@ -88,7 +88,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 - **Order bar (above the grid).** Shows the columns that decide which row of the table comes first, or asks. Rest the pointer on it for a whole sentence. See [The order of the rows](#the-order-of-the-rows).
 - **Table tabs (bottom).** One tab per table in the database. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
-- **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
+- **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell is a formula, the hint shows the formula, or the error and its explanation. With several cells selected, it shows their sum, average and count. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
 - **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validations](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
 
@@ -241,32 +241,50 @@ Files made before tables had an order open as they always did. The bar shows a s
 | Ctrl+Home / Ctrl+End | First column of the first row / last column of the last row |
 | Mouse wheel / Shift+wheel | Scroll vertically / sideways |
 
+### Selecting several cells
+
+| To select | Do this |
+|---|---|
+| A block of cells | **Drag** over it, or **Shift+click** its far corner, or hold **Shift** with any key that moves |
+| Whole rows | Click a **row number**; drag or Shift+click for more. **Shift+Space** selects the current row. |
+| A whole column | **Ctrl+Space** (clicking its header sorts by it) |
+| The whole table | **Ctrl+A**, or click the corner above the row numbers |
+
+The cell you began at stays white: it is the one you type into. **Enter** and **Tab** then go round the selected cells. A click or an arrow key goes back to one cell.
+
+Copy, cut, clear, paste, fill and **Delete Rows** work on everything selected, and one **Ctrl+Z** takes it back.
+
+**What do these add up to?** The status bar shows the sum, average and count of the selected cells, so Ctrl+Space answers it for a column. The count is of cells that hold something. IDs, row numbers and dates are not added, and errors are counted apart.
+
+In a sorted or filtered table you select what you see. Rows that a filter hides are never part of it.
+
 ### Changing a cell
 
 - **Type** to replace the cell's content, **F2** to edit it in place, or **double-click** it.
 - **Enter** finishes and moves down. **Tab** finishes and moves right. **Esc** cancels the edit.
 - **Shift+Enter** starts a new line inside the cell, so cells can hold several lines. The row grows to fit.
-- **Delete** or **Backspace** clears the selected cell (when you are not editing).
+- **Delete** or **Backspace** clears the selected cells (when you are not editing). In a selection of several, IDs and "rows that link here" lists stay as they are.
 - While editing, the usual text keys work: arrows, Home/End (start or end of the line), Ctrl+Home/End (start or end of the text), Ctrl+arrows (by word), Shift to select, Ctrl+A to select all, Ctrl+Backspace / Ctrl+Delete to delete a word.
 
 ### Copy, cut and paste
 
-Ctrl+C, Ctrl+X and Ctrl+V work on the selected cell (or on selected text while editing).
+Ctrl+C, Ctrl+X and Ctrl+V work on the selected cells (or on selected text while editing).
 
-- Pasting into another program gives the cell's **displayed** value (for a formula, its result).
-- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too. To put one cell's formula or text into many cells of its column, use the fill handle.
-- **Pasting a block** copied from a spreadsheet fills cells to the right and below the current one, adding rows and columns as needed. Each cell is read as if typed, so names in link columns are matched and dates in date columns converted. The `ID` column and "rows that link here" columns are left alone. One **Ctrl+Z** undoes the whole paste. Exceler itself copies one cell at a time.
+- Pasting into another program gives the **displayed** values (for a formula, its result), as a block that a spreadsheet understands.
+- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too. - **Pasting one cell into several** selected ones puts it in all of them.
+- **Pasting a block** copied here or from a spreadsheet fills cells to the right and below the current one, adding rows and columns as needed. Each cell is read as if typed, so names in link columns are matched and dates in date columns converted. The `ID` column and "rows that link here" columns are left alone. One **Ctrl+Z** undoes the whole paste.
 
 ### Filling a column
 
-The selected cell has a small square in its bottom-right corner, the **fill handle**.
+The selection has a small square in its bottom-right corner, the **fill handle**.
 
 | To do this | Do this |
 |---|---|
-| Copy the cell into the cells below or above it | **Drag** the handle down or up. It replaces whatever those cells hold. **Esc** during the drag cancels. |
+| Copy the selected cells into those below or above them | **Drag** the handle down or up. It replaces whatever those cells hold. **Esc** during the drag cancels. |
+| Copy the first selected row into the others (with one cell selected, the cell above into it) | **Ctrl+D** |
 | Fill the gaps below, down to the last row with data | **Double-click** the handle. Only **blank** cells are filled, so values you typed over a formula are kept. |
 
-A formula refers to columns by name, so each copy works on its own row. Filling copies exactly; it does not continue a series such as 1, 2, 3. One **Ctrl+Z** undoes the whole fill. Rows that hold nothing but an `ID` don't count as data, and the `ID` column has no handle, because copying an ID would give two rows the same one.
+A formula refers to columns by name, so each copy works on its own row. Filling copies exactly, over and over if several rows are selected; it does not continue a series such as 1, 2, 3. One **Ctrl+Z** undoes the whole fill. Rows that hold nothing but an `ID` don't count as data, and the `ID` column has no handle, because copying an ID would give two rows the same one.
 
 ### Undo and redo
 
@@ -288,7 +306,7 @@ If the change was in another table, Exceler goes there to show you. Changes to c
 | Add a row (it goes to its [place](#the-order-of-the-rows) when you leave it) | **Tab** from the last cell of the last row, or **Table → Add Row at End** |
 | Edit the current row as text | **Shift+F2**, or **Table → Edit Row as Text...** |
 | Write a new row as text | **Table → New Row as Text...** (inserted below the current row) |
-| Delete the current row | **Ctrl+-**, or **Table → Delete Row** |
+| Delete the current row, or all the selected ones | **Ctrl+-**, or **Table → Delete Row** |
 
 The same commands are on the right-click menu of a cell or a row number. **Ctrl+Z** takes an added row out again, or brings a deleted one back.
 
@@ -296,7 +314,7 @@ A new row starts blank. Columns with a [column formula](#column-formulas-and-def
 
 **Editing a row as text** is handy for long formulas, cells of several lines and wide tables. The dialog shows one `column = value` entry per cell, written as in the [Text view](#7-the-text-view). Press **Ctrl+Enter** to apply, or **Esc** to cancel. Removing a line clears that cell (the `ID` is kept). One Ctrl+Z undoes the whole change.
 
-**Deleting a row** asks for confirmation only if other rows [link to it](#names-and-links-between-tables). Ctrl+Z restores it. If other rows look it up by its `ID`, they show `#N/A` while it is gone. Deleting the only row of a table clears it instead. New tables start with 100 blank rows.
+**Deleting a row** asks for confirmation only if other rows [link to it](#names-and-links-between-tables). Ctrl+Z restores it. If other rows look it up by its `ID`, they show `#N/A` while it is gone. A table keeps one row, so deleting them all leaves a blank one. New tables start with 100 blank rows.
 
 ### Sorting and filtering
 
@@ -1268,8 +1286,11 @@ Total = "Subtotal * (1 + TaxRate)"
 | Enter, Shift+Enter | Move down / up |
 | Tab, Shift+Tab | Next / previous cell |
 | F2, double-click, or just start typing | Edit the cell (in a link cell, choose rows) |
-| Delete, Backspace | Clear the cell |
-| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste the cell |
+| Shift + any of the keys that move | Select more cells |
+| Ctrl+Space / Shift+Space / Ctrl+A | Select the column / the row / the table |
+| Delete, Backspace | Clear the selected cells |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste the selected cells |
+| Ctrl+D | Fill down |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 
 ### While editing a cell
@@ -1294,12 +1315,14 @@ Total = "Subtotal * (1 + TaxRate)"
 | Action | Result |
 |---|---|
 | Click a cell | Select it |
+| Drag over cells, or Shift+click | Select a block |
+| Click a row number / the corner | Select the row / the table |
 | Double-click a cell | Edit it (in a link cell, choose rows) |
 | Double-click a chip in a link cell | Go to that row |
 | Click a column header | Select the column and [sort](#sorting-and-filtering) by it: up, down, off |
 | Shift+click a column header | Sort by that column as well |
 | Right-click a header or cell | Column menu |
-| Drag the fill handle | Copy the cell up or down its column |
+| Drag the fill handle | Copy the selected cells up or down |
 | Double-click the fill handle | Fill the blank cells below |
 | Drag a header edge | Resize the column / row |
 | Double-click a header edge | Fit to contents |

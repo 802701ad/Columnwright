@@ -149,25 +149,7 @@ public sealed partial class GridModel
         Links.Tables.Sum(t => Enumerable.Range(0, t.ColumnCount).Count(c => t.LinkTarget(c) == this));
 
     /// <summary>How many link cells, in any table, lead to this row.</summary>
-    internal int CountLinksTo(int row)
-    {
-        int id = IdColumn;
-        if (id < 0) return 0;
-        string value = GetCell(row, id);
-        if (value.Length == 0) return 0;
-
-        int count = 0;
-        foreach (var table in Links.Tables)
-            for (int c = 0; c < table.ColumnCount; c++)
-            {
-                if (table.LinkTarget(c) != this) continue;
-                for (int r = 0; r < table.RowCount; r++)
-                    if ((table != this || r != row) &&
-                        Holds(SplitLinks(table.RecordedLinks(r, c)), value))
-                        count++;
-            }
-        return count;
-    }
+    internal int CountLinksTo(int row) => CountLinksTo(new[] { row });
 
     /// <summary>A table is being renamed: points this one's links at the new name.</summary>
     internal void RetargetLinks(string oldName, string newName)

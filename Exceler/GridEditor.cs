@@ -24,7 +24,7 @@ namespace Exceler;
 //  its tallest cell; dragging a row border fixes the height.
 // ════════════════════════════════════════════════════════════════════════
 
-public sealed class GridEditor : Control
+public sealed partial class GridEditor : Control
 {
     // ── look & feel ─────────────────────────────────────────────────────
     private const int CellPad = 6;      // left/right padding inside a cell
@@ -42,6 +42,7 @@ public sealed class GridEditor : Control
     private static readonly Color HeaderTextColor = Theme.MutedText;
     private static readonly Color AccentColor = Theme.Accent;
     private static readonly Color SelectionColor = Color.FromArgb(173, 214, 255);
+    private static readonly Color BlockTint = Color.FromArgb(36, Theme.Accent); // over selected cells, whatever their own colour
 
     private const TextFormatFlags BaseText =
         TextFormatFlags.Left | TextFormatFlags.SingleLine |
@@ -98,11 +99,11 @@ public sealed class GridEditor : Control
     private bool _caretVisible = true;
     private bool _dragSelecting;
 
-    // ── filling: the current cell is the source, dragged up or down its column ──
+    // ── filling: the selection is the source, dragged up or down its columns ──
     private bool _filling;
     private int _fillRow;          // the far end of the range being dragged over
     private Point _fillPoint;      // where the pointer is, for scrolling while it is outside the data area
-    private readonly System.Windows.Forms.Timer _fillScroll = new() { Interval = 50 };
+    private readonly System.Windows.Forms.Timer _dragScroll = new() { Interval = 50 }; // while filling or selecting
 
     // ── picking a cell for the formula being typed ──────────────────────
     private readonly record struct PickedCell(int Start, int End, int Row, int Col); // the text it wrote; Row is -1 for a column
@@ -121,17 +122,14 @@ public sealed class GridEditor : Control
     // ── undo / redo (cells and rows, of any table) ──────────────────────
     private readonly record struct CellEdit(int Col, string Old, string New);
 
-    private readonly record struct FilledCell(int Row, string Old);
-
-    // One undoable step. Either a fill (Filled != null: cells of column Col, in the rows listed, all became Value) or
-    // a step on one row: some of its cells changed, or (Inserted / Deleted != null) the whole row was
-    // inserted or deleted. Height is the deleted row's fixed height.
+    // One undoable step. Either a change to a block of cells (Pasted != null), rows that were deleted, or a step on one
+    // row: some of its cells changed, or (Inserted != null) the whole row was inserted.
     private readonly record struct RemoteEdit(GridModel Table, int Row, int Col, string Old, string New);
 
-    private sealed record Step(int Row, int Col, CellEdit[] Cells, string[]? Inserted, string[]? Deleted = null, int Height = 0,
-        FilledCell[]? Filled = null, string Value = "",
+    private sealed record Step(int Row, int Col, CellEdit[] Cells, string[]? Inserted, DeletedRow[]? Deleted = null,
         RemoteEdit[]? Remote = null, CellChange[]? Pasted = null, int Appended = 0,
-        int Position = 0,  // where an inserted or deleted row showed, to put it back there
+        int Position = 0,  // where an inserted row showed, to put it back there
+        (int Row, int Col, int Rows)? Area = null, // the last cell of the block changed, which begins at Row and Col
         (int From, int To)? Moved = null, int[]? Arranged = null, // rows put in the table's order, after everything else in the step
         bool Chained = false,  // a consequence of the step before, taken back along with it
         GridModel? AppendedTo = null) // the table that a row was added to, for the cells in Remote
@@ -238,7 +236,7 @@ public sealed class GridEditor : Control
         _blink.Interval = SystemInformation.CaretBlinkTime > 0 ? SystemInformation.CaretBlinkTime : 530;
         _blink.Tick += OnBlinkTick;
         _hoverTimer.Tick += OnHoverTick;
-        _fillScroll.Tick += OnFillScrollTick;
+        _dragScroll.Tick += OnDragScrollTick;
 
         _model.StructureChanged += Model_StructureChanged;
         _model.CellChanged += Model_CellChanged;
@@ -254,7 +252,7 @@ public sealed class GridEditor : Control
         {
             _blink.Dispose();
             _hoverTimer.Dispose();
-            _fillScroll.Dispose();
+            _dragScroll.Dispose();
             _hoverTip.Dispose();
             _headerFont?.Dispose();
         }
@@ -277,7 +275,9 @@ public sealed class GridEditor : Control
 
             CancelEdit();
             CancelFill();
+            EndBlockDrag();
             SettleRow();
+            _hasBlock = false;
             _model.StructureChanged -= Model_StructureChanged;
             _model.CellChanged -= Model_CellChanged;
 
@@ -315,9 +315,11 @@ public sealed class GridEditor : Control
 
     /// <summary>
     /// Makes a cell current (committing any edit in progress) and scrolls it into view. A changed row that this leaves goes
-    /// to its place in the table's order.
+    /// to its place in the table's order. Nothing else stays selected.
     /// </summary>
-    public void SelectCell(int row, int col)
+    public void SelectCell(int row, int col) => MoveTo(row, col);
+
+    private void MoveTo(int row, int col, bool keepBlock = false, bool sideways = true)
     {
         CommitEdit();
         if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
@@ -329,11 +331,14 @@ public sealed class GridEditor : Control
         bool changed = row != _curRow || col != _curCol || moved != null;
         _curRow = row;
         _curCol = col;
-
         Reveal(row);
-        EnsureCellVisible(row, col);
+        bool let = _hasBlock && !(keepBlock && InBlock(PositionOf(row), col));
+        if (let) _hasBlock = false;
+
+        EnsureCellVisible(row, col, sideways);
         Invalidate();
         if (changed) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+        else if (let) SelectionChanged?.Invoke(this, EventArgs.Empty);
         if (moved is { } to && !_model.View.IsSorted) // last, so that nothing overwrites it
             Notice?.Invoke($"The row went to its place by {_model.RowOrder!.Describe()}: it is now row {to.To + 1:N0}. Ctrl+Z puts it back.");
     }
@@ -382,6 +387,7 @@ public sealed class GridEditor : Control
         if (rows == null && numbered.Count == 0) return false;
         if (rows != null)
         {
+            _hasBlock = false; // its rows may be anywhere now
             _model.Reorder(rows);
             if (_curRow < rows.Length) _curRow = Array.IndexOf(rows, _curRow);
         }
@@ -403,9 +409,10 @@ public sealed class GridEditor : Control
 
         col = Math.Clamp(col, 0, _model.ColumnCount - 1);
         int row = _model.RowCount > 0 ? Math.Clamp(_curRow, 0, _model.RowCount - 1) : 0;
-        bool changed = row != _curRow || col != _curCol;
+        bool changed = row != _curRow || col != _curCol || _hasBlock;
         _curRow = row;
         _curCol = col;
+        _hasBlock = false;
 
         if (_model.RowCount > 0 && toRow)
         {
@@ -438,6 +445,7 @@ public sealed class GridEditor : Control
         CommitEdit();
         CancelFill();
         SettleRow();
+        _hasBlock = false; // its rows won't be next to each other
         int position = PositionOf(_curRow);
         change(_model.View);
         if (stay && position >= 0 && _model.View.Count > 0) _curRow = RowShownAt(Math.Min(position, _model.View.Count - 1));
@@ -514,6 +522,7 @@ public sealed class GridEditor : Control
             moved |= step.Deleted != null || step.Moved != null || step.Arranged != null;
         } while (step.Chained && _undo.Count > 0);
         SelectCell(step.Row, step.Col);
+        SelectArea(step);
         if (moved) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -573,13 +582,9 @@ public sealed class GridEditor : Control
         }
         if (step.Deleted != null)
         {
-            _model.InsertRow(step.Row, step.Deleted);
-            _model.SetRowHeight(step.Row, step.Height);
-            PlaceRow(step.Row, step.Position);
+            _model.RestoreRows(step.Deleted);
             RowsChanged?.Invoke(this, EventArgs.Empty);
         }
-        if (step.Filled != null)
-            _model.SetColumnCells(step.Col, step.Filled.Select(f => (f.Row, f.Old)).ToArray());
         foreach (var cell in step.Cells)
             _model.SetCell(step.Row, cell.Col, cell.Old);
         foreach (var edit in (step.Remote ?? Array.Empty<RemoteEdit>()).Reverse())
@@ -607,6 +612,7 @@ public sealed class GridEditor : Control
             moved |= step.Deleted != null || step.Moved != null || step.Arranged != null;
         } while (_redo.Count > 0 && _redo.Peek().Chained);
         SelectCell(step.Row, step.Col);
+        SelectArea(step);
         if (moved) CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -629,11 +635,9 @@ public sealed class GridEditor : Control
         }
         if (step.Deleted != null)
         {
-            _model.RemoveRow(step.Row);
+            _model.RemoveRows(step.Deleted.Select(d => d.Row).ToArray());
             RowsChanged?.Invoke(this, EventArgs.Empty);
         }
-        if (step.Filled != null)
-            _model.SetColumnCells(step.Col, step.Filled.Select(f => (f.Row, step.Value)).ToArray());
         foreach (var cell in step.Cells)
             _model.SetCell(step.Row, cell.Col, cell.New);
         step.AppendedTo?.AddRow();
@@ -644,16 +648,18 @@ public sealed class GridEditor : Control
     }
 
     /// <summary>
-    /// Pastes a block copied from a spreadsheet, its first cell on the current one, adding the rows it needs. A block that
-    /// is wider than the table adds columns too.
+    /// Pastes a block of cells, its first cell on the first one selected, adding the rows it needs. A block that is wider
+    /// than the table adds columns too.
     /// </summary>
     internal void PasteBlock(IReadOnlyList<string[]> block)
     {
         CommitEdit();
         if (_model.ColumnCount == 0 || block.Count == 0) return;
-        SettleRow();
+        if (!_hasBlock) SettleRow(); // the rows of a block stay as they are seen until it has been pasted into
+        block = FitSelection(block);
 
-        int row = _curRow, col = _curCol;
+        int row = _model.RowCount == 0 ? 0 : RowShownAt(Selected.Top), col = Selected.Left;
+        int width = block.Max(r => r.Length);
         bool arranged = false;
         // Sorted or filtered, the block goes into the rows as they are shown, and any more at the end of the table.
         int[]? targets = null;
@@ -664,7 +670,7 @@ public sealed class GridEditor : Control
                 .Select(i => top + i < shown ? RowShownAt(top + i) : _model.RowCount + top + i - shown)
                 .ToArray();
         }
-        int extra = col + block.Max(r => r.Length) - _model.ColumnCount;
+        int extra = col + width - _model.ColumnCount;
         PasteResult? result = null;
         if (extra > 0 && RunReversibly != null)
         {
@@ -686,15 +692,18 @@ public sealed class GridEditor : Control
             if (result.Changes.Count > 0 || result.RowsAdded > 0)
             {
                 Record(new Step(row, col, Array.Empty<CellEdit>(), null,
-                    Pasted: result.Changes.ToArray(), Appended: result.RowsAdded));
+                    Pasted: result.Changes.ToArray(), Appended: result.RowsAdded, Area: PastedArea()));
                 arranged = ArrangeRows(withLastStep: true);
                 row = _curRow; // where the first row pasted went
             }
             RowsChanged?.Invoke(this, EventArgs.Empty);
         }
         SelectCell(row, col);
+        if (!arranged) SelectArea(new Step(row, col, Array.Empty<CellEdit>(), null, Area: PastedArea()));
         CurrentCellChanged?.Invoke(this, EventArgs.Empty);
         if (result != null) Report(result, extra, arranged); // last, so that nothing overwrites it
+
+        (int, int, int)? PastedArea() => (targets?[^1] ?? row + block.Count - 1, Math.Min(col + width, _model.ColumnCount) - 1, block.Count);
     }
 
     /// <summary>Forgets the cell edits, after a change to the workbook that they can no longer be taken back across.</summary>
@@ -716,32 +725,34 @@ public sealed class GridEditor : Control
     }
 
     /// <summary>
-    /// Deletes the current row, as one undoable step. The only row of a table is cleared instead, because the Text view
-    /// and .xlrz files record columns through rows.
+    /// Deletes the selected rows, as one undoable step. A table keeps one row, cleared, because the Text view and .xlrz
+    /// files record columns through rows.
     /// </summary>
-    public void DeleteRow()
+    public void DeleteRows()
     {
         CommitEdit();
         if (_model.RowCount == 0 || _model.ColumnCount == 0) return;
 
-        int row = _curRow;
-        int linked = _model.CountLinksTo(row);
+        var block = Selected;
+        int position = block.Top, first = RowShownAt(position);
+        var rows = RowsAt(block.Top, block.Bottom);
+        int linked = _model.CountLinksTo(rows);
+        string these = rows.Length == 1 ? "this row" : "these rows";
         if (linked > 0 && MessageBox.Show(this,
-                (linked == 1 ? "1 cell links to this row and will be broken." : $"{linked:N0} cells link to this row and will be broken.") +
-                "\n\nDelete it anyway?",
-                "Delete row", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                (linked == 1 ? $"1 cell links to {these} and will be broken." : $"{linked:N0} cells link to {these} and will be broken.") +
+                $"\n\nDelete {(rows.Length == 1 ? "it" : "them")} anyway?",
+                rows.Length == 1 ? "Delete row" : $"Delete {rows.Length:N0} rows",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
-        if (_model.RowCount == 1)
-        {
-            SetRow(row, Enumerable.Repeat(string.Empty, _model.ColumnCount).ToArray());
-            return;
-        }
 
-        var sources = Enumerable.Range(0, _model.ColumnCount).Select(c => _model.GetSource(row, c)).ToArray();
-        Record(new Step(row, _curCol, Array.Empty<CellEdit>(), null, sources, _model.GetRowHeight(row),
-            Position: PositionOf(row)));
-        int position = PositionOf(row);
-        _model.RemoveRow(row);
+        bool all = rows.Length == _model.RowCount, cleared = false;
+        if (all)
+        {
+            cleared = SetRow(first, Enumerable.Repeat(string.Empty, _model.ColumnCount).ToArray());
+            rows = rows[1..];
+            if (rows.Length == 0) return;
+        }
+        Record(new Step(all ? rows[0] : first, _curCol, Array.Empty<CellEdit>(), null, _model.RemoveRows(rows), Chained: cleared));
         _looseRow = -1;
 
         RowsChanged?.Invoke(this, EventArgs.Empty);
@@ -784,10 +795,11 @@ public sealed class GridEditor : Control
     }
 
     /// <summary>Replaces the sources of a whole row, as one undoable step.</summary>
-    public void SetRow(int row, IReadOnlyList<string> values)
+    /// <returns>True if that changed anything.</returns>
+    public bool SetRow(int row, IReadOnlyList<string> values)
     {
         CommitEdit();
-        if (row < 0 || row >= _model.RowCount) return;
+        if (row < 0 || row >= _model.RowCount) return false;
 
         var changes = new List<CellEdit>();
         for (int c = 0; c < _model.ColumnCount && c < values.Count; c++)
@@ -796,7 +808,7 @@ public sealed class GridEditor : Control
             string text = Sanitize(values[c]);
             if (old != text) changes.Add(new CellEdit(c, old, text));
         }
-        if (changes.Count == 0) return;
+        if (changes.Count == 0) return false;
 
         bool unused = _model.IsBlankRow(row);
         foreach (var cell in changes)
@@ -805,39 +817,15 @@ public sealed class GridEditor : Control
             changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
         Record(new Step(row, _curCol, changes.ToArray(), null));
         _looseRow = row;
+        return true;
     }
 
-    /// <summary>
-    /// Copies the current cell's formula or text into the cells of its column up or down to <paramref name="toRow"/>,
-    /// as one undoable step.
-    /// </summary>
-    public void FillTo(int toRow) => Fill(toRow, blanksOnly: false);
-
-    /// <summary>Fills the blank cells below the current one, down to the last row that holds anything.</summary>
-    public void FillBlanksDown()
-    {
-        int position = _model.View.Count - 1;
-        while (position >= 0 && _model.IsBlankRow(RowShownAt(position))) position--;
-        if (position >= 0) Fill(RowShownAt(position), blanksOnly: true);
-    }
-
-    private void Fill(int toRow, bool blanksOnly)
+    /// <summary>Inserts a row above the selected ones, or below them.</summary>
+    public void InsertRowBeside(bool above)
     {
         CommitEdit();
-        if (_curRow >= _model.RowCount || _curCol >= _model.ColumnCount) return;
-
-        toRow = Math.Clamp(toRow, 0, _model.RowCount - 1);
-        int from = PositionOf(_curRow), to = PositionOf(toRow);
-        if (from < 0 || to < 0 || (blanksOnly && to <= from)) return; // nothing below to fill
-
-        var through = Enumerable.Range(Math.Min(from, to), Math.Abs(to - from) + 1).Select(RowShownAt);
-        var rows = _model.FillTargets(_curCol, _curRow, through, blanksOnly);
-        if (rows.Count == 0) return;
-
-        string value = _model.GetSource(_curRow, _curCol);
-        var filled = rows.Select(r => new FilledCell(r, _model.GetSource(r, _curCol))).ToArray();
-        Record(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null, Filled: filled, Value: value));
-        _model.SetColumnCells(_curCol, rows.Select(r => (r, value)).ToArray());
+        if (_hasBlock) SelectCell(RowShownAt(above ? Selected.Top : Selected.Bottom), _curCol);
+        InsertRow(_model.RowCount == 0 || above ? _curRow : _curRow + 1);
     }
 
     /// <summary>Sizes a column to its widest line of text (header included), up to 255 characters.</summary>
@@ -878,6 +866,9 @@ public sealed class GridEditor : Control
             }
         }
 
+        // A block is made of places on the screen, so it holds as long as there are as many.
+        bool let = _hasBlock && (e.ColumnSchemaChanged || _rowCount != _model.View.Count);
+        if (let) _hasBlock = false;
         if (e.ColumnsChanged) RecalcColumns();
         // Sorted or filtered, a table row says nothing about which positions moved.
         if (e.FirstChangedRow != int.MaxValue || _rowCount != _model.View.Count)
@@ -900,7 +891,7 @@ public sealed class GridEditor : Control
         if (_editing) EnsureCaretVisible();
         Invalidate();
 
-        if (prevRow != _curRow || prevCol != _curCol || e.ColumnsChanged)
+        if (prevRow != _curRow || prevCol != _curCol || e.ColumnsChanged || let)
             CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1075,7 +1066,7 @@ public sealed class GridEditor : Control
         if (dy != 0) SetScroll(_vBar, _showV, _vBar.Value + dy);
     }
 
-    private void EnsureCellVisible(int row, int col)
+    private void EnsureCellVisible(int row, int col, bool sideways = true, bool upright = true)
     {
         int position = PositionOf(row);
         if (_viewW <= 0 || _viewH <= 0 || col + 1 >= _colLeft.Length || position < 0 || position >= _rowCount) return;
@@ -1084,7 +1075,8 @@ public sealed class GridEditor : Control
         int sx = ScrollX;
         if (right > sx + _viewW) sx = right - _viewW;
         if (left < sx) sx = left; // if the column is wider than the view, show its left edge
-        SetScroll(_hBar, _showH, sx);
+        if (sideways) SetScroll(_hBar, _showH, sx);
+        if (!upright) return;
 
         int top = _rowTop[position], bottom = _rowTop[position + 1];
         int sy = ScrollY;
@@ -1220,8 +1212,10 @@ public sealed class GridEditor : Control
         // partly scrolled under a header are simply covered, so no clipping is needed.
 
         // ── data area ──────────────────────────────────────────────────
+        var selected = Selected;
         if (any)
         {
+            using var selectedBack = new SolidBrush(BlockTint);
             int gridRight = Math.Min(data.Right, _rowHeaderW + _contentW - sx);
             int gridBottom = Math.Min(data.Bottom, _headerH + _contentH - sy);
 
@@ -1253,6 +1247,8 @@ public sealed class GridEditor : Control
                     // A cell that does not follow its column's formula is tinted and cornered, so it can't go unnoticed.
                     if (_model.IsException(r, c))
                         DrawException(g, new Rectangle(_rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1));
+                    if (InBlock(v, c) && (r != _curRow || c != _curCol)) // the current one stays white: it is what typing goes into
+                        g.FillRectangle(selectedBack, _rowHeaderW + _colLeft[c] - sx, y, _colLeft[c + 1] - _colLeft[c] - 1, h - 1);
                     if (_model.IsChips(c) && _model.LinkItems(r, c) is { Count: > 0 } items)
                     {
                         DrawChips(g, items,
@@ -1274,11 +1270,11 @@ public sealed class GridEditor : Control
             {
                 var cell = CellRect(_curRow, _curCol);
                 if (_editing) DrawEditor(g, cell);
-                using var border = new Pen(Focused ? AccentColor : Color.Gray, 2f);
-                g.DrawRectangle(border, cell.X + 1, cell.Y + 1, cell.Width - 3, cell.Height - 3);
+                if (_editing || !_hasBlock) DrawSelection(g, cell);
             }
+            if (_hasBlock) DrawSelection(g, BlockRect(selected));
             if (_editing && _picked is { } picked) DrawPicked(g, picked.Row, picked.Col, gridBottom);
-            if (!_editing) // where the current cell gets its values, which needn't be the row above it
+            if (!_editing && !_hasBlock) // where the current cell gets its values, which needn't be the row above it
                 foreach (var source in _model.SourcesOf(_curRow, _curCol)) DrawPicked(g, source.Row, source.Column, gridBottom);
 
             DrawFill(g);
@@ -1299,7 +1295,7 @@ public sealed class GridEditor : Control
             {
                 int x = _rowHeaderW + _colLeft[c] - sx;
                 int w = _colLeft[c + 1] - _colLeft[c];
-                if (c == _curCol)
+                if (c == _curCol || (c >= selected.Left && c <= selected.Right))
                 {
                     var active = Rectangle.Intersect(new Rectangle(x, 0, w - 1, _headerH - 1), headerBand);
                     if (active.Width > 0 && active.Height > 0) g.FillRectangle(activeBack, active);
@@ -1331,7 +1327,7 @@ public sealed class GridEditor : Control
                 int r = RowShownAt(v);
                 bool failed = failing.Contains(r);
                 if (failed) g.FillRectangle(failBack, 0, y, _rowHeaderW - 1, h - 1);
-                else if (r == _curRow) g.FillRectangle(activeBack, 0, y, _rowHeaderW - 1, h - 1);
+                else if (r == _curRow || (v >= selected.Top && v <= selected.Bottom)) g.FillRectangle(activeBack, 0, y, _rowHeaderW - 1, h - 1);
                 TextRenderer.DrawText(g, (r + 1).ToString(), headerFont,
                     new Rectangle(0, y + TopPad, _rowHeaderW - 1, _lineH), failed ? Color.White : _model.View.IsActive ? Theme.ViewRowNumber : HeaderTextColor, RowNumberText);
                 g.DrawLine(linePen, 0, y + h - 1, _rowHeaderW - 1, y + h - 1);
@@ -1435,18 +1431,34 @@ public sealed class GridEditor : Control
         return _model.GetCellError(row, col) != null ? Theme.ErrorText : Theme.FormulaText;
     }
 
-    /// <summary>The fill handle on the current cell and, while it is dragged, an outline of the cells to be filled.</summary>
+    /// <summary>Where a block of cells is, cut off a little way out of sight: a whole column can be a million pixels high.</summary>
+    private Rectangle BlockRect(Block block)
+    {
+        int left = Math.Max(_rowHeaderW + _colLeft[block.Left] - ScrollX, -10);
+        int right = Math.Min(_rowHeaderW + _colLeft[block.Right + 1] - ScrollX, ClientSize.Width + 10);
+        int top = Math.Max(_headerH + _rowTop[block.Top] - ScrollY, -10);
+        int bottom = Math.Min(_headerH + _rowTop[block.Bottom + 1] - ScrollY, ClientSize.Height + 10);
+        return Rectangle.FromLTRB(left, top, Math.Max(left, right), Math.Max(top, bottom));
+    }
+
+    private void DrawSelection(Graphics g, Rectangle cells)
+    {
+        if (cells.Width < 4 || cells.Height < 4) return; // scrolled out of sight
+        using var border = new Pen(Focused ? AccentColor : Color.Gray, 2f);
+        g.DrawRectangle(border, cells.X + 1, cells.Y + 1, cells.Width - 3, cells.Height - 3);
+    }
+
+    /// <summary>The fill handle on the selection and, while it is dragged, an outline of the cells to be filled.</summary>
     private void DrawFill(Graphics g)
     {
         if (!ShowsFillHandle) return;
 
-        if (_filling && _fillRow != _curRow && PositionOf(_fillRow) >= 0)
+        var source = Selected;
+        if (_filling && PositionOf(_fillRow) is var to && to >= 0 && (to < source.Top || to > source.Bottom))
         {
-            bool down = PositionOf(_fillRow) > PositionOf(_curRow);
-            var from = CellRect(down ? _curRow : _fillRow, _curCol);
-            var to = CellRect(down ? _fillRow : _curRow, _curCol);
+            var box = BlockRect(source with { Top = Math.Min(source.Top, to), Bottom = Math.Max(source.Bottom, to) });
             using var dashed = new Pen(AccentColor, 2f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
-            g.DrawRectangle(dashed, from.X + 1, from.Y + 1, from.Width - 3, to.Bottom - from.Y - 3);
+            if (box.Width > 3 && box.Height > 3) g.DrawRectangle(dashed, box.X + 1, box.Y + 1, box.Width - 3, box.Height - 3);
         }
 
         var handle = FillHandleRect();
@@ -1624,7 +1636,7 @@ public sealed class GridEditor : Control
     private bool HandleInsertRowKey(KeyEventArgs e)
     {
         if (e.KeyCode != Keys.Enter || !e.Control || e.Alt || _model.ColumnCount == 0) return false;
-        InsertRow(_model.RowCount == 0 || e.Shift ? _curRow : _curRow + 1);
+        InsertRowBeside(above: e.Shift);
         return true;
     }
 
@@ -1642,6 +1654,7 @@ public sealed class GridEditor : Control
         bool ctrl = e.Control, shift = e.Shift;
         int cols = _model.ColumnCount;
         int page = Math.Max(1, _viewH / _rowH - 1);
+        if (HandleSelectionKey(e, page)) return true;
 
         switch (e.KeyCode)
         {
@@ -1653,27 +1666,29 @@ public sealed class GridEditor : Control
             case Keys.PageDown: SelectCell(RowFromCurrent(page), _curCol); return true;
             case Keys.Home: SelectCell(ctrl ? RowShownAt(0) : _curRow, 0); return true;
             case Keys.End: SelectCell(ctrl ? RowShownAt(_model.View.Count - 1) : _curRow, cols - 1); return true;
-            case Keys.Enter: SelectCell(RowFromCurrent(shift ? -1 : 1), _curCol); return true;
+            case Keys.Enter:
+                if (!StepInBlock(shift ? -1 : 1, across: false)) SelectCell(RowFromCurrent(shift ? -1 : 1), _curCol);
+                return true;
             case Keys.Tab: StepHorizontally(shift ? -1 : 1); return true;
             case Keys.F2 when shift: EditRowRequested?.Invoke(this, EventArgs.Empty); return true;
             case Keys.F2: BeginEdit(replace: false); return true;
 
             case Keys.OemMinus when ctrl:
             case Keys.Subtract when ctrl:
-                DeleteRow();
+                DeleteRows();
                 return true;
 
             case Keys.Delete:
             case Keys.Back:
-                ApplyEdit(_curRow, _curCol, string.Empty);
+                ClearSelected();
                 return true;
 
             case Keys.C when ctrl:
-                CopyCell(CopiedText(), CopiedSource());
+                CopySelected();
                 return true;
             case Keys.X when ctrl:
-                CopyCell(CopiedText(), CopiedSource());
-                ApplyEdit(_curRow, _curCol, string.Empty);
+                CopySelected();
+                ClearSelected();
                 return true;
             case Keys.V when ctrl:
                 Paste();
@@ -1699,7 +1714,7 @@ public sealed class GridEditor : Control
             // Shift+Enter starts a new line; plain Enter finishes the edit and moves down.
             case Keys.Enter:
                 if (shift) ReplaceRange(SelStart, SelEnd, "\n");
-                else SelectCell(RowFromCurrent(1), _curCol);
+                else if (!StepInBlock(1, across: false)) SelectCell(RowFromCurrent(1), _curCol);
                 return true;
 
             // F2 switches the arrow keys between picking cells and moving the caret.
@@ -1779,6 +1794,7 @@ public sealed class GridEditor : Control
     private void StepHorizontally(int direction)
     {
         CommitEdit();
+        if (StepInBlock(direction, across: true)) return;
         int position = PositionOf(_curRow), col = _curCol + direction;
         if (col >= _model.ColumnCount) { col = 0; position++; }
         else if (col < 0) { col = _model.ColumnCount - 1; position--; }
@@ -1816,6 +1832,7 @@ public sealed class GridEditor : Control
         _headerPressed = -1;
         ResetHover();
         CancelFill(); // a second button pressed during a drag abandons it
+        EndBlockDrag();
         Focus();
 
         if (e.Button == MouseButtons.Right)
@@ -1829,12 +1846,16 @@ public sealed class GridEditor : Control
             int headerRow = HitTestRowHeader(e.Location);
             if (headerRow >= 0)
             {
-                SelectCell(headerRow, _curCol);
+                // On one of several selected rows, the menu is about them all.
+                if (!(_hasBlock && InBlock(PositionOf(headerRow), Selected.Left))) PressRow(headerRow, e.Location, shift: false);
+                else CommitEdit();
+                EndBlockDrag();
                 return;
             }
             if (HitTestCell(e.Location, out int rightRow, out int rightCol))
             {
-                if (!(_editing && rightRow == _curRow && rightCol == _curCol))
+                if (InBlock(PositionOf(rightRow), rightCol)) CommitEdit();
+                else if (!(_editing && rightRow == _curRow && rightCol == _curCol))
                     SelectCell(rightRow, rightCol);
                 return;
             }
@@ -1876,7 +1897,7 @@ public sealed class GridEditor : Control
             else
             {
                 _filling = true;
-                _fillRow = _curRow;
+                _fillRow = RowShownAt(Selected.Bottom);
                 _fillPoint = e.Location;
                 Cursor = Cursors.Cross;
             }
@@ -1893,8 +1914,12 @@ public sealed class GridEditor : Control
                 // Clicking away from a cell being edited only finishes it.
                 if (!wasEditing) (_headerPressed, _headerPoint) = (headerCol, e.Location);
             }
+            else if (HitTestRowHeader(e.Location) is var headerRow && headerRow >= 0)
+                PressRow(headerRow, e.Location, ShiftDown);
+            else if (e.X < _rowHeaderW && e.Y < _headerH)
+                SelectAll(); // the corner
             else
-                CommitEdit(); // clicked a header or empty space
+                CommitEdit(); // clicked empty space
             return;
         }
 
@@ -1909,6 +1934,12 @@ public sealed class GridEditor : Control
         // Click on another cell while a formula waits for a name: use the cell in it.
         if (TryPick(row, col)) return;
 
+        if (ShiftDown)
+        {
+            PressFarCell(row, col, e.Location);
+            return;
+        }
+
         if (e.Clicks >= 2 && _clickMovedRows) (row, col) = (_curRow, _curCol); // the cell that the first click was on
         SelectCell(row, col);
         _clickMovedRows = e.Clicks < 2 && row != _curRow;
@@ -1922,6 +1953,7 @@ public sealed class GridEditor : Control
             BeginEdit(replace: false);
             if (_editing) SetCaret(IndexFromPoint(e.Location), false);
         }
+        else BeginBlockDrag(BlockDrag.Cells, e.Location);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1932,7 +1964,7 @@ public sealed class GridEditor : Control
         {
             _fillPoint = e.Location;
             UpdateFillRow();
-            _fillScroll.Enabled = e.Y < _headerH || e.Y >= _headerH + _viewH;
+            _dragScroll.Enabled = e.Y < _headerH || e.Y >= _headerH + _viewH;
             return;
         }
 
@@ -1946,6 +1978,12 @@ public sealed class GridEditor : Control
             // Math.Max keeps a drag past zero from turning into "automatic height".
             _model.SetRowHeight(_resizeIndex,
                 Math.Max(GridModel.MinRowHeight, _resizeStartSize + e.Y - _resizeStartPos));
+            return;
+        }
+
+        if (_blockDrag != BlockDrag.None && e.Button == MouseButtons.Left)
+        {
+            DragBlockTo(e.Location);
             return;
         }
 
@@ -1969,6 +2007,7 @@ public sealed class GridEditor : Control
         base.OnMouseUp(e);
         _resizeKind = ResizeKind.None;
         _dragSelecting = false;
+        EndBlockDrag();
 
         if (_headerPressed >= 0 && e.Button == MouseButtons.Left)
         {
@@ -2033,6 +2072,7 @@ public sealed class GridEditor : Control
         if ((ModifierKeys & Keys.Shift) == Keys.Shift) ScrollBy(distance, 0);
         else ScrollBy(0, distance);
         if (_filling) UpdateFillRow();
+        if (_blockDrag != BlockDrag.None && _blockDragMoved) UpdateBlockDrag();
     }
 
     // Tilt-wheel / touchpad horizontal scrolling has no managed event, so handle the message.
@@ -2049,12 +2089,13 @@ public sealed class GridEditor : Control
     }
 
     private bool ShowsFillHandle =>
-        !_editing && PositionOf(_curRow) >= 0 && _curCol < _colLeft.Length - 1 && _model.CanFill(_curCol);
+        !_editing && PositionOf(_curRow) >= 0 && _curCol < _colLeft.Length - 1 && Selected is var b &&
+        Enumerable.Range(b.Left, b.Columns).Any(_model.CanFill);
 
-    /// <summary>The fill handle, just inside the current cell's bottom-right corner.</summary>
+    /// <summary>The fill handle, just inside the bottom-right corner of the selection.</summary>
     private Rectangle FillHandleRect()
     {
-        var cell = CellRect(_curRow, _curCol);
+        var cell = CellRect(RowShownAt(Selected.Bottom), Selected.Right);
         return new Rectangle(cell.Right - FillHandleSize - 1, cell.Bottom - FillHandleSize - 1, FillHandleSize, FillHandleSize);
     }
 
@@ -2071,8 +2112,7 @@ public sealed class GridEditor : Control
     /// <summary>Extends the range being filled to the row level with the pointer (the nearest one, past either end).</summary>
     private void UpdateFillRow()
     {
-        int y = Math.Clamp(_fillPoint.Y, _headerH, _headerH + Math.Max(0, _viewH - 1)) - _headerH + ScrollY;
-        int position = y >= _contentH ? _rowCount - 1 : RowAt(y);
+        int position = PositionAtPointer(_fillPoint);
         if (position < 0 || RowShownAt(position) == _fillRow) return;
         int row = RowShownAt(position);
 
@@ -2080,17 +2120,12 @@ public sealed class GridEditor : Control
         Invalidate();
     }
 
-    private void OnFillScrollTick(object? sender, EventArgs e)
-    {
-        ScrollBy(0, _fillPoint.Y < _headerH ? -_rowH : _rowH);
-        UpdateFillRow();
-    }
 
     private void CancelFill()
     {
         if (!_filling) return;
         _filling = false;
-        _fillScroll.Stop();
+        _dragScroll.Stop();
         Cursor = Cursors.Default;
         Invalidate();
     }
@@ -2130,6 +2165,7 @@ public sealed class GridEditor : Control
     {
         base.OnLostFocus(e);
         CancelFill();
+        EndBlockDrag();
         CommitEdit(); // so a Save button elsewhere sees the typed value
         Invalidate();
     }
@@ -2693,38 +2729,46 @@ public sealed class GridEditor : Control
     private static void SetClipboard(string text)
     {
         if (text.Length == 0) return; // Clipboard.SetText throws on empty strings
-        try { Clipboard.SetText(text.Replace("\n", "\r\n")); }
+        PutOnClipboard(text.Replace("\n", "\r\n"));
+    }
+
+    private static void PutOnClipboard(string text)
+    {
+        try { Clipboard.SetText(text); }
         catch (ExternalException) { /* clipboard busy; ignore */ }
     }
 
     [DllImport("user32.dll")]
     private static extern uint GetClipboardSequenceNumber();
 
-    // What the last Ctrl+C / Ctrl+X on a whole cell copied, and the clipboard's change counter right afterwards.
+    // What the last Ctrl+C / Ctrl+X copied, a cell or a block, and the clipboard's change counter right afterwards.
     private static string? _copiedSource;
+    private static string[][]? _copiedBlock;
     private static uint _copiedSequence;
 
     /// <summary>
     /// Copies a cell. Other programs receive what the cell shows; pasting into a cell of this grid receives its
     /// source, so a formula copied to another row is still a formula (it refers to columns of its own row).
     /// </summary>
-    private string CopiedSource() =>
-        _model.IsBacklinks(_curCol) || _model.IsMutual(_curCol)
-            ? _model.GetCell(_curRow, _curCol)
-            : _model.GetEffectiveSource(_curRow, _curCol);
-
-    /// <summary>What other programs get: the cell's value, except that a link gives the name rather than the ID.</summary>
-    private string CopiedText() =>
-        _model.IsLink(_curCol) || _model.IsBacklinks(_curCol)
-            ? _model.GetDisplay(_curRow, _curCol)
-            : _model.GetCell(_curRow, _curCol);
-
     private static void CopyCell(string display, string source)
     {
         if (source.Length == 0) source = display; // a list of linking rows has no source
         if (source.Length == 0) return; // nothing to copy from an empty cell
         SetClipboard(display.Length > 0 ? display : source);
-        _copiedSource = source;
+        KeepCopy(source, null);
+    }
+
+    /// <summary>Copies a block in the same way: a table for other programs, the sources for this one.</summary>
+    private static void CopyBlock(string display, string[][] sources)
+    {
+        if (display.Length == 0) return;
+        PutOnClipboard(display);
+        KeepCopy(null, sources);
+    }
+
+    private static void KeepCopy(string? source, string[][]? block)
+    {
+        (_copiedSource, _copiedBlock) = (source, block);
         _copiedSequence = GetClipboardSequenceNumber();
     }
 
@@ -2733,19 +2777,19 @@ public sealed class GridEditor : Control
     {
         if (text.Length == 0) return;
         SetClipboard(text);
-        _copiedSource = text;
-        _copiedSequence = GetClipboardSequenceNumber();
+        KeepCopy(text, null);
     }
 
     /// <summary>
-    /// Ctrl+V on a cell. A cell copied here goes in as it is; a block of cells from elsewhere (tabs between cells, a line
-    /// per row) is spread over the grid.
+    /// Ctrl+V. What was copied here goes in as it is. A block of cells (from elsewhere: tabs between cells, a line per row)
+    /// is spread over the grid; a single one goes into every selected cell.
     /// </summary>
     private void Paste()
     {
-        if (_copiedSource != null && GetClipboardSequenceNumber() == _copiedSequence)
+        if (GetClipboardSequenceNumber() == _copiedSequence && (_copiedBlock != null || _copiedSource != null))
         {
-            ApplyEdit(_curRow, _curCol, Sanitize(_copiedSource));
+            if (_copiedBlock != null) PasteBlock(_copiedBlock);
+            else PasteCell(_copiedSource!);
             return;
         }
         string text = GetClipboard();
@@ -2759,7 +2803,13 @@ public sealed class GridEditor : Control
         }
         // A spreadsheet quotes a single cell that holds line breaks; other quotes are part of the text.
         string cell = block[0][0].Contains('\n') ? block[0][0] : text;
-        ApplyEdit(_curRow, _curCol, Sanitize(cell));
+        PasteCell(cell);
+    }
+
+    private void PasteCell(string text)
+    {
+        if (_hasBlock) PasteBlock(new[] { new[] { Sanitize(text) } });
+        else ApplyEdit(_curRow, _curCol, Sanitize(text));
     }
 
     private static string GetClipboard()

@@ -158,6 +158,7 @@ namespace Exceler
             _formulasPanel.PullRequested += (_, _) => PullCurrentTable();
 
             _grid.CurrentCellChanged += (_, _) => UpdateStatus();
+            _grid.SelectionChanged += (_, _) => UpdateStatusText();
             _grid.EditingChanged += (_, _) => UpdateStatus();
             _grid.EditTextChanged += (_, _) => UpdateStatus();
             _grid.ColumnContextMenuRequested += Grid_ColumnContextMenuRequested;
@@ -1280,11 +1281,20 @@ namespace Exceler
                 return;
             }
 
-            string column = model.Columns[_grid.CurrentColumn].Header;
             var view = model.View;
             string shown = !view.IsActive ? ""
                 : view.IsFiltered ? $"   [{view.Count:N0} of {model.RowCount:N0} rows shown]"
                 : "   [sorted]";
+            if (_grid.HasBlock && !_grid.IsEditing) // what several cells add up to, where one cell shows its formula
+            {
+                var (rows, left, right) = _grid.SelectedCells();
+                _position.Text = (rows.Length == 1 ? $"Row {rows[0] + 1:N0}" : $"{rows.Length:N0} rows") + ", " +
+                                 (left == right ? model.Columns[left].Header : $"{right - left + 1:N0} columns") + shown;
+                _hint.Text = model.Summarize(rows, left, right).Describe();
+                return;
+            }
+
+            string column = model.Columns[_grid.CurrentColumn].Header;
             _position.Text = $"Row {_grid.CurrentRow + 1:N0}, {column}{(_grid.IsEditing ? "   [editing]" : "")}{shown}";
 
             if (_grid.PickNote is { } note)
