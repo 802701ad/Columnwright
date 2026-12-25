@@ -3,7 +3,8 @@ using System.Runtime.CompilerServices;
 namespace Exceler
 {
     // The order each table is declared to be in (see TableOrder). It is suggested in the bar above the grid from the start,
-    // asked for when a formula depends on it, and asked for at the latest when the workbook is saved.
+    // asked for when a formula depends on it, and asked for at the latest when the workbook is saved. Once it is settled,
+    // the bar suggests validations, one at a time (see GridModel.ValidationGuess.cs).
     public partial class MainForm
     {
         private readonly OrderBar _orderBar = new() { Dock = DockStyle.Top };
@@ -51,6 +52,21 @@ namespace Exceler
                     break;
                 case OrderAction.GoTo when status.Row >= 0:
                     _grid.SelectCell(status.Row, _grid.CurrentColumn);
+                    break;
+                case OrderAction.GoToException when status.Validation is { } asked:
+                    int next = asked.Exceptions.FirstOrDefault(row => row > _grid.CurrentRow, asked.Exceptions[0]);
+                    _grid.SelectCell(next, asked.Column);
+                    break;
+                case OrderAction.AcceptValidation when status.Validation is { } asked && model.CheckValidation(asked.Name, asked.Formula, null) == null:
+                    RunReversibly($"add validation \"{asked.Name}\"", () => model.DefineValidation(asked.Name, asked.Formula));
+                    _hint.Text = $"Added the validation \"{asked.Name}\" (F4 lists them). Ctrl+Z undoes it.";
+                    break;
+                case OrderAction.DeclineValidation when status.Validation is { } asked:
+                    RunReversibly($"no to \"{asked.Name}\"", () => model.DeclineValidation(asked));
+                    _hint.Text = $"\"{asked.Name}\" won't be suggested again. Ctrl+Z undoes it.";
+                    break;
+                case OrderAction.EditValidation when status.Validation is { } asked:
+                    PromptForValidation(model, "Add Validation", asked.Name, asked.Formula, existing: null);
                     break;
             }
             FocusActiveView();

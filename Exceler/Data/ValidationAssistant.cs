@@ -254,7 +254,7 @@ internal sealed class ValidationAssistant
         }
         Section("CUSTOM FUNCTIONS", _original.EffectiveFunctionDefinitions);
         Section("VALUES", _original.ValueDefinitions);
-        Section("EXISTING RULES", _original.ValidationDefinitions);
+        Section("EXISTING VALIDATIONS", _original.ValidationDefinitions);
 
         foreach (var (name, model) in _tables.Where(t => t.Name != _tableName))
             text.Append("OTHER TABLE ").Append(name).Append(": ")

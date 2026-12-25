@@ -131,6 +131,7 @@ internal static class SqliteTableStore
                     if (column != model.IdColumn ||
                         (settings.Formula == null && (settings.Default == null || FormulaSyntax.IsFormula(settings.Default))))
                         model.SetColumnRules(column, settings.Formula, settings.Default);
+                    if (settings.Declined != null) model.SetDeclinedValidations(column, settings.Declined);
                 }
     }
 

@@ -2,7 +2,8 @@ namespace Exceler;
 
 /// <summary>
 /// The line above the grid with the order of the table: "Order ↑ Year ↑ Month  Change". It is always there, so it is kept
-/// quiet: grey words, the columns a little darker, and links that light up only under the pointer.
+/// quiet: grey words, the columns a little darker, and links that light up only under the pointer. When the order is
+/// settled it may go on to suggest a validation.
 /// </summary>
 internal sealed class OrderBar : Control
 {

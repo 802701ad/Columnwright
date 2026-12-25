@@ -44,6 +44,7 @@
     <Compile Include="AiTests.cs" />
     <Compile Include="SqlAssistantTests.cs" />
     <Compile Include="ValidationAssistantTests.cs" />
+    <Compile Include="ValidationGuessTests.cs" />
     <Compile Include="RecentFilesTests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)..\Exceler\Data\RecentFiles.cs" Link="Data\RecentFiles.cs" />
     <Compile Include="FormulaTests.cs" />

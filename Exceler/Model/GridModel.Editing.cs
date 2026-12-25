@@ -14,6 +14,7 @@ public sealed partial class GridModel
             int index = copy.AddColumn(column.Header, column.Width);
             copy.SetColumnFormat(index, column.Format);
             copy.SetColumnRules(index, column.Formula, column.Default);
+            if (column.Declined != null) copy.SetDeclinedValidations(index, column.Declined);
         }
         copy.SetSharedFunctionDefinitions(_sharedDefinitions);
         copy.SetFunctionDefinitions(_functionDefinitions);

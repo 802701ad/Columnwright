@@ -119,9 +119,9 @@ public static class GridTomlSerializer
         return sb.ToString();
     }
 
-    /// <summary>True if the column has anything for [columns]: a format, a formula or a default value.</summary>
+    /// <summary>True if the column has anything for [columns]: a format, a formula, a default value or a refusal.</summary>
     internal static bool HasSettings(GridColumn column) =>
-        column.Format != null || column.Formula != null || column.Default != null;
+        column.Format != null || column.Formula != null || column.Default != null || column.Declined != null;
 
     /// <summary>A column's settings as the inline table used in [columns] and in the database.</summary>
     internal static string SerializeColumnSettings(GridColumn column)
@@ -148,6 +148,7 @@ public static class GridTomlSerializer
         // The leading '=' of a column formula goes without saying, as in [values].
         if (column.Formula is { } formula) Add("formula", formula[1..]);
         if (column.Default is { } value) Add("default", value);
+        if (column.Declined is { } declined) Add("declined", declined);
         return sb.Append(" }").ToString();
     }
 
@@ -373,7 +374,7 @@ public static class GridTomlSerializer
             if (!rowsOnly) model.External = ReadExternal(rootNode);
             var order = rowsOnly ? null : ReadOrder(rootNode);
 
-            foreach (var (name, format, formula, start) in rowsOnly ? new() : ReadColumnSettings(rootNode))
+            foreach (var (name, format, formula, start, declined) in rowsOnly ? new() : ReadColumnSettings(rootNode))
             {
                 int column = colList.IndexOf(name);
                 if (column >= 0)
@@ -384,6 +385,7 @@ public static class GridTomlSerializer
                     if (isId && !_lenientDefinitions)
                         throw new FormatException("The ID column can start with a formula, but can't follow one or start with fixed text.");
                     if (!isId) model.SetColumnRules(column, formula, start);
+                    if (declined != null) model.SetDeclinedValidations(column, declined);
                     if (formula != null && !_lenientDefinitions && model.CheckColumnFormula(formula) is { } problem)
                         throw new FormatException($"The formula of column '{name}': {problem}");
                 }
@@ -588,24 +590,24 @@ public static class GridTomlSerializer
         }
 
         /// <summary>Reads the optional [columns] section: each key is a column, each value
-        /// { type = ..., format = ..., formula = ..., default = ... }.</summary>
-        private static List<(string Name, ColumnFormat? Format, string? Formula, string? Default)> ReadColumnSettings(
+        /// { type = ..., format = ..., formula = ..., default = ..., declined = ... }.</summary>
+        private static List<(string Name, ColumnFormat? Format, string? Formula, string? Default, string? Declined)> ReadColumnSettings(
             TomlDocumentNode rootNode)
         {
-            var columns = new List<(string, ColumnFormat?, string?, string?)>();
+            var columns = new List<(string, ColumnFormat?, string?, string?, string?)>();
             var sectionNode = rootNode["columns"u8];
             if (!sectionNode.HasValue) return columns;
             if (!sectionNode.TryGetObject(out var obj) && !sectionNode.HasNodeOnly)
                 throw new FormatException("'columns' must be a TOML table ([columns]).");
 
-            void Add(string name, string? type, string? format, string? formula, string? start)
+            void Add(string name, string? type, string? format, string? formula, string? start, string? declined)
             {
-                if (type == null && formula == null && start == null)
+                if (type == null && formula == null && start == null && declined == null)
                     throw new FormatException(
                         $"The column '{name}' in [columns] needs a type, formula or default, such as: {name} = {{ formula = \"Qty * 2\" }}");
                 if (formula != null && start != null)
                     throw new FormatException($"The column '{name}' can have a formula or a default value, not both.");
-                columns.Add((name, type == null ? null : new ColumnFormat(type, format ?? string.Empty), formula, start));
+                columns.Add((name, type == null ? null : new ColumnFormat(type, format ?? string.Empty), formula, start, declined));
             }
 
             if (sectionNode.HasNodeOnly)
@@ -620,7 +622,8 @@ public static class GridTomlSerializer
                         settings["format"u8].TryGetString(out string format) ? format
                             : settings["table"u8].TryGetString(out string table) ? (of == null ? table : table + "\n" + of) : null,
                         settings["formula"u8].TryGetString(out string formula) ? formula : null,
-                        settings["default"u8].TryGetString(out string start) ? start : null);
+                        settings["default"u8].TryGetString(out string start) ? start : null,
+                        settings["declined"u8].TryGetString(out string declined) ? declined : null);
                 }
             }
             else if (obj is IDictionary<object, object> dict)
@@ -634,7 +637,7 @@ public static class GridTomlSerializer
                     Add(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty,
                         Setting("type"),
                         Setting("format") ?? (Setting("column") is { } of ? Setting("table") + "\n" + of : Setting("table")),
-                        Setting("formula"), Setting("default"));
+                        Setting("formula"), Setting("default"), Setting("declined"));
                 }
             }
             return columns;

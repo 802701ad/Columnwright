@@ -67,6 +67,7 @@ public static class FormulaTests
         ReportTests.Run(Check);
         SqlAssistantTests.Run(Check);
         ValidationAssistantTests.Run(Check);
+        ValidationGuessTests.Run(Check);
         RecentFilesTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;

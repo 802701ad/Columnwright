@@ -201,6 +201,7 @@ Every table has an order that **you** choose: by Date, say, or by Year and then 
 | Order ↓ Date | By Date, the last rows shown first |
 | Order per Account ↑ Date | By Date, starting over for each Account |
 | Order ↑ Date? **Yes** **Other** | A suggestion: nothing is chosen yet |
+| Order ↑ Date  Qty is 0 or more? **Yes** **No** **Other** | The order is settled, and there is a [validation](#13-validations) you may want |
 
 **Choosing it.** Once a few rows are filled in, the bar suggests what they seem to go by; click **Yes** to agree. For anything else, click **Other** or **Change** (or **Table → Row Order...**):
 
@@ -459,7 +460,7 @@ Net = "=Qty * [Unit price]"
 
 - Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
-- The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. A following cell is written as `""`.
+- The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. `declined = "unique"` records a [suggested validation](#13-validations) you said no to; remove it to be asked again. A following cell is written as `""`.
 - The `[order]` section says [what the rows go by](#the-order-of-the-rows): `by = ["Year", "Month"]`, and where needed `separate = ["Account"]` (starting over for each), `first = "April"`, `shown = "last first"` and `numbered = true` (the last column of `by` is numbered as rows are entered). The rows are put in this order when you apply the text, so new ones can be written anywhere.
 - The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validations](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
@@ -1130,7 +1131,28 @@ A **validation** is something that has to be true of a table, such as `Qty > 0`.
 
 Add, change and delete validations on the **Validations** tab of the panel on the right (**F4**), or with **Table → Add Validation...**. The tab shows whether each validation is met, and if not, on which rows.
 
-**Suggested validations**
+**Validations that Exceler asks about**
+
+Once a table has an [order](#the-order-of-the-rows) and at least 20 filled rows, the bar above the grid may ask about something the table already seems to follow:
+
+> Each Sku appears once?  **Not in rows 13 and 31**  **Yes**  **No**  **Other**
+
+| Click | To |
+|---|---|
+| **Not in rows...** | Go to the rows that don't fit, one after the other. They may be mistakes |
+| **Yes** | Add the validation. Rows that don't fit then show in the red banner until you correct them |
+| **No** | Not be asked this about the column again. The answer is saved with the file |
+| **Other** | Change the message or the formula before adding it |
+
+It asks one thing at a time, and only when the name of a column and what is in it agree:
+
+- a code or number that identifies a row, such as `Sku` or `Invoice No`, appears once;
+- a quantity, price or the like is 0 or more;
+- a status, type or the like is one of a few values. One that looks mistyped, such as `shiped`, is pointed out.
+
+It doesn't ask about calculated columns, links, or columns that already have a validation, and it stops after a while: after about 6 questions for a table with 500 filled cells, and 11 for one with 50,000. **Ctrl+Z** takes back any answer. Nothing is sent anywhere.
+
+**Suggestions from AI**
 
 **Suggest with AI...** on the Validations tab (or **Table → Suggest Validations with AI...**) opens a window where AI proposes validations for the table. Type anything it should know, such as *these are customer invoices*, and choose **Ask AI**. With your own assistant, choose **Copy Prompt**, copy its reply, then choose **Paste Reply**; the validations are checked in the same way.
 

@@ -65,6 +65,7 @@ Exceler/                          the application project
 ├── Model/                         no UI, no storage: unit-testable
 │   ├── GridModel.cs               the table: cells, columns, caches, events                     (~880)
 │   ├── GridModel.Validation.cs    validations and checking them
+│   ├── GridModel.ValidationGuess.cs  suggesting one from names and data
 │   ├── GridModel.Values.cs        named values: evaluation, loops, editing
 │   ├── TableOrder.cs              record: the order declared for a table
 │   ├── GridModel.TableOrder.cs    keeping rows in that order, numbering them, giving it to the formulas
@@ -308,6 +309,8 @@ Rows without formulas keep their line count eagerly (`_rowLines`). A row with fo
 
 `GridModel.Validation.cs`. `SetValidationDefinitions` keeps every validation as written and returns only syntax problems (the Text view reports those; loading ignores them). `GetValidationReport()` evaluates each validation with a `RowScope` on every row holding something other than its ID, and caches the report against `_generation`, so the UI can ask on every status update and repaint. A validation that only reaches columns through whole-column totals (`IsWholeTable`) is evaluated once and marks no rows. An unknown name makes the validation *cannot be checked*. Because validations depend on functions without any cell holding a formula, function changes recalculate when `DependsOnFunctions`, not just when there are formula cells. `RenameColumn` rewrites them.
 
+**Suggesting them** (`GridModel.ValidationGuess.cs`). `SuggestValidation()` gives the one to ask about next, or null. A guess needs both the name of the column and its data to agree, and at least 20 filled rows; a few exceptions are allowed and shown, since they may be mistakes, and such guesses go first. The rows are found by running the suggested formula itself, so the bar and the banner can't disagree. That is the slow part, so it is done only for the guess about to be shown. The number of answers a table is asked for is limited to the natural logarithm of its filled cells. A no is `GridColumn.Declined`, written as `declined` with the column's other settings, so it follows the column through renaming, copying and saving. `OrderStatus` adds the question to the bar only when it has nothing left to say about the order.
+
 The UI reads the report in three places: `ValidationBanner` (from `MainForm.UpdateStatus`), the red row headers in `GridEditor.OnPaint`, and `MainForm.ConfirmSaveDespiteFailures` before a save.
 
 ---
@@ -537,7 +540,7 @@ The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* view
 * `CurrentModel` is the selected table tab's `Tag`. Models are attached to `MainForm` through `AttachModel` / `DetachModel` (subscribing `CellChanged` to mark the document dirty and refresh the status).
 * `CommitActiveViewToModel`, `TryCommitAndGetActiveModel` and `SyncTextToModelIfDirty` make sure whichever view is active is flushed to the model before operations that need it (save, add column, run SQL).
 * Column commands (`PromptAndInsertColumn`, `PromptAndRenameColumn`, `DropColumn`) validate names, then call the model inside `RunReversibly`. `DropColumn` warns about formulas that refer to the column.
-* **The order of a table** (`MainForm.Order.cs`). `UpdateOrderBar` shows `OrderStatus.Of(model)` in the `OrderBar` above the grid: a row of `OrderPart`s (labels, columns with an arrow, notes, links), kept short because it is always in sight; sentences go in the tip. `AskForOrder` opens the `OrderDialog` once per table when a formula that goes by the rows is entered; `PutTablesInOrder` asks for the rest before a save. Another program's own file, saved in place, is left alone. Declaring goes through `RunReversibly`.
+* **The order of a table** (`MainForm.Order.cs`). `UpdateOrderBar` shows `OrderStatus.Of(model)` in the `OrderBar` above the grid: a row of `OrderPart`s (labels, columns with an arrow, notes, links), kept short because it is always in sight; sentences go in the tip. `AskForOrder` opens the `OrderDialog` once per table when a formula that goes by the rows is entered; `PutTablesInOrder` asks for the rest before a save. Once the order is settled the same bar suggests validations (see [Validations](#validations)). Another program's own file, saved in place, is left alone. Declaring goes through `RunReversibly`.
 * **Status bar.** `UpdateStatusText` sets the position and hint (formula source or error for a formula cell). `UpdateStatus` additionally asks `FormulaHelp.Describe` while a cell is being edited and shows the result with `ShowHelp`: three adjacent labels (before / **active** / after) because one label can't mix fonts.
 
 ### `GridEditor`
@@ -656,6 +659,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 | Cycles | row-local loops with their paths; analytic cycles |
 | Functions | every built-in's behaviour and edge cases |
 | Rename / structure | formula rewriting (including `BY`), insert/remove column, name resolution |
+| Suggested validations | when one is asked about and when not, the limit, that a no is kept |
 | Custom functions | validity rules, recursion, arity, evaluation, redefining |
 | Analytics | each function, partitions, blanks and errors, invalidation after edits and new rows, 50,000-row performance |
 | Catalog | code and catalog agree, usage lines, **every example is run**, did-you-mean |

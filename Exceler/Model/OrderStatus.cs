@@ -15,7 +15,15 @@ internal enum OrderAction
     /// <summary>Declare the order shown.</summary>
     UseSort,
     /// <summary>Go to the row a problem is about.</summary>
-    GoTo
+    GoTo,
+    /// <summary>Add the validation suggested.</summary>
+    AcceptValidation,
+    /// <summary>Don't suggest that validation again.</summary>
+    DeclineValidation,
+    /// <summary>Change the validation suggested before adding it.</summary>
+    EditValidation,
+    /// <summary>Go to the next row that the validation suggested doesn't hold for.</summary>
+    GoToException
 }
 
 internal enum OrderPartKind
@@ -47,7 +55,9 @@ internal sealed record OrderPart(OrderPartKind Kind, string Text, bool Descendin
 /// <param name="Urgent">True when results depend on something that nobody has settled.</param>
 /// <param name="Order">The order that <see cref="OrderAction.Accept"/> declares.</param>
 /// <param name="Row">The row that <see cref="OrderAction.GoTo"/> goes to.</param>
-internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, bool Urgent = false, TableOrder? Order = null, int Row = -1)
+/// <param name="Validation">The validation asked about, once there is nothing left to say about the order.</param>
+internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, bool Urgent = false, TableOrder? Order = null, int Row = -1,
+    SuggestedValidation? Validation = null)
 {
     /// <summary>Works out what to say. <paramref name="editing"/>: a row is being filled in, so it may be out of place for now.</summary>
     public static OrderStatus Of(GridModel model, bool editing) =>
@@ -133,7 +143,7 @@ internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, b
         parts.Add(Link("Change", OrderAction.Choose));
         string tip = $"The rows go by {order.Describe()}. " +
                      (order.LastFirst ? "Formulas still count upwards, so the row before is the one below." : "Previous rows and running totals follow that.");
-        if (editing) return new OrderStatus(parts, tip);
+        if (editing) return AskingForValidation(model, parts, tip);
 
         if (model.CountOutOfPlace(order) is var moving && moving > 0)
         {
@@ -148,8 +158,28 @@ internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, b
             return new OrderStatus(parts, $"{problems[0].Text}, which leaves the order open. Correct it, or add a column to the order.",
                 model.FunctionsGoingByRows().Count > 0, Row: problems[0].Row);
         }
-        return new OrderStatus(parts, tip);
+        return AskingForValidation(model, parts, tip);
     }
+
+    /// <summary>With the order settled, there is room for a question about what is in the table.</summary>
+    private static OrderStatus AskingForValidation(GridModel model, List<OrderPart> parts, string tip)
+    {
+        if (model.SuggestValidation() is not { } asked) return new OrderStatus(parts, tip);
+        parts.Add(Label(asked.Name + "?", apart: true));
+        if (asked.Exceptions.Count > 0) parts.Add(Link("Not in " + RowNumbers(asked.Exceptions), OrderAction.GoToException));
+        parts.Add(Link("Yes", OrderAction.AcceptValidation));
+        parts.Add(Link("No", OrderAction.DeclineValidation));
+        parts.Add(Link("Other", OrderAction.EditValidation));
+        return new OrderStatus(parts, $"{tip}\nYes adds the validation {asked.Formula}. A red banner then shows whenever a row breaks it.",
+            Validation: asked);
+    }
+
+    private static string RowNumbers(IReadOnlyList<int> rows) => rows.Count switch
+    {
+        1 => $"row {rows[0] + 1:N0}",
+        2 => $"rows {rows[0] + 1:N0} and {rows[1] + 1:N0}",
+        _ => $"rows {rows[0] + 1:N0}, {rows[1] + 1:N0} and {rows.Count - 2:N0} more"
+    };
 
     /// <summary>The bar in plain text, with what can be clicked in brackets.</summary>
     public override string ToString() => (Urgent ? "! " : string.Empty) + string.Join(" ",

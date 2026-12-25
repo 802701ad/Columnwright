@@ -92,6 +92,7 @@ public sealed partial class GridModel
 
     private void RaiseStructureChanged(bool columns, int firstRow, bool columnSchema = false)
     {
+        _suggested = null; // it goes by names, formats and validations as well as by what is in the cells
         if (_updateDepth > 0)
         {
             _pendingColumns |= columns;
