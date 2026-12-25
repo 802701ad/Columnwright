@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     Tests for the formula engine, the function catalog, the sample tables and the table model. These files have no UI or database dependencies,
@@ -54,6 +54,7 @@
     <Compile Include="RowTests.cs" />
     <Compile Include="RowViewTests.cs" />
     <Compile Include="OrderTests.cs" />
+    <Compile Include="PickTests.cs" />
     <Compile Include="ColumnTests.cs" />
     <Compile Include="LinkTests.cs" />
     <Compile Include="RelationalTests.cs" />

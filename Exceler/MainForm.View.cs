@@ -6,7 +6,18 @@ namespace Exceler
         private void SortColumn(int column, bool descending)
         {
             ChangeView(column, view => view.Sort(column, descending));
+            NoteSort();
+        }
 
+        /// <summary>Sorts by the column clicked on, the other way round, or no more (see <see cref="RowView.ClickSort"/>).</summary>
+        private void OnHeaderClicked(int column, bool add)
+        {
+            ChangeView(column, view => view.ClickSort(column, add), stay: true);
+            NoteSort();
+        }
+
+        private void NoteSort()
+        {
             // Nothing changes, but "the previous row" is no longer the one above, which is worth saying. A declared order is
             // named in the bar above the grid.
             if (CurrentModel is not { View.IsSorted: true } model) return;
@@ -26,10 +37,10 @@ namespace Exceler
             ChangeView(column, v => v.Filter(column, kept));
         }
 
-        private void ChangeView(int column, Action<RowView> change)
+        private void ChangeView(int column, Action<RowView> change, bool stay = false)
         {
             if (!TryCommitAndGetActiveModel(out var model) || column >= model.ColumnCount) return;
-            _grid.ChangeView(change);
+            _grid.ChangeView(change, stay);
             UpdateStatus();
             FocusActiveView();
         }

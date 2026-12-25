@@ -9,6 +9,7 @@ internal static class RowViewTests
     {
         Check = check;
         Sorting();
+        Clicking();
         Filtering();
         Changes();
         Searching();
@@ -50,6 +51,39 @@ internal static class RowViewTests
         Check("view: and descending", Shown(m), "Year 11|Year 10|Year 2|Year 02|year 1|Total|");
         Check("view: filter choices in the same order", string.Join("|", m.View.FilterChoices(0)),
             "Total|year 1|Year 02|Year 2|Year 10|Year 11|");
+    }
+
+    /// <summary>What clicks on the column headers do; + is with Shift.</summary>
+    private static void Clicking()
+    {
+        GridModel m = Sheet();
+        string Click(int column, bool add = false)
+        {
+            m.View.ClickSort(column, add);
+            return string.Join(" ", m.View.Sorts.Select(s => (s.Descending ? "-" : "+") + m.Columns[s.Column].Header));
+        }
+
+        Check("click: up, down, off", $"{Click(1)}, {Click(1)}, {Click(1)}.", "+Qty, -Qty, .");
+        Check("click: off shows the table as it is", m.View.IsActive, false);
+        Check("click: another column replaces the sort", $"{Click(1)}, {Click(0)}", "+Qty, +Name");
+        Check("click: Shift adds a column", $"{Click(1, true)}, {Click(1, true)}", "+Name +Qty, +Name -Qty");
+        Check("click: which decides between equal values", Shown(m, 1), "100|9||10");
+        Check("click: Shift takes it out again", Click(1, true), "+Name");
+        Check("click: Shift on the first column", Click(1) + ", " + Click(1, true), "+Qty, -Qty");
+        Check("click: Shift alone sorts", Click(1, true) + Click(1, true), "+Qty");
+        Check("click: a filter stays", ((Func<bool>)(() => { m.View.Filter(0, new[] { "fig" }); Click(1); Click(1); return m.View.IsFiltered && !m.View.IsSorted; }))(), true);
+
+        m = Sheet();
+        m.AddColumn("Note");
+        Check("click: nothing to sort by", Click(2), "");
+        Check("click: which leaves another sort alone", Click(1) + "," + Click(2), "+Qty,+Qty");
+
+        m = Sheet();
+        m.DeclareRowOrder(TableOrder.Of("Qty"));
+        Check("click: the table's own column goes the other way at once", $"{Click(1)},{Click(1)}.", "-Qty,.");
+        Check("click: and is the way back from another", $"{Click(0)},{Click(1)}.", "+Name,.");
+        m.DeclareRowOrder(TableOrder.Of("Qty") with { LastFirst = true });
+        Check("click: likewise with the last rows first", $"{Click(1)},{Click(1)}.", "+Qty,.");
     }
 
     private static void Filtering()

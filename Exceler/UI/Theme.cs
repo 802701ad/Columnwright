@@ -24,6 +24,7 @@ internal static class Theme
     public static readonly Color FormulaText = Color.FromArgb(0, 90, 158);
 
     /// <summary>A formula cell that shows an error (#NAME?, #DIV/0!, #CYCLE!, ...).</summary>
+    public static readonly Color ViewRowNumber = Color.FromArgb(0, 90, 190); // while sorted or filtered, as spreadsheets do
     public static readonly Color ErrorText = Color.FromArgb(192, 0, 0);
 
     /// <summary>A cell that does not follow its column's formula.</summary>

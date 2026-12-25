@@ -65,6 +65,15 @@ internal class AnalyticVector
 
     protected AnalyticVector(FormulaValue uniform) => _uniform = uniform;
 
+    /// <summary>For a function that shows the value of one other row: which one, for each row; -1 = none.</summary>
+    protected int[]? Sources { get; init; }
+
+    /// <summary>The row whose value a row is given, or -1 if there is none, or not just one.</summary>
+    public int SourceOf(int row) => Sources != null && (uint)row < (uint)Sources.Length ? Sources[row] : -1;
+
+    /// <summary>The answer, along with the rows it was taken from.</summary>
+    public static AnalyticVector From(FormulaValue[] values, bool[]? useDefault, int[]? sources) => new(values, useDefault) { Sources = sources };
+
     /// <summary>The same value (typically an error) for every row.</summary>
     public static AnalyticVector Uniform(FormulaValue value) => new(value);
 
@@ -101,7 +110,7 @@ internal sealed class OffsetVector : AnalyticVector
     public OffsetVector(int[] sources, FormulaValue[] keyErrors, int[] sequence, Func<int, FormulaValue> argumentAt, Func<FormulaValue> loop)
         : base(default(FormulaValue))
     {
-        _sources = sources;
+        Sources = _sources = sources;
         _keyErrors = keyErrors;
         _sequence = sequence;
         _positions = new int[sources.Length];
@@ -223,12 +232,13 @@ internal static class AnalyticCompute
             values[r] = evaluateAt(call.Args[0], r);
 
         bool[]? useDefault = null;
+        int[]? sources = null;
         switch (function.Kind)
         {
             case AnalyticKind.Lag:
             case AnalyticKind.Lead:
                 useDefault = new bool[rowCount];
-                var sources = Sources(function, call, groups, rowCount);
+                sources = Sources(function, call, groups, rowCount);
                 for (int r = 0; r < rowCount; r++)
                 {
                     if (sources[r] >= 0) result[r] = values[sources[r]];
@@ -238,9 +248,11 @@ internal static class AnalyticCompute
 
             case AnalyticKind.First:
             case AnalyticKind.Last:
+                sources = new int[rowCount];
+                Array.Fill(sources, -1);
                 foreach (var rows in groups)
                     foreach (int r in rows)
-                        result[r] = values[function.Kind == AnalyticKind.First ? rows[0] : rows[^1]];
+                        result[r] = values[sources[r] = function.Kind == AnalyticKind.First ? rows[0] : rows[^1]];
                 break;
 
             case AnalyticKind.Rank:
@@ -261,7 +273,7 @@ internal static class AnalyticCompute
                 break;
         }
 
-        return new AnalyticVector(result, useDefault);
+        return AnalyticVector.From(result, useDefault, sources);
     }
 
     // ── arguments ───────────────────────────────────────────────────────

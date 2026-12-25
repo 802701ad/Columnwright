@@ -32,8 +32,35 @@ internal static class FormulaHelp
     public static CallContext? FindCall(string text, int caret)
     {
         if (!FormulaSyntax.IsFormula(text)) return null;
-        caret = Math.Clamp(caret, 0, text.Length);
+        var (stack, _) = Scan(text, Math.Clamp(caret, 0, text.Length));
+        for (int k = stack.Count - 1; k >= 0; k--)
+            if (stack[k].Function != null)
+                return new CallContext(stack[k].Function!, stack[k].Argument, stack[k].InBy, stack[k].InOrder);
+        return null;
+    }
 
+    /// <summary>
+    /// Whether the name of a cell can go where the text from <paramref name="start"/> to <paramref name="end"/> is: after
+    /// "=", an operator, "(" or a comma, with nothing right behind it that it would run into. Null if not; otherwise true
+    /// when only a column's name makes sense there, because the call around it goes through the rows by itself.
+    /// </summary>
+    public static bool? FindPick(string text, int start, int end)
+    {
+        if (!FormulaSyntax.IsFormula(text) || start < 1) return null;
+        var (stack, prev) = Scan(text, start);
+        if (prev == Prev.Operand) return null;
+
+        while (end < text.Length && char.IsWhiteSpace(text[end])) end++;
+        if (end < text.Length && !"),+-*/^|?:=<>!".Contains(text[end])) return null;
+
+        // The default of a LAG or LEAD is worked out in its own row, like anything outside.
+        return stack.Any(f => f.Function != null && AnalyticFunctions.TryGet(f.Function, out var function)
+                              && !(function.Kind is AnalyticKind.Lag or AnalyticKind.Lead && f.Argument == 2 && !f.InBy && !f.InOrder));
+    }
+
+    /// <summary>The calls and parentheses open at the caret, and what comes right before it.</summary>
+    private static (List<Frame> Open, Prev Before) Scan(string text, int caret)
+    {
         var stack = new List<Frame>();
         string? pendingName = null; // an identifier that a '(' would turn into a call
         var prev = Prev.Start;
@@ -94,6 +121,11 @@ internal static class FormulaHelp
                     pendingName = null;
                     prev = Prev.Operator;
                 }
+                else if (prev == Prev.Operand && (word.Equals("AND", StringComparison.OrdinalIgnoreCase) || word.Equals("OR", StringComparison.OrdinalIgnoreCase)))
+                {
+                    pendingName = null; // between two operands
+                    prev = Prev.Operator;
+                }
                 else
                 {
                     pendingName = word;
@@ -141,11 +173,7 @@ internal static class FormulaHelp
             }
             i++;
         }
-
-        for (int k = stack.Count - 1; k >= 0; k--)
-            if (stack[k].Function != null)
-                return new CallContext(stack[k].Function!, stack[k].Argument, stack[k].InBy, stack[k].InOrder);
-        return null;
+        return (stack, prev);
     }
 
     /// <summary>

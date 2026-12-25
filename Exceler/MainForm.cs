@@ -159,6 +159,7 @@ namespace Exceler
             _grid.EditingChanged += (_, _) => UpdateStatus();
             _grid.EditTextChanged += (_, _) => UpdateStatus();
             _grid.ColumnContextMenuRequested += Grid_ColumnContextMenuRequested;
+            _grid.HeaderClicked += OnHeaderClicked;
             _grid.RowsChanged += OnGridRowsChanged;
             _grid.GoToRequested += GoToRow;
             _grid.EditRowRequested += (_, _) => EditRowAsText();
@@ -1214,7 +1215,8 @@ namespace Exceler
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;
             if (_hasOpenDocument && _tableTabs.TabCount > 0 && !IsTextViewActive && _grid.IsEditing)
-                help = FormulaHelp.Describe(_grid.EditText, _grid.EditCaret, _grid.Model.EffectiveFunctionDefinitions);
+                help = _grid.PickNote != null ? null
+                    : FormulaHelp.Describe(_grid.EditText, _grid.EditCaret, _grid.Model.EffectiveFunctionDefinitions);
             ShowHelp(help);
         }
 
@@ -1273,7 +1275,11 @@ namespace Exceler
                 : "   [sorted]";
             _position.Text = $"Row {_grid.CurrentRow + 1:N0}, {column}{(_grid.IsEditing ? "   [editing]" : "")}{shown}";
 
-            if (FormulaHint(model) is { } formulaHint)
+            if (_grid.PickNote is { } note)
+                _hint.Text = note;
+            else if (_grid.CanPick)
+                _hint.Text = "Click a cell to use it in the formula, or type a column's name.   Esc: cancel";
+            else if (FormulaHint(model) is { } formulaHint)
                 _hint.Text = formulaHint;
         }
 
@@ -1286,7 +1292,7 @@ namespace Exceler
             string source = model.GetEffectiveSource(row, column).Replace('\n', ' ');
             string? error = model.GetCellError(row, column);
             return error == null
-                ? $"Formula: {source}"
+                ? model.DescribeSources(row, column) is { } reads ? $"{reads}   Formula: {source}" : $"Formula: {source}"
                 : $"{model.GetCell(row, column)}  {error}   (Formula: {source})";
         }
 

@@ -65,6 +65,46 @@ public sealed class RowView
         Apply();
     }
 
+    /// <summary>
+    /// What a click on a column's header does: sorts by it, then the other way round, then not at all. With
+    /// <paramref name="add"/> it does so for this column alone, after the ones already sorted by; otherwise it replaces them.
+    /// </summary>
+    /// <remarks>
+    /// The column that the table goes by has no use for a sort in the same direction, which would look like nothing
+    /// happened, so it only goes back and forth between the table's order and its opposite.
+    /// </remarks>
+    /// <returns>False if there is nothing in the column to sort by.</returns>
+    internal bool ClickSort(int column, bool add)
+    {
+        int at = _sorts.FindIndex(s => s.Column == column);
+        if (at < 0 && Enumerable.Range(0, _model.RowCount).All(row => _model.GetDisplay(row, column).Length == 0)) return false;
+
+        if (add && _sorts.Count > 0)
+        {
+            if (at < 0)
+            {
+                if (_sorts.Count == MaxSortKeys) _sorts.RemoveAt(MaxSortKeys - 1);
+                _sorts.Add((column, false));
+            }
+            else if (!_sorts[at].Descending) _sorts[at] = (column, true);
+            else _sorts.RemoveAt(at);
+            Apply();
+            return true;
+        }
+
+        bool? now = SortDirection(column);
+        bool? next = now switch { null => false, false => true, true => null };
+        if (_model.RowOrder is { By.Count: > 0 } order && _model.ResolveColumn(order.By[0]) == column)
+        {
+            bool shown = order.LastFirst && !order.IsSeparate(order.By[0]);
+            next = _sorts.Count == 0 || now == shown ? !shown : null;
+        }
+        _sorts.Clear();
+        if (next is { } descending) _sorts.Add((column, descending));
+        Apply();
+        return true;
+    }
+
     public void ClearSort()
     {
         _sorts.Clear();

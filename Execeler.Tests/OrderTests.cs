@@ -423,11 +423,11 @@ internal static class OrderTests
         Check("bar: chosen", Told(m), "Order ↑Period [Change]");
 
         m.View.Sort(3, false);
-        Check("bar: sorted", Told(m), "Order ↑Period Sorted for now by ↑Gift to [Clear sort] [Keep this order]");
+        Check("bar: sorted", Told(m), "Calculated by ↑Period Shown by ↑Gift to [Clear sort] [Keep this order]");
         m.View.Sort(1, false);
-        Check("bar: sorted by a result that needs an order", Told(m), "Order ↑Period Sorted for now by ↑Value ↑Gift to [Clear sort]");
+        Check("bar: sorted by a result that needs an order", Told(m), "Calculated by ↑Period Shown by ↑Value ↑Gift to [Clear sort]");
         m.View.Sort(1, true);
-        Check("bar: sorted the other way", Told(m), "Order ↑Period Sorted for now by ↓Value ↑Gift to [Clear sort]");
+        Check("bar: sorted the other way", Told(m), "Calculated by ↑Period Shown by ↓Value ↑Gift to [Clear sort]");
         m.View.Clear();
 
         m.SetCell(0, 0, "Year 9");
@@ -438,6 +438,15 @@ internal static class OrderTests
             "! Order ↑Period [Change] (Rows 1 and 2 have the same Period) [Show]");
         m.DeclareRowOrder(TableOrder.Of("Gift to", "Period") with { Separate = new[] { "Gift to" }, LastFirst = true });
         Check("bar: groups, last first", Told(m, editing: true), "Order per Gift to ↓Period [Change]");
+
+        m = Balance(1, 2, 3);
+        m.DeclareRowOrder(TableOrder.Of("Period") with { LastFirst = true });
+        m.View.Sort(3, false);
+        Check("bar: calculated upwards, whichever way it is shown", Told(m), "Calculated by ↑Period Shown by ↑Gift to [Clear sort] [Keep this order]");
+        m = Sheet("Item,V", "pen,3", "axe,1");
+        m.DeclareRowOrder(TableOrder.Of("Item"));
+        m.View.Sort(1, false);
+        Check("bar: sorted, where no formula minds", Told(m), "Order ↑Item Sorted for now by ↑V [Clear sort] [Keep this order]");
 
         m = Sheet("Item,V", "pen,3", "axe,1", "pen,2");
         Check("bar: only as entered", Told(m), "Order as entered? [Number the rows] [Other]");

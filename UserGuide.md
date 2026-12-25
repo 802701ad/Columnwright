@@ -223,7 +223,7 @@ Exceler asks for the order when you enter a formula that needs it, such as `=LAG
 - some rows are out of place, for example after filling a column (**Put in order** moves them);
 - two rows have the same value in the columns that decide, or one of them is blank. Then nothing says which comes first. Correct it, or add a column to the order.
 
-[Sorting](#sorting-and-filtering) the grid is something else: it changes what you see, not the table. The bar then shows both orders: **Clear sort** goes back to the table's, and **Keep this order** makes what you see the order of the table.
+[Sorting](#sorting-and-filtering) the grid is something else: it changes what you see, not the table. The bar then shows both orders, as **Calculated by** and **Shown by** if formulas depend on the first, and the row numbers turn blue. **Clear sort** goes back to the table's, and **Keep this order** makes what you see the order of the table.
 
 Files made before tables had an order open as they always did. The bar shows a suggestion or "Order not set", and you are asked the next time you save.
 
@@ -300,13 +300,17 @@ A new row starts blank. Columns with a [column formula](#column-formulas-and-def
 
 ### Sorting and filtering
 
-Right-click a column header or cell, or use the **Data** menu.
+**Click a column header** to sort by it, click again for the other direction, and a third time to go back to the [table's order](#the-order-of-the-rows). **Shift+click** another header to add it, for the rows that are equal in the first. The column that the table itself goes by switches straight to the opposite direction and back. A column with nothing in it isn't sorted.
+
+For the rest, right-click a column header or cell, or use the **Data** menu.
 
 - **Sort Ascending / Descending** orders the rows by the column: numbers first, then text, with blank cells always last. Numbers inside text go by value, so `Year 2` comes before `Year 10`. The column sorted by before decides between equal values. **▲** or **▼** marks the column.
 - **Filter...** shows only the rows with the values you leave checked, marked **▽**. The search box narrows the list to values containing what you type, or comparing with it: `>100`, `<=5`, `<>done`. **OK** keeps the checked values that are listed. Filters on several columns combine.
 - **Clear Sort and Filters** shows the whole table again.
 
-Sorting and filtering change only what you see. The rows stay where they are in the table, so row numbers go with their rows, running totals and other functions still follow the [table's order](#the-order-of-the-rows), and nothing changes in the saved file, the Text view or SQL. They are not saved with the file. The bar above the grid shows both orders while the grid is sorted.
+Sorting and filtering change only what you see. The rows stay where they are in the table, so row numbers go with their rows, running totals and other functions still follow the [table's order](#the-order-of-the-rows), and nothing changes in the saved file, the Text view or SQL. They are not saved with the file.
+
+While the grid is sorted or filtered, the **row numbers are blue**. Each stays with its row, so 1, 4, 7, 3 means that you are looking at the rows out of their usual order. To see which row a formula such as `LAG` really reads, select it: [the cell is outlined](#seeing-and-understanding-formulas), wherever it is shown.
 
 Editing a cell doesn't move or hide its row; choose **Reapply Sort and Filter** to do that. Rows you add stay visible. Filling a column and pasting a block go into the rows shown, in the order shown.
 
@@ -497,6 +501,28 @@ A formula refers to **other columns of the same row, by name**. So in the row fo
 - **Blanks** count as 0 in arithmetic and as nothing in text. Text that looks like a number (`"5"`, or a cell containing `5`) works as a number in arithmetic.
 - Numbers are shown with up to 15 significant digits, so `=0.1 + 0.2` shows `0.3`. A cell that just passes a value through shows it unchanged (`007` stays `007`).
 
+### Picking cells instead of typing names
+
+While you type a formula, **click a cell** and Exceler writes what that cell is called. It works wherever a name can go: after `=`, an operator, `(` or a comma. The pointer turns into a cross, and the picked cell gets a dashed outline. Typing in row 5:
+
+| You click | It writes |
+|---|---|
+| A cell in the same row | `Depreciation` |
+| The cell one row up | `LAG(Value)`, the Value of the row before |
+| The cell three rows up | `LAG(Value, 3)` |
+| The cell one row down | `LEAD(Value)`, the Value of the row after |
+| A column header | `Value`. Inside `COLUMN_SUM(` that gives the total of the column |
+
+So for "last year's value minus last year's depreciation", type `=`, click the Value above, type `-`, click the Depreciation above, and press Enter.
+
+- **Clicked the wrong cell?** Click another; it replaces the first until you type something.
+- **The arrow keys pick too**, when you typed the formula from scratch. **F2** switches them between picking cells and moving the caret; when you open an existing formula they move the caret.
+- **A pick is a direction, not an address.** `LAG(Value)` is "the row before" in whichever row the formula stands, so it can be copied down as it is. To use one fixed cell everywhere, such as a tax rate, make it a [named value](#14-values-totals-and-other-table-wide-results).
+- **Before and after go by the [order of the table](#the-order-of-the-rows)**, even when the grid is sorted differently or shows the last rows first. If the order starts over for each account, a row of another account can't be picked.
+- Inside a function that goes through all rows itself, such as `RUNNING_SUM(`, any cell gives just the name of its column.
+
+Anywhere else, clicking a cell finishes the edit as usual.
+
 ### Operators
 
 From loosest to tightest binding:
@@ -583,6 +609,7 @@ Dates are numbers, as in Excel: the count of days since 30 December 1899, so 3 J
 
 - **Colour.** Formula cells are drawn in blue; formula cells that show an error are drawn in red.
 - **ƒ in the header.** A column with at least one formula has a blue **ƒ** in its header (very narrow columns leave it out to keep room for the name). Hover over the header to see how many cells are formulas.
+- **Where the value comes from.** Select a cell whose formula reads another row (`LAG`, `LEAD`, `FIRST`, `LAST`), and the cells it reads get a dashed outline. The status bar names them, even if they are out of sight: `Reads Value and Depreciation of Year 3.`
 - **Status bar.** Select a formula cell and the status bar shows its formula. If it shows an error, the bar gives the error code and an explanation.
 - **Hover tips.** Rest the mouse over a formula cell to see its formula and its result (or the error and why).
 - **Editing.** When you press F2 on a formula cell, you edit the formula as typed, not its result.
@@ -769,6 +796,8 @@ Rows belong to the same group when their keys are equal (numbers by value, text 
 
 "The previous row" and "so far" go by the [order you chose for the table](#the-order-of-the-rows). You say it once, for the table, and the formulas don't mention it. If you haven't, Exceler asks when you enter the first formula that depends on it. If the order starts over for each account, say, then so do these functions, unless the formula has a `BY` of its own.
 
+To see which row it is, select the cell: the row it reads is [outlined](#seeing-and-understanding-formulas). If you sort the grid by something else, or show the last rows first, that need not be the row above.
+
 ### Another order with ORDER BY
 
 Now and then one formula needs a different order from the rest of the table. Add `ORDER BY key`:
@@ -792,7 +821,7 @@ A `LAG` can look at the results of its own column in earlier rows. A value that 
 | Year 2 | `=LAG(Value) - LAG(Depreciation)` | `=Value * 0.2` |
 | Year 3 | *the same formula* | `=Value * 0.2` |
 
-The table goes by Period, and the values are 1000, 800, 640 and so on. They stay with their years if you sort the grid. Enter Year 5 before Year 4, and Year 4 goes to its place and both are worked out again.
+You can write the formula in Year 2 by [clicking the two cells above](#picking-cells-instead-of-typing-names). The table goes by Period, and the values are 1000, 800, 640 and so on. They stay with their years if you sort the grid. Enter Year 5 before Year 4, and Year 4 goes to its place and both are worked out again.
 
 Here the table **must** have an order. Until you choose it, every such cell shows `#CYCLE!`. If some of the `LAG`s have an `ORDER BY`, all that build on each other need the same one. `LEAD` works the same way, from the last row up, but the two can't be mixed in one loop.
 
@@ -1215,6 +1244,8 @@ Undo does not cover changes made in the panel.
 | Shift+Enter | New line in the cell |
 | Tab, Shift+Tab | Finish and move right / left |
 | Esc | Cancel the edit |
+| Click another cell or a header, or use the arrows | [Pick it](#picking-cells-instead-of-typing-names) for the formula, where a name can go |
+| F2 | Switch the arrows between picking cells and moving the caret |
 | Arrows | Move the caret (Up/Down move between lines, or leave the cell from the first/last line) |
 | Home / End, Ctrl+Home / Ctrl+End | Start / end of the line, start / end of the text |
 | Ctrl+Left / Ctrl+Right | Jump by word |
@@ -1229,7 +1260,8 @@ Undo does not cover changes made in the panel.
 | Click a cell | Select it |
 | Double-click a cell | Edit it (in a link cell, choose rows) |
 | Double-click a chip in a link cell | Go to that row |
-| Click a column header | Select the column |
+| Click a column header | Select the column and [sort](#sorting-and-filtering) by it: up, down, off |
+| Shift+click a column header | Sort by that column as well |
 | Right-click a header or cell | Column menu |
 | Drag the fill handle | Copy the cell up or down its column |
 | Double-click the fill handle | Fill the blank cells below |
@@ -1270,7 +1302,7 @@ Undo does not cover changes made in the panel.
 | `#VALUE!` in a column I thought was numbers | One of the inputs is text that isn't a number (like `n/a`). Select the cell: the explanation names the value. Use `IFERROR` to cope. |
 | `#CYCLE!` | Two formulas use each other, or an analytic function uses its own column. The explanation shows the path, or says that the table needs [an order](#the-order-of-the-rows). |
 | A row jumped somewhere else | It went to its place in the [table's order](#the-order-of-the-rows). Change the order in the bar above the grid. |
-| A running total or rank looks wrong | Analytic functions follow the [order of the table](#the-order-of-the-rows), not the sort you see. Check that the bar above the grid has no orange mark. They skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
+| A running total or rank looks wrong | Analytic functions follow the [order of the table](#the-order-of-the-rows), not the sort you see. Select a cell with `LAG` to see which row it reads. Check that the bar above the grid has no orange mark. They skip blanks. Check for text values and for a `BY` key that differs in unexpected ways (for example `East` vs `East ` with a space). |
 | "Could not parse TOML" | The Text view couldn't be read; the message says where. Common causes: a missing closing quote, a `<<EOT` block with no matching `EOT` line, a `[functions]` entry that isn't a definition (`name = "params => expression"`), or a custom function definition with a problem (the message lists each one). |
 | A link shows in red | The row it pointed to has gone, or a name was pasted or imported that matches no row or several. Rest the mouse on it for the reason, then choose again. |
 | A table isn't offered to link to | It needs a column called **Name**. |

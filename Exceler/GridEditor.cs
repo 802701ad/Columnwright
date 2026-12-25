@@ -104,6 +104,16 @@ public sealed class GridEditor : Control
     private Point _fillPoint;      // where the pointer is, for scrolling while it is outside the data area
     private readonly System.Windows.Forms.Timer _fillScroll = new() { Interval = 50 };
 
+    // ── picking a cell for the formula being typed ──────────────────────
+    private readonly record struct PickedCell(int Start, int End, int Row, int Col); // the text it wrote; Row is -1 for a column
+    private PickedCell? _picked;   // the last one, which another pick replaces; null once anything else happens
+    private bool _picking;         // the text is being changed by a pick
+    private bool _arrowsPick;      // arrow keys pick cells rather than move the caret, as when a cell is typed over
+
+    // ── a click on a column header, which counts once the button is let go ──
+    private int _headerPressed = -1;
+    private Point _headerPoint;
+
     // ── header-border resizing ──────────────────────────────────────────
     private ResizeKind _resizeKind = ResizeKind.None;
     private int _resizeIndex, _resizeStartPos, _resizeStartSize;
@@ -138,6 +148,9 @@ public sealed class GridEditor : Control
     /// <summary>The text or caret of the cell being edited changed (raised on every keystroke and caret move while editing).</summary>
     public event EventHandler? EditTextChanged;
     public event EventHandler<ColumnContextMenuEventArgs>? ColumnContextMenuRequested;
+
+    /// <summary>A column's header was clicked; the flag says that Shift was down.</summary>
+    public event Action<int, bool>? HeaderClicked;
 
     /// <summary>Undo was asked for when there is no cell edit left to undo.</summary>
     public event EventHandler? NothingToUndo;
@@ -248,6 +261,12 @@ public sealed class GridEditor : Control
     /// <summary>The caret position in <see cref="EditText"/>.</summary>
     [Browsable(false)] public int EditCaret => _caret;
 
+    /// <summary>What the cell just picked means in the formula, or why it can't be used; null at any other time.</summary>
+    [Browsable(false)] public string? PickNote { get; private set; }
+
+    /// <summary>True when a click on a cell would put its name into the formula being typed.</summary>
+    [Browsable(false)] public bool CanPick => PickPlace(out _, out _) != null;
+
     /// <summary>
     /// Makes a cell current (committing any edit in progress) and scrolls it into view. A changed row that this leaves goes
     /// to its place in the table's order.
@@ -329,8 +348,11 @@ public sealed class GridEditor : Control
         return true;
     }
 
-    /// <summary>Selects a column (and ensures it is visible horizontally), even if the table has 0 rows.</summary>
-    public void SelectColumn(int col)
+    /// <summary>
+    /// Selects a column (and ensures it is visible horizontally), even if the table has 0 rows. With
+    /// <paramref name="toRow"/>, the current row is scrolled into view as well.
+    /// </summary>
+    public void SelectColumn(int col, bool toRow = true)
     {
         CommitEdit();
         if (_model.ColumnCount == 0) return;
@@ -341,7 +363,7 @@ public sealed class GridEditor : Control
         _curRow = row;
         _curCol = col;
 
-        if (_model.RowCount > 0)
+        if (_model.RowCount > 0 && toRow)
         {
             EnsureCellVisible(row, col);
         }
@@ -363,17 +385,22 @@ public sealed class GridEditor : Control
     /// <summary>Does what pressing the key in the grid would do (for menu commands), whether or not a cell is being edited.</summary>
     public void PerformKey(Keys keys) => OnKeyDown(new KeyEventArgs(keys));
 
-    /// <summary>Sorts or filters what is shown, keeping the current cell if its row is still there.</summary>
-    public void ChangeView(Action<RowView> change)
+    /// <summary>
+    /// Sorts or filters what is shown. The current cell goes along with its row if that is still there, or, with
+    /// <paramref name="stay"/>, remains where it is on the screen, so that nothing scrolls.
+    /// </summary>
+    public void ChangeView(Action<RowView> change, bool stay = false)
     {
         CommitEdit();
         CancelFill();
         SettleRow();
+        int position = PositionOf(_curRow);
         change(_model.View);
-        KeepCurrentRowShown();
+        if (stay && position >= 0 && _model.View.Count > 0) _curRow = RowShownAt(Math.Min(position, _model.View.Count - 1));
+        else KeepCurrentRowShown();
         RecalcRows(0);
         UpdateScrollBars();
-        EnsureCellVisible(_curRow, _curCol);
+        if (!stay) EnsureCellVisible(_curRow, _curCol);
         Invalidate();
         CurrentCellChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1161,6 +1188,9 @@ public sealed class GridEditor : Control
                 using var border = new Pen(Focused ? AccentColor : Color.Gray, 2f);
                 g.DrawRectangle(border, cell.X + 1, cell.Y + 1, cell.Width - 3, cell.Height - 3);
             }
+            if (_editing && _picked is { } picked) DrawPicked(g, picked.Row, picked.Col, gridBottom);
+            if (!_editing) // where the current cell gets its values, which needn't be the row above it
+                foreach (var source in _model.SourcesOf(_curRow, _curCol)) DrawPicked(g, source.Row, source.Column, gridBottom);
 
             DrawFill(g);
         }
@@ -1214,7 +1244,7 @@ public sealed class GridEditor : Control
                 if (failed) g.FillRectangle(failBack, 0, y, _rowHeaderW - 1, h - 1);
                 else if (r == _curRow) g.FillRectangle(activeBack, 0, y, _rowHeaderW - 1, h - 1);
                 TextRenderer.DrawText(g, (r + 1).ToString(), headerFont,
-                    new Rectangle(0, y + TopPad, _rowHeaderW - 1, _lineH), failed ? Color.White : HeaderTextColor, RowNumberText);
+                    new Rectangle(0, y + TopPad, _rowHeaderW - 1, _lineH), failed ? Color.White : _model.View.IsActive ? Theme.ViewRowNumber : HeaderTextColor, RowNumberText);
                 g.DrawLine(linePen, 0, y + h - 1, _rowHeaderW - 1, y + h - 1);
             }
         }
@@ -1238,7 +1268,7 @@ public sealed class GridEditor : Control
 
     /// <summary>What goes before a column's name to say it is sorted by or filtered.</summary>
     private string ViewMark(int column) =>
-        (_model.View.SortDirection(column) switch { false => "\u25B2 ", true => "\u25BC ", null => string.Empty }) +
+        string.Concat(_model.View.Sorts.Where(s => s.Column == column).Select(s => s.Descending ? "\u25BC " : "\u25B2 ")) +
         (_model.View.IsColumnFiltered(column) ? "\u25BD " : string.Empty);
 
     private static void DrawException(Graphics g, Rectangle cell)
@@ -1562,6 +1592,15 @@ public sealed class GridEditor : Control
                 else SelectCell(RowFromCurrent(1), _curCol);
                 return true;
 
+            // F2 switches the arrow keys between picking cells and moving the caret.
+            case Keys.F2:
+                _arrowsPick = !_arrowsPick;
+                return true;
+
+            case Keys.Left or Keys.Right or Keys.Up or Keys.Down when !ctrl && !shift && !e.Alt && _arrowsPick && CanPick:
+                PickNeighbour(e.KeyCode);
+                return true;
+
             // These finish the edit (SelectCell commits) and move.
             case Keys.Tab: StepHorizontally(shift ? -1 : 1); return true;
             case Keys.PageUp: SelectCell(RowFromCurrent(-page), _curCol); return true;
@@ -1663,6 +1702,8 @@ public sealed class GridEditor : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        bool wasEditing = _editing;
+        _headerPressed = -1;
         ResetHover();
         CancelFill(); // a second button pressed during a drag abandons it
         Focus();
@@ -1736,7 +1777,12 @@ public sealed class GridEditor : Control
         {
             int headerCol = HitTestColumnHeader(e.Location);
             if (headerCol >= 0)
-                SelectColumn(headerCol);
+            {
+                if (TryPick(-1, headerCol)) return;
+                SelectColumn(headerCol, toRow: false);
+                // Clicking away from a cell being edited only finishes it.
+                if (!wasEditing) (_headerPressed, _headerPoint) = (headerCol, e.Location);
+            }
             else
                 CommitEdit(); // clicked a header or empty space
             return;
@@ -1749,6 +1795,9 @@ public sealed class GridEditor : Control
             _dragSelecting = true;
             return;
         }
+
+        // Click on another cell while a formula waits for a name: use the cell in it.
+        if (TryPick(row, col)) return;
 
         if (e.Clicks >= 2 && _clickMovedRows) (row, col) = (_curRow, _curCol); // the cell that the first click was on
         SelectCell(row, col);
@@ -1798,7 +1847,9 @@ public sealed class GridEditor : Control
 
         Cursor = HitTestBorder(e.Location, out bool overColumn, out _)
             ? (overColumn ? Cursors.SizeWE : Cursors.SizeNS)
-            : HitTestFillHandle(e.Location) ? Cursors.Cross : Cursors.Default;
+            : HitTestFillHandle(e.Location) ? Cursors.Cross
+            : _editing && (HitTestCell(e.Location, out int overRow, out int overCol) ? overRow != _curRow || overCol != _curCol : HitTestColumnHeader(e.Location) >= 0) && CanPick
+                ? Cursors.Cross : Cursors.Default;
 
         UpdateHover(e.Location);
     }
@@ -1808,6 +1859,16 @@ public sealed class GridEditor : Control
         base.OnMouseUp(e);
         _resizeKind = ResizeKind.None;
         _dragSelecting = false;
+
+        if (_headerPressed >= 0 && e.Button == MouseButtons.Left)
+        {
+            // Measured from where it was pressed: selecting the column may have scrolled it from under the pointer.
+            int column = _headerPressed;
+            _headerPressed = -1;
+            if (e.Y >= 0 && e.Y < _headerH && Math.Abs(e.X - _headerPoint.X) <= 2 * SystemInformation.DragSize.Width)
+                HeaderClicked?.Invoke(column, (ModifierKeys & Keys.Shift) == Keys.Shift);
+            return;
+        }
 
         if (_filling && e.Button == MouseButtons.Left)
         {
@@ -2128,6 +2189,7 @@ public sealed class GridEditor : Control
         for (int c = 0; c < _model.ColumnCount; c++)
             if (c != _curCol) other = Math.Max(other, TextLines.CountLines(_model.GetCell(_curRow, c)));
         _editOtherLines = other;
+        _arrowsPick = replace;
 
         SetEditing(true);  // also re-fits the row height to the edit buffer
         AfterCaretMoved();
@@ -2138,6 +2200,8 @@ public sealed class GridEditor : Control
         if (_editing == value) return;
         _editing = value;
         _dragSelecting = false;
+        _picked = null;
+        PickNote = null;
         ResetBlink();
         RefreshRowHeight(_curRow); // an auto-height row grows while editing and settles when done
         EditingChanged?.Invoke(this, EventArgs.Empty);
@@ -2332,10 +2396,85 @@ public sealed class GridEditor : Control
     {
         _desiredCol = _caret - LineStart(_caret);
         EnsureCaretVisible();
-        EnsureCellVisible(_curRow, _curCol);
+        if (!_picking) // which leaves the grid where it is: the user is looking at the cell picked
+        {
+            _picked = null;
+            PickNote = null;
+            EnsureCellVisible(_curRow, _curCol);
+        }
         ResetBlink();
         Invalidate();
         if (_editing) EditTextChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // ── picking cells ───────────────────────────────────────────────────
+
+    /// <summary>
+    /// The part of the text that a pick replaces: the last pick, the selection, or nothing at the caret. Null if no name
+    /// can go there; true if only a column's name can.
+    /// </summary>
+    private bool? PickPlace(out int start, out int end)
+    {
+        (start, end) = _picked is { } last ? (last.Start, last.End) : (SelStart, SelEnd);
+        return _editing ? FormulaHelp.FindPick(_text, start, end) : null;
+    }
+
+    /// <summary>
+    /// Writes what a cell (or a column, when <paramref name="row"/> is -1) is called into the formula being typed. False if
+    /// nothing is being typed that could use it, so that a click there means what it usually does.
+    /// </summary>
+    private bool TryPick(int row, int col)
+    {
+        if (PickPlace(out int start, out int end) is not { } columnOnly) return false;
+
+        var pick = _model.PickFor(_curRow, row, col, columnOnly);
+        if (pick.Text != null)
+        {
+            // Kept apart from a word before it (AND, BY); the space stays when another cell is picked instead.
+            if (FormulaSyntax.IsIdentifierPart(_text[start - 1]))
+            {
+                WriteText(start, start, " ");
+                (start, end) = (start + 1, end + 1);
+            }
+            WriteText(start, end, pick.Text);
+            _picked = new PickedCell(start, _caret, row, col);
+        }
+        PickNote = pick.Note;
+        Invalidate();
+        EditTextChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    private void WriteText(int start, int end, string text)
+    {
+        _picking = true;
+        try { ReplaceRange(start, end, text); }
+        finally { _picking = false; }
+    }
+
+    /// <summary>Picks the next cell in a direction, starting from the one being edited. Back there, the pick is taken out again.</summary>
+    private void PickNeighbour(Keys key)
+    {
+        var (row, col) = _picked is { } last ? (last.Row < 0 ? _curRow : last.Row, last.Col) : (_curRow, _curCol);
+        int position = PositionOf(row) + (key == Keys.Up ? -1 : key == Keys.Down ? 1 : 0);
+        col += key == Keys.Left ? -1 : key == Keys.Right ? 1 : 0;
+        if (position < 0 || position >= _model.View.Count || col < 0 || col >= _model.ColumnCount) return;
+
+        row = RowShownAt(position);
+        if (row != _curRow || col != _curCol) TryPick(row, col);
+        else if (_picked is { } old) ReplaceRange(old.Start, old.End, string.Empty);
+        EnsureCellVisible(row, col);
+    }
+
+    /// <summary>Outlines a cell that a formula refers to, or its whole column when the row is -1.</summary>
+    private void DrawPicked(Graphics g, int row, int col, int gridBottom)
+    {
+        if (row >= 0 && PositionOf(row) < 0) return;
+        var box = CellRect(row >= 0 ? row : _curRow, col);
+        if (row < 0) box = new Rectangle(box.X, _headerH, box.Width, gridBottom - _headerH);
+        using (var back = new SolidBrush(Color.FromArgb(24, AccentColor))) g.FillRectangle(back, box);
+        using var border = new Pen(AccentColor, 2f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
+        g.DrawRectangle(border, box.X + 1, box.Y + 1, box.Width - 3, box.Height - 3);
     }
 
     /// <summary>Scrolls the text inside the cell (whole characters / whole lines) so the caret stays visible.</summary>

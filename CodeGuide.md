@@ -69,6 +69,8 @@ Exceler/                          the application project
 │   ├── TableOrder.cs              record: the order declared for a table
 │   ├── GridModel.TableOrder.cs    keeping rows in that order, numbering them, giving it to the formulas
 │   ├── GridModel.OrderGuess.cs    guessing it from the rows as entered
+│   ├── GridModel.Pick.cs          what a cell clicked on is called in the formula being typed (Qty, LAG(Qty), ...)
+│   ├── GridModel.Sources.cs       which cells of other rows a formula reads, and what to call a row
 │   ├── OrderStatus.cs             what the order bar says and offers
 │   ├── SortKey.cs                 what a cell counts as when ordering; month and weekday names
 │   ├── GridModel.RowOrder.cs      which columns may build on themselves; what goes by table order
@@ -95,7 +97,7 @@ Exceler/                          the application project
 │       ├── FormulaEngine.cs       parse cache + function table
 │       ├── FormulaRewriter.cs     rewrites column names inside formula text (rename)
 │       ├── FunctionCatalog.cs     documentation for every function; "did you mean"
-│       └── FormulaHelp.cs         signature help: which call is the caret in
+│       └── FormulaHelp.cs         signature help: which call is the caret in; where a picked cell can go
 │
 ├── Data/
 │   ├── SqliteTableStore.cs        load / save / snapshot a set of tables as a SQLite file       (~370)
@@ -543,11 +545,13 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Layout and scrolling.** Column left-edges and row tops are precomputed arrays (`_colLeft`, `_rowTop`); `RecalcColumns` / `RecalcRows(first)` refresh them from the model. Row heights come from `GetRowLines` unless set by the user.
 * **Painting.** Only visible rows and columns are drawn. Formula cells use `Theme.FormulaText`, error cells `Theme.ErrorText`; a column with formulas gets an `ƒ` in its header (`GetFormulaCount`).
 * **Selection and editing.** One current cell. The *in-cell editor* is also hand-drawn: `_text`, `_caret`, `_anchor`, scrolling inside the cell, multi-line support. `AfterCaretMoved()` is the single place all text and caret changes funnel through; it raises `EditTextChanged`.
+* **Source cells.** The cells that the selected formula reads in other rows are outlined (`GridModel.SourcesOf`). The rows come from the vectors the results came from (`AnalyticVector.SourceOf`), so the outline can't disagree with the value. This, the "Calculated by / Shown by" of the order bar and the blue row numbers exist because the grid may show the rows in another order than formulas go through them.
+* **Picking cells.** While a formula is typed, a click (`TryPick`) or an arrow key (`PickNeighbour`) writes a cell's name. `FormulaHelp.FindPick` says whether a name can go at the caret, and `GridModel.PickFor` what to write, counting rows as `LAG` does in the declared order. `_picked` remembers the text written, so that the next pick replaces it; any other change of text or caret ends that.
 * **Undo/redo.** Two stacks of `Step`s: cell changes within one row (holding **source** text), a fill down one column (`GridModel.FillTargets` / `SetColumnCells`, which notify once, not per cell), an inserted or deleted row, or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Cleared when the model is swapped and on column-schema changes.
 * **Keeping rows in order.** A changed row is `_looseRow` until the user leaves it, so that it isn't pulled away while being filled in; `SettleRow` then moves it. Whatever changes many rows calls `ArrangeRows`. Undoing leaves rows where they were, and the order bar offers to put them right.
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `GetCellClipboard` returns the remembered source only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
-* **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. The menu commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
+* **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. A click on a header raises `HeaderClicked`, and `RowView.ClickSort` decides what comes next (up, down, off); it leaves the current cell at its place on the screen (`ChangeView` with `stay`), where the menu commands keep it on its row. The commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
 * **Events** the owner uses: `CurrentCellChanged`, `EditingChanged`, `EditTextChanged`, `ColumnContextMenuRequested`.
 
 ### `SheetTabBar`
@@ -655,6 +659,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 | Sample tables | no unintended error cells, spot-checked results |
 | Core additions | every new function's edge cases, `TEXT` number and date formats, date rollover, laziness of `IFS`/`SWITCH`/`CHOOSE` |
 | Macro-style functions | PctOfTotal, SumIf, AvgIf (a function built on two others), literals passed through, redefinition, cycles, run-away nesting refused quickly |
+| Picking cells | where a pick can go, and that what it writes calculates to the cell picked, which is also the one outlined afterwards (random tables and orders) |
 | Table order | arranging, numbering, formulas following it (400 random tables give the same results however they are stored), guessing, the bar's texts, saving, pulls and AI edits |
 | Library | every sample library entry is valid, every example gives its stated result, and sharing: borrow, override, edit, add, break, remove |
 

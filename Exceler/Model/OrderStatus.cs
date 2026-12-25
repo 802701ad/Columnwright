@@ -79,8 +79,11 @@ internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, b
     private static OrderStatus Sorted(GridModel model)
     {
         var sorts = model.View.Sorts;
-        var parts = model.RowOrder is { } order ? Show(order) : new List<OrderPart> { Label("Order not set") };
-        parts.Add(Label("Sorted for now by", apart: true));
+        // Where formulas go by the order, the two are told apart by what they are for. They always count upwards.
+        bool matters = model.RowOrder != null && model.FunctionsGoingByRows().Count > 0;
+        var parts = model.RowOrder is { } order ? Show(matters ? order with { LastFirst = false } : order) : new List<OrderPart> { Label("Order not set") };
+        if (matters) parts[0] = Label("Calculated by");
+        parts.Add(Label(matters ? "Shown by" : "Sorted for now by", apart: true));
         parts.AddRange(sorts.Select(s => new OrderPart(OrderPartKind.Column, model.Columns[s.Column].Header, s.Descending)));
         parts.Add(Link("Clear sort", OrderAction.ClearSort));
         if (sorts.All(s => model.WhyNotOrderBy(s.Column) == null)) parts.Add(Link("Keep this order", OrderAction.UseSort));
@@ -128,7 +131,8 @@ internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, b
     {
         var parts = Show(order);
         parts.Add(Link("Change", OrderAction.Choose));
-        string tip = $"The rows go by {order.Describe()}. Previous rows and running totals follow that.";
+        string tip = $"The rows go by {order.Describe()}. " +
+                     (order.LastFirst ? "Formulas still count upwards, so the row before is the one below." : "Previous rows and running totals follow that.");
         if (editing) return new OrderStatus(parts, tip);
 
         if (model.CountOutOfPlace(order) is var moving && moving > 0)
