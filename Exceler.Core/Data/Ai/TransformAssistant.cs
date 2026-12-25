@@ -9,8 +9,8 @@ namespace Exceler;
 internal sealed record TransformAnswer(string? Query, string? Error);
 
 /// <summary>
-/// Has a language model write an <see cref="ExternalSource.Transform"/>: either through the service
-/// <see cref="SqlAssistant"/> uses, or as a prompt to paste into any assistant. The source's address is never part of it.
+/// Has a language model write an <see cref="ExternalSource.Transform"/>: either through
+/// <see cref="AiClient"/>, or as a prompt to paste into any assistant. The source's address is never part of it.
 /// </summary>
 internal static class TransformAssistant
 {

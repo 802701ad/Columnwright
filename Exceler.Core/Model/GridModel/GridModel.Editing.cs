@@ -1,6 +1,6 @@
 namespace Exceler;
 
-// Operations on several cells or whole rows: batches of edits applied to a copy of a workbook (see Data/AiEdits.cs),
+// Operations on several cells or whole rows: batches of edits applied to a copy of a workbook (see AiEdits.cs),
 // and filling down a column.
 public sealed partial class GridModel
 {

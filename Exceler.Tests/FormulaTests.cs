@@ -73,6 +73,7 @@ public static class FormulaTests
         ValidationAssistantTests.Run(Check);
         ValidationGuessTests.Run(Check);
         RecentFilesTests.Run(Check);
+        GuideTests.Run(Check);
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }
