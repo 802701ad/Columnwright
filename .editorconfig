@@ -1,0 +1,18 @@
+root = true
+
+[*.{cs,csproj,slnx,md}]
+end_of_line = crlf
+indent_style = space
+trim_trailing_whitespace = true
+
+[*.cs]
+indent_size = 4
+# Every file is in the namespace Exceler, whatever its folder.
+dotnet_style_namespace_match_folder = false
+
+[*.csproj]
+indent_size = 2
+
+[*.md]
+# Two spaces at the end of a line are a line break.
+trim_trailing_whitespace = false
