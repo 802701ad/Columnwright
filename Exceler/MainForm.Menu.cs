@@ -46,36 +46,45 @@ namespace Exceler
                 Item("Select &All", () => EditCommand(Keys.Control | Keys.A, _textEditor.SelectAll), "Ctrl+A", HasColumn),
                 new ToolStripSeparator(),
                 Item("&Find...", OpenFind, "Ctrl+F", HasColumn),
-                Item("Find &Next", () => FindNext(forward: true), "F3", HasColumn));
+                Item("Find &Next", () => FindNext(forward: true), "F3", HasColumn),
+                Item("R&eplace...", OpenReplace, "Ctrl+H", HasColumn));
 
-            var deleteRows = Item("De&lete Row", DeleteRow, "Ctrl+-", OnRow);
             var table = DropDown("&Table",
                 Item("&New Table", CreateNewTable, enabled: Open),
-                Item("&Rename Table...", () => _tableTabs.BeginRename(_tableTabs.SelectedIndex), enabled: HasTable),
+                Item("&Rename Table", () => _tableTabs.BeginRename(_tableTabs.SelectedIndex), enabled: HasTable),
                 Item("&Delete Table", () => DeleteTable(_tableTabs.SelectedIndex), enabled: HasTable),
                 new ToolStripSeparator(),
-                Item("Insert Row Abo&ve", InsertRowAbove, "Ctrl+Shift+Enter", OnRow),
-                Item("Insert Row Belo&w", InsertRowBelow, "Ctrl+Enter", OnRow),
-                Item("Add Row at &End", AddRowAtEnd, enabled: InGrid),
-                Item("Edit Row as Te&xt...", EditRowAsText, "Shift+F2", OnRow),
-                Item("New Row a&s Text...", NewRowAsText, enabled: InGrid),
-                deleteRows,
+                Item("Row &Order...", ChooseOrder, enabled: HasColumn),
+                Item("&External Source...", PromptExternalSource, enabled: HasTable),
                 new ToolStripSeparator(),
-                Item("&Add Column...",() => PromptAndInsertColumn(int.MaxValue, "Add Column"), enabled: HasTable),
+                Item("Add &Value...", AddValue, enabled: HasTable),
+                Item("Add &Function...", AddFunction, enabled: HasTable),
+                Item("Add Val&idation...", AddValidation, enabled: HasTable),
+                Item("&Suggest Validations with AI...", SuggestValidations, enabled: HasTable));
+
+            var deleteRows = Item("&Delete Row", DeleteRow, "Ctrl+-", OnRow);
+            var row = DropDown("&Row",
+                Item("Insert Row &Above", InsertRowAbove, "Ctrl+Shift+Enter", OnRow),
+                Item("Insert Row &Below", InsertRowBelow, "Ctrl+Enter", OnRow),
+                Item("Add Row at &End", AddRowAtEnd, enabled: InGrid),
+                new ToolStripSeparator(),
+                Item("Edit Row as &Text...", EditRowAsText, "Shift+F2", OnRow),
+                Item("&New Row as Text...", NewRowAsText, enabled: InGrid),
+                new ToolStripSeparator(),
+                deleteRows);
+            row.DropDownOpening += (_, _) => deleteRows.Text = DeleteRowsText("&Delete Row", "&Delete {0} Rows");
+
+            var column = DropDown("&Column",
                 Item("Insert Column &Before...", () => PromptAndInsertColumn(_grid.CurrentColumn, "Insert Column Before"), enabled: InGrid),
                 Item("Insert Column A&fter...", () => PromptAndInsertColumn(_grid.CurrentColumn + 1, "Insert Column After"), enabled: InGrid),
-                Item("Column Settin&gs...", () => PromptColumnSettings(_grid.CurrentColumn), enabled: InGrid),
-                Item("Row &Order...", ChooseOrder, enabled: HasColumn),
-                Item("External Sourc&e...", PromptExternalSource, enabled: HasTable),
+                Item("&Add Column...", () => PromptAndInsertColumn(int.MaxValue, "Add Column"), enabled: HasTable),
+                new ToolStripSeparator(),
+                Item("&Rename Column", () => _grid.BeginRename(_grid.CurrentColumn), enabled: InGrid),
+                Item("Column &Settings...", () => PromptColumnSettings(_grid.CurrentColumn), enabled: InGrid),
                 Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
-                Item("Add &Value...", AddValue, enabled: HasTable),
-                Item("Add F&unction...", AddFunction, enabled: HasTable),
-                Item("Add Val&idation...", AddValidation, enabled: HasTable),
-                Item("Suggest Validations wit&h AI...", SuggestValidations, enabled: HasTable),
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
-                Item("Delete &Column", () => DeleteColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
-            table.DropDownOpening += (_, _) => deleteRows.Text = DeleteRowsText("De&lete Row", "De&lete {0} Rows");
+                Item("&Delete Column", () => DeleteColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
 
             var data = DropDown("&Data",
                 Item("Sort &Ascending", () => SortColumn(_grid.CurrentColumn, false), enabled: InGrid),
@@ -107,7 +116,7 @@ namespace Exceler
                 Item("&User Guide", ShowUserGuide, "F1"));
 
             var menu = new MenuStrip { Dock = DockStyle.Top };
-            menu.Items.AddRange(new ToolStripItem[] { file, edit, table, data, view, help });
+            menu.Items.AddRange(new ToolStripItem[] { file, edit, table, row, column, data, view, help });
             return menu;
         }
 

@@ -56,9 +56,10 @@ Exceler/                          the application project
 ├── SheetTabBar.cs                 the table tabs along the bottom                               (~770)
 ├── SqlQueryDialog.cs              "Query with SQL" window                                          (~420)
 ├── InputDialog.cs                 small prompt dialog with validation
+├── GridEditor.Rename.cs           renaming a column in its header
 ├── GridEditor.Bar.cs              what the formula bar needs of the grid
 ├── MainForm.FormulaBar.cs         the formula bar, and its link about the column's formula
-├── MainForm.Find.cs               Ctrl+F in both views
+├── MainForm.Find.cs               Ctrl+F and Ctrl+H in both views
 ├── MainForm.Order.cs              the order bar: choosing a table's order, asking for it, arranging before a save
 ├── OrderDialog.cs                 choosing one table's order; SaveOrdersDialog lists the tables without one
 ├── MainForm.Rows.cs               inserting rows, and editing a row as text
@@ -79,7 +80,7 @@ Exceler/                          the application project
 │   ├── OrderStatus.cs             what the order bar says and offers
 │   ├── SortKey.cs                 what a cell counts as when ordering; month and weekday names
 │   ├── GridModel.RowOrder.cs      which columns may build on themselves; what goes by table order
-│   ├── Finder.cs                  what Ctrl+F finds in a table or in text
+│   ├── Finder.cs                  what Ctrl+F finds in a table or in text, and what Ctrl+H may change
 │   ├── GridColumn.cs              record: header + width + format
 │   │   ├── ColumnFormat.cs            how a column is shown, and how typed dates are read
 │   ├── TextWrap.cs                the lines of the formula bar, and finding a place in them
@@ -547,7 +548,7 @@ The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* view
 
 * `CurrentModel` is the selected table tab's `Tag`. Models are attached to `MainForm` through `AttachModel` / `DetachModel` (subscribing `CellChanged` to mark the document dirty and refresh the status).
 * `CommitActiveViewToModel`, `TryCommitAndGetActiveModel` and `SyncTextToModelIfDirty` make sure whichever view is active is flushed to the model before operations that need it (save, add column, run SQL).
-* Column commands (`PromptAndInsertColumn`, `PromptAndRenameColumn`, `DropColumn`) validate names, then call the model inside `RunReversibly`. `DropColumn` warns about formulas that refer to the column.
+* Column commands (`PromptAndInsertColumn`, `RenameColumn`, `PromptColumnSettings`, `DeleteColumn`) validate names, then call the model inside `RunReversibly`. `DeleteColumn` warns about formulas that refer to the column.
 * **The order of a table** (`MainForm.Order.cs`). `UpdateOrderBar` shows `OrderStatus.Of(model)` in the `OrderBar` above the grid: a row of `OrderPart`s (labels, columns with an arrow, notes, links), kept short because it is always in sight; sentences go in the tip. `AskForOrder` opens the `OrderDialog` once per table when a formula that goes by the rows is entered; `PutTablesInOrder` asks for the rest before a save. Once the order is settled the same bar suggests validations (see [Validations](#validations)). Another program's own file, saved in place, is left alone. Declaring goes through `RunReversibly`.
 * **Status bar.** `UpdateStatusText` sets the position and hint (for a formula cell, its error or the rows it reads; the formula is in the formula bar). `UpdateStatus` additionally asks `FormulaHelp.Describe` while a cell is being edited and shows the result with `ShowHelp`: three adjacent labels (before / **active** / after) because one label can't mix fonts.
 
@@ -569,6 +570,9 @@ A custom control that draws everything itself, so it can handle large tables, mu
 * **Clipboard.** `CopyCell` puts the *display* on the clipboard for other programs, and remembers the *source* together with the clipboard's change counter (`GetClipboardSequenceNumber`). `CopyBlock` does the same for several cells, which other programs get from `DelimitedText.Write`. `Paste` uses what it remembers only if nothing else was copied since, so pasting a formula into another cell of the grid keeps it a formula.
 * **Hover tips.** A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
 * **Find** (`MainForm.Find.cs`, `UI/FindBar.cs`). `Model/Finder.cs` does the searching. It gives sorted lists of *places*, numbers in the order things are gone through: position × columns + column in a table, the character in text. So `Finder.Step` serves both views. `UpdateStatus` calls `RefreshFind`, which costs nothing while the bar is closed; results are kept per table until `GridModel.ShownStamp` changes. The grid asks `Finder.Matches` for each cell it paints (`GridEditor.Highlighted`) rather than looking in the list.
+* **Replace.** `Finder.Replaced` gives a cell's new text, or null if the text was not typed there; `Finder.ComesFrom` names what it comes from instead. `GridModel.ReplaceIn` changes many cells and notifies once, and the grid records it as one `Pasted` step. What was left alone is counted after replacing, because results of formulas follow the change. In the Text view it uses `TextBox.Paste`, which Ctrl+Z can take back.
+* **Renaming in the header** (`GridEditor.Rename.cs`). A `TextBox` over the header, finished by `CommitEdit` like a cell, so that saving can't miss it. The first click of a double-click has already sorted; `HeaderClickTakenBack` puts back the view kept from before it, so that a single click need not wait.
+* **Alt.** Windows goes to the menu bar when Alt is let go after a key it was not told of, so the grid swallows that key-up if it handled a key with Alt (`_altUsed`).
 * **Sorting and filtering.** `GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. A click on a header raises `HeaderClicked`, and `RowView.ClickSort` decides what comes next (up, down, off); it leaves the current cell at its place on the screen (`ChangeView` with `stay`), where the menu commands keep it on its row. The commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
 * **Events** the owner uses: `CurrentCellChanged`, `SelectionChanged`, `EditingChanged`, `EditTextChanged`, `ColumnContextMenuRequested`.
 

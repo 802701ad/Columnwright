@@ -3,6 +3,8 @@ namespace Exceler
     // Sorting and filtering what the grid shows. The table itself is not changed, so none of this marks it unsaved.
     public partial class MainForm
     {
+        private RowView? _viewBeforeClick; // how the rows showed before the last click on a header
+
         private void SortColumn(int column, bool descending)
         {
             ChangeView(column, view => view.Sort(column, descending));
@@ -12,8 +14,20 @@ namespace Exceler
         /// <summary>Sorts by the column clicked on, the other way round, or no more (see <see cref="RowView.ClickSort"/>).</summary>
         private void OnHeaderClicked(int column, bool add)
         {
+            if (CurrentModel is { } model)
+            {
+                _viewBeforeClick = new RowView(model);
+                _viewBeforeClick.CopyFrom(model.View);
+            }
             ChangeView(column, view => view.ClickSort(column, add), stay: true);
             NoteSort();
+        }
+
+        /// <summary>The click was the start of a double-click, to rename the column, so the rows go back to how they were.</summary>
+        private void TakeBackHeaderClick()
+        {
+            if (_viewBeforeClick is { } before) ChangeView(_grid.CurrentColumn, view => view.CopyFrom(before), stay: true);
+            _viewBeforeClick = null;
         }
 
         private void NoteSort()

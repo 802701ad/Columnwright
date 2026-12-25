@@ -27,6 +27,31 @@ internal static class Finder
                model.GetCell(row, column).Contains(what, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// What a cell holds once the text is replaced in it, everywhere it is, or null if it isn't there to be replaced. Only
+    /// what was typed into a cell is changed: see <see cref="ComesFrom"/>.
+    /// </summary>
+    public static string? Replaced(GridModel model, int row, int column, string what, string with)
+    {
+        if (what.Length == 0 || ComesFrom(model, row, column, what) != null) return null;
+        string source = model.GetSource(row, column);
+        return source.Contains(what, StringComparison.OrdinalIgnoreCase)
+            ? source.Replace(what, with, StringComparison.OrdinalIgnoreCase)
+            : null;
+    }
+
+    /// <summary>
+    /// What a cell with the text has it from, if it wasn't typed there: a formula, a link and so on. Null if it was. Then
+    /// replacing it would change something else than what is seen.
+    /// </summary>
+    public static string? ComesFrom(GridModel model, int row, int column, string what) =>
+        model.IsFormula(row, column) ? "formulas"
+        : model.IsChips(column) ? "links"
+        : column == model.IdColumn ? "IDs"
+        : column == model.RowNumberColumn ? "row numbers"
+        : !model.GetSource(row, column).Contains(what, StringComparison.OrdinalIgnoreCase) ? "column formats"
+        : null;
+
     /// <summary>The place of a cell, by the position at which its row shows.</summary>
     public static long Place(GridModel model, int position, int column) => (long)position * model.ColumnCount + column;
 

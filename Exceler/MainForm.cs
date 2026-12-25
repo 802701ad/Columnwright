@@ -166,6 +166,8 @@ namespace Exceler
             _grid.EditTextChanged += (_, _) => UpdateStatus();
             _grid.ColumnContextMenuRequested += Grid_ColumnContextMenuRequested;
             _grid.HeaderClicked += OnHeaderClicked;
+            _grid.HeaderClickTakenBack += TakeBackHeaderClick;
+            _grid.RenameColumn = RenameColumn;
             _grid.RowsChanged += OnGridRowsChanged;
             _grid.GoToRequested += GoToRow;
             _grid.EditRowRequested += (_, _) => EditRowAsText();
@@ -222,6 +224,9 @@ namespace Exceler
                     return true;
                 case Keys.Control | Keys.F:
                     OpenFind();
+                    return true;
+                case Keys.Control | Keys.H:
+                    OpenReplace();
                     return true;
                 case Keys.F3:
                 case Keys.Shift | Keys.F3:
@@ -699,6 +704,26 @@ namespace Exceler
             if (choice.Formula != before.Formula) AskForOrder(model, model.Columns[columnIndex].Formula);
         }
 
+        /// <summary>Gives a column the name typed in its header. False if it can't have it, once the user has been told why.</summary>
+        private bool RenameColumn(int column, string name)
+        {
+            if (CurrentModel is not { } model || column >= model.ColumnCount) return true;
+            var before = model.Columns[column];
+            string? error = ValidateColumnName(model, name, existingIndex: column);
+            if (error == null && model.IsChips(column) && (GridModel.IsNameColumn(name) || RowIds.IsIdColumn(name)))
+                error = "The Name and ID columns can't be links.";
+            if (error == null && RowIds.IsIdColumn(name) &&
+                (before.Formula != null || before.Default is { } start && !FormulaSyntax.IsFormula(start)))
+                error = "The ID column can't follow a formula or start with fixed text.";
+            if (error != null)
+            {
+                MessageBox.Show(this, error, "Rename column", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            RunReversibly($"rename column \"{before.Header}\"", () => model.RenameColumn(column, name));
+            return true;
+        }
+
         /// <summary>Adds, to the table just linked to, the column listing the rows that link there.</summary>
         private void AddOtherEnd(GridModel model, ColumnChoice choice)
         {
@@ -812,6 +837,7 @@ namespace Exceler
                     (_, _) => PromptAndInsertColumn(col + 1, "Insert Column After")));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Add Column...", null,
                     (_, _) => PromptAndInsertColumn(model.ColumnCount, "Add Column")));
+                _gridContextMenu.Items.Add(new ToolStripMenuItem("Rename Column", null, (_, _) => _grid.BeginRename(col)));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Column Settings...", null,
                     (_, _) => PromptColumnSettings(col)));
                 if (e.RowIndex >= 0 && e.RowIndex < model.RowCount)

@@ -97,6 +97,22 @@ public sealed partial class GridModel
         return changes;
     }
 
+    /// <summary>Replaces text in cells, given as places (see <see cref="Finder"/>), as one change.</summary>
+    internal List<CellChange> ReplaceIn(IEnumerable<long> places, string what, string with)
+    {
+        var changes = new List<CellChange>();
+        // All of them are worked out first: whether a cell can be changed may depend on the others.
+        var cells = places.Select(p => Finder.CellAt(this, p)).Select(c => (c.Row, c.Column, Text: Finder.Replaced(this, c.Row, c.Column, what, with))).ToList();
+        foreach (var (row, column, text) in cells)
+        {
+            if (text == null) continue;
+            string stored = _columns[column].Format is { } format ? format.ToStored(text, CultureInfo.CurrentCulture) : text;
+            Write(this, row, column, NormalizeCell(row, column, stored), changes);
+        }
+        Announce(changes);
+        return changes;
+    }
+
     private static IEnumerable<int> EveryNth(IReadOnlyList<int> rows, int from, int step)
     {
         for (int i = from; i < rows.Count; i += step) yield return rows[i];

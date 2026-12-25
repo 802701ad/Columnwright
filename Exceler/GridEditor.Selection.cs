@@ -322,6 +322,25 @@ public sealed partial class GridEditor
         else FillRows(RowsAt(b.Top, b.Top), RowsAt(b.Top + 1, b.Bottom), b, blanksOnly: false);
     }
 
+    /// <summary>Puts text in the current cell, as if it had been typed.</summary>
+    internal void SetCurrentCell(string text)
+    {
+        CommitEdit();
+        if (_curRow < _model.RowCount && _curCol < _model.ColumnCount) ApplyEdit(_curRow, _curCol, text);
+    }
+
+    /// <summary>Replaces text in the cells at these places, as one undoable step. Returns how many changed.</summary>
+    internal int ReplaceIn(IEnumerable<long> places, string what, string with)
+    {
+        CommitEdit();
+        var changes = _model.ReplaceIn(places, what, with);
+        if (changes.Count == 0) return 0;
+        Record(new Step(changes[0].Row, changes[0].Column, Array.Empty<CellEdit>(), null, Pasted: changes.ToArray()));
+        ArrangeRows(withLastStep: true);
+        CurrentCellChanged?.Invoke(this, EventArgs.Empty);
+        return changes.Count;
+    }
+
     private void FillRows(int[] source, int[] through, Block selected, bool blanksOnly)
     {
         var changes = _model.FillCells(source, through, selected.Left, selected.Right, blanksOnly);

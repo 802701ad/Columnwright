@@ -65,7 +65,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────┐
-│ File  Edit  Table  Data  View  Help     ▶ Run SQL (F9)                             │  menu bar
+│ File  Edit  Table  Row  Column  Data  View  Help     ▶ Run SQL (F9)                │  menu bar
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ [ Grid ]  [ Text ]                                                                 │  view tabs
 │ Order  ↑ Item   Change                                                             │  order bar
@@ -83,7 +83,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Menu bar.** **File** (including *New from Samples*), **Edit** (undo, redo, cut, copy, paste, clear), **Table** (tables and columns), **Data** (Run SQL, query with SQL) and **View** (Grid, Text).
+- **Menu bar.** **File** (including *New from Samples*), **Edit** (undo, copy and paste, find and replace), **Table** (the table as a whole), **Row** and **Column** (the ones selected), **Data** (Run SQL, query with SQL) and **View** (Grid, Text).
 - **Run SQL button.** At the end of the menu bar. It runs the `SQL()` formulas, as **F9** does, and is greyed out when the file has none.
 - **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
 - **Order bar (above the grid).** Shows the columns that decide which row of the table comes first, or asks. Rest the pointer on it for a whole sentence. See [The order of the rows](#the-order-of-the-rows).
@@ -258,6 +258,17 @@ Press **Ctrl+F** (or **Edit → Find...**) and type. A bar opens above the table
 - The random IDs in the [ID column](#the-id-column) are found only by eight characters or more. Otherwise every short number would turn up in them.
 - In the Text view, Find goes through the text of the selected table.
 
+**Replacing.** Press **Ctrl+H** (or **Edit → Replace...**) for a second line, with the text to put in its place. Leave it blank to take the text out.
+
+| To do this | Press |
+|---|---|
+| Replace the current match and go to the next | **Enter** in the second box, or **Replace** |
+| Replace all of them, in the rows shown | **Ctrl+Alt+Enter**, or **Replace All**. One **Ctrl+Z** takes it back. |
+
+- In the grid, Replace changes only **what was typed into a cell**. A formula's result, a linked row's name, an ID, a row number or a currency sign comes from somewhere else, so those cells stay, and the status bar counts them. Change the name in its own table, and every link shows it.
+- Replace All works on the selected table. To go on in another, click the count of matches there.
+- In the Text view it replaces anything in the text, formulas included.
+
 ### Selecting several cells
 
 | To select | Do this |
@@ -279,7 +290,7 @@ In a sorted or filtered table you select what you see. Rows that a filter hides 
 
 - **Type** to replace the cell's content, **F2** to edit it in place, or **double-click** it.
 - **Enter** finishes and moves down. **Tab** finishes and moves right. **Esc** cancels the edit.
-- **Shift+Enter** starts a new line inside the cell, so cells can hold several lines. The row grows to fit.
+- **Alt+Enter** (or **Shift+Enter**) starts a new line inside the cell, so cells can hold several lines. The row grows to fit.
 - **Delete** or **Backspace** clears the selected cells (when you are not editing). In a selection of several, IDs and "rows that link here" lists stay as they are. A cell that follows its column's formula has nothing to clear, and the status bar says so.
 - While editing, the usual text keys work: arrows, Home/End (start or end of the line), Ctrl+Home/End (start or end of the text), Ctrl+arrows (by word), Shift to select, Ctrl+A to select all, Ctrl+Backspace / Ctrl+Delete to delete a word.
 
@@ -329,10 +340,10 @@ If the change was in another table, Exceler goes there to show you. Changes to c
 |---|---|
 | Insert a row below the current one | **Ctrl+Enter** |
 | Insert a row above the current one | **Ctrl+Shift+Enter** |
-| Add a row (it goes to its [place](#the-order-of-the-rows) when you leave it) | **Tab** from the last cell of the last row, or **Table → Add Row at End** |
-| Edit the current row as text | **Shift+F2**, or **Table → Edit Row as Text...** |
-| Write a new row as text | **Table → New Row as Text...** (inserted below the current row) |
-| Delete the current row, or all the selected ones | **Ctrl+-**, or **Table → Delete Row** |
+| Add a row (it goes to its [place](#the-order-of-the-rows) when you leave it) | **Tab** from the last cell of the last row, or **Row → Add Row at End** |
+| Edit the current row as text | **Shift+F2**, or **Row → Edit Row as Text...** |
+| Write a new row as text | **Row → New Row as Text...** (inserted below the current row) |
+| Delete the current row, or all the selected ones | **Ctrl+-**, or **Row → Delete Row** |
 
 The same commands are on the right-click menu of a cell or a row number. **Ctrl+Z** takes an added row out again, or brings a deleted one back.
 
@@ -362,14 +373,15 @@ Editing a cell doesn't move or hide its row; choose **Reapply Sort and Filter** 
 
 ## 6. Columns
 
-Right-click a column header (or any cell) for the column menu, or use the **Table** menu, which acts on the column of the selected cell.
+Right-click a column header (or any cell) for the column menu, or use the **Column** menu, which acts on the column of the selected cell.
 
 | To do this | Use |
 |---|---|
-| Add a column at the end | **Table → Add Column...**, or right-click → **Add Column...** |
+| Add a column at the end | **Column → Add Column...**, or right-click → **Add Column...** |
 | Insert a column next to another | Right-click → **Insert Column Before...** / **Insert Column After...** |
-| Rename a column, or change how it works | Right-click → **Column Settings...** |
-| Delete a column | **Table → Delete Column**, or right-click → **Delete Column "name"** |
+| Rename a column | **Double-click its header** and type. **Enter** finishes, **Tab** goes on to the next column's name, **Esc** cancels |
+| Change how a column works | Right-click → **Column Settings...** |
+| Delete a column | **Column → Delete Column**, or right-click → **Delete Column "name"** |
 | Return a cell to its column's formula | Right-click → **Use Column Formula**, or press Delete |
 
 Column names must not be empty and must be unique within the table (capital letters don't count: `Qty` and `qty` are the same name). A table must keep at least one column.
@@ -429,7 +441,7 @@ To link a column to a table, open **Column Settings...**, set **Shown as** to **
 
 #### Turning names you have typed into a table
 
-If a column already holds names typed by hand (a `Customer` column with "Acme" in many rows), right-click it and choose **Make a Table from This Column...** (also in the **Table** menu).
+If a column already holds names typed by hand (a `Customer` column with "Acme" in many rows), right-click it and choose **Make a Table from This Column...** (also in the **Column** menu).
 
 - A list shows every spelling, how many rows use it, and the name it will get. Spellings that differ only in capitals are already one. Those that differ in punctuation or an ending such as "Ltd" or "Inc" are highlighted and given the same name; check them, and change any name to merge or separate rows.
 - The new table has one row per name, the column becomes a link to it, and the new table lists the rows that link to each name.
@@ -1239,7 +1251,7 @@ They are listed on the **Values** tab of the panel on the right of the window. C
 
 | To do this | Do this |
 |---|---|
-| Total a column | Right-click the column → **Total This Column** (also in the **Table** menu) |
+| Total a column | Right-click the column → **Total This Column** (also in the **Column** menu) |
 | Add a value | **Add...** in the panel, or **Table → Add Value...** |
 | Change or rename one | Double-click it, or select it and choose **Edit...** (or press Enter) |
 | Delete one | Select it and choose **Delete** (or press Delete) |
@@ -1300,7 +1312,7 @@ Total = "Subtotal * (1 + TaxRate)"
 | Ctrl+N / Ctrl+O | New / Open |
 | Ctrl+S / Ctrl+Shift+S | Save / Save As |
 | Ctrl+W | Close file |
-| Ctrl+F | [Find](#finding-something) |
+| Ctrl+F / Ctrl+H | [Find / Replace](#finding-something) |
 | F3 / Shift+F3 | Next / previous match |
 | Ctrl+Page Up / Ctrl+Page Down | Previous / next table |
 | F4 | Show or hide the panel of values, functions and validations |
@@ -1328,7 +1340,7 @@ Total = "Subtotal * (1 + TaxRate)"
 | Keys | Action |
 |---|---|
 | Enter | Finish and move down |
-| Shift+Enter | New line in the cell |
+| Alt+Enter, or Shift+Enter | New line in the cell |
 | Tab, Shift+Tab | Finish and move right / left |
 | Esc | Cancel the edit |
 | Click another cell or a header, or use the arrows | [Pick it](#picking-cells-instead-of-typing-names) for the formula, where a name can go |
@@ -1351,6 +1363,7 @@ Total = "Subtotal * (1 + TaxRate)"
 | Double-click a chip in a link cell | Go to that row |
 | Click a column header | Select the column and [sort](#sorting-and-filtering) by it: up, down, off |
 | Shift+click a column header | Sort by that column as well |
+| Double-click a column header | Rename the column |
 | Right-click a header or cell | Column menu |
 | Drag the fill handle | Copy the selected cells up or down |
 | Double-click the fill handle | Fill the blank cells below |

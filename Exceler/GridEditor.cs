@@ -114,6 +114,8 @@ public sealed partial class GridEditor : Control
     // ── a click on a column header, which counts once the button is let go ──
     private int _headerPressed = -1;
     private Point _headerPoint;
+    private bool _altUsed;         // Alt is down, and was for a key that the grid has handled
+    private bool _headerClicked;   // the last press ended in such a click, which a second one makes a double-click
 
     // ── header-border resizing ──────────────────────────────────────────
     private ResizeKind _resizeKind = ResizeKind.None;
@@ -183,6 +185,9 @@ public sealed partial class GridEditor : Control
     /// <summary>A column's header was clicked; the flag says that Shift was down.</summary>
     public event Action<int, bool>? HeaderClicked;
 
+    /// <summary>The click just reported was the first half of a double-click, which means something else.</summary>
+    public event Action? HeaderClickTakenBack;
+
     /// <summary>Undo was asked for when there is no cell edit left to undo.</summary>
     public event EventHandler? NothingToUndo;
 
@@ -229,7 +234,11 @@ public sealed partial class GridEditor : Control
         ForeColor = Theme.Text;
 
         _vBar.ValueChanged += (_, _) => Invalidate();
-        _hBar.ValueChanged += (_, _) => Invalidate();
+        _hBar.ValueChanged += (_, _) =>
+        {
+            Invalidate();
+            PlaceRenameBox(_renaming);
+        };
         Controls.Add(_vBar);
         Controls.Add(_hBar);
 
@@ -504,6 +513,7 @@ public sealed partial class GridEditor : Control
 
     public void CommitEdit()
     {
+        CommitRename();
         if (!_editing) return;
         ApplyEdit(_curRow, _curCol, _text);
         SetEditing(false);
@@ -512,6 +522,7 @@ public sealed partial class GridEditor : Control
 
     public void CancelEdit()
     {
+        CancelRename();
         if (!_editing) return;
         SetEditing(false);
         Invalidate();
@@ -1617,6 +1628,7 @@ public sealed partial class GridEditor : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Menu) _altUsed = false;
         if (e.Handled) return;
 
         if (_filling) // Esc abandons the drag; other keys wait until it is over
@@ -1630,9 +1642,19 @@ public sealed partial class GridEditor : Control
         bool handled = _editing ? HandleEditKey(e) : HandleNavigationKey(e);
         if (handled)
         {
+            _altUsed |= e.Alt;
             e.Handled = true;
             e.SuppressKeyPress = true;
         }
+    }
+
+    // Windows isn't told of a key that was handled here, so it would take Alt+Enter for Alt alone and go to the menu bar.
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+        if (e.KeyCode != Keys.Menu || !_altUsed) return;
+        _altUsed = false;
+        e.Handled = true;
     }
 
     // Typed characters arrive here (after KeyDown). Control keys are filtered out.
@@ -1732,9 +1754,9 @@ public sealed partial class GridEditor : Control
                 EditRowRequested?.Invoke(this, EventArgs.Empty);
                 return true;
 
-            // Shift+Enter starts a new line; plain Enter finishes the edit and moves down.
+            // Alt+Enter starts a new line, as in Excel, and so does Shift+Enter; plain Enter finishes the edit and moves down.
             case Keys.Enter:
-                if (shift) ReplaceRange(SelStart, SelEnd, "\n");
+                if (shift || e.Alt) ReplaceRange(SelStart, SelEnd, "\n");
                 else if (!StepInBlock(1, across: false)) SelectCell(RowFromCurrent(1), _curCol);
                 return true;
 
@@ -1853,8 +1875,9 @@ public sealed partial class GridEditor : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        bool wasEditing = _editing;
+        bool wasEditing = _editing, headerClicked = _headerClicked;
         _headerPressed = -1;
+        _headerClicked = false;
         ResetHover();
         CancelFill(); // a second button pressed during a drag abandons it
         EndBlockDrag();
@@ -1935,6 +1958,14 @@ public sealed partial class GridEditor : Control
             if (headerCol >= 0)
             {
                 if (TryPick(-1, headerCol)) return;
+                if (e.Clicks == 2 && !ShiftDown)
+                {
+                    // The first click may have scrolled its column from under the pointer.
+                    if (headerClicked) headerCol = _curCol;
+                    if (headerClicked) HeaderClickTakenBack?.Invoke();
+                    BeginRename(headerCol);
+                    return;
+                }
                 SelectColumn(headerCol, toRow: false);
                 // Clicking away from a cell being edited only finishes it.
                 if (!wasEditing) (_headerPressed, _headerPoint) = (headerCol, e.Location);
@@ -2041,7 +2072,10 @@ public sealed partial class GridEditor : Control
             int column = _headerPressed;
             _headerPressed = -1;
             if (e.Y >= 0 && e.Y < _headerH && Math.Abs(e.X - _headerPoint.X) <= 2 * SystemInformation.DragSize.Width)
+            {
+                _headerClicked = true;
                 HeaderClicked?.Invoke(column, (ModifierKeys & Keys.Shift) == Keys.Shift);
+            }
             return;
         }
 

@@ -14,6 +14,40 @@ internal static class FinderTests
         Text();
         Stamps();
         Scale();
+        Replacing();
+    }
+
+    private static void Replacing()
+    {
+        string Rows(GridModel t) => string.Join(" ", Enumerable.Range(0, t.RowCount).Select(r => string.Join(",", Enumerable.Range(0, t.ColumnCount).Select(c => t.GetSource(r, c)))));
+        var m = Sheet(new[] { "Item", "Qty", "Double" }, new[] { "Red red", "12", "=Qty * 2" }, new[] { "blue", "24", "" }, new[] { "bored", "1", "=Qty" });
+        string before = Rows(m);
+        Check("replace: all of it in a cell, whatever the capitals", Finder.Replaced(m, 0, 0, "RED", "tan"), "tan tan");
+        Check("replace: not there", Finder.Replaced(m, 1, 0, "red", "tan"), null);
+        Check("replace: not in a formula, nor its result", $"{Finder.Replaced(m, 0, 2, "Qty", "x")}{Finder.Replaced(m, 0, 2, "24", "x")}", "");
+        Check("replace: nothing to look for", Finder.Replaced(m, 0, 0, "", "x"), null);
+        Check("replace: where it comes from", $"{Finder.ComesFrom(m, 0, 2, "24")} {Finder.ComesFrom(m, 1, 1, "24")}", "formulas ");
+
+        var changes = m.ReplaceIn(Finder.InTable(m, "2"), "2", "3");
+        Check("replace: cells", Rows(m), "Red red,13,=Qty * 2 blue,34, bored,1,=Qty");
+        Check("replace: calculates", m.GetCell(0, 2), "26");
+        Check("replace: how many", changes.Count, 2);
+        GridModel.Replay(changes, undo: true);
+        Check("replace: undone", Rows(m), before);
+        Check("replace: taken out", m.ReplaceIn(Finder.InTable(m, "red"), "red", "").Count + Rows(m), "2 ,12,=Qty * 2 blue,24, bo,1,=Qty");
+        Check("replace: by the same", m.ReplaceIn(Finder.InTable(m, "blue"), "blue", "blue").Count, 0);
+
+        var f = Sheet(new[] { "When", "Price", "Sum", "ID" }, new[] { "2025-03-04", "1200", "", "3f2b9c1e-7a4d-4e8b-9c0f-5d6a1b2e3c4f" }, new[] { "2025-05-06", "7", "9", "" });
+        f.SetColumnFormat(0, ColumnFormat.Date("yyyy/MM/dd"));
+        f.SetColumnFormat(1, ColumnFormat.Currency("$"));
+        f.SetColumnRules(2, "=Price + 1", null);
+        Check("replace: in a date", f.ReplaceIn(Finder.InTable(f, "2025"), "2025", "2026").Count + f.GetDisplay(0, 0), "22026/03/04");
+        Check("replace: what only the format shows", $"{Finder.InTable(f, "$").Count} {Finder.ComesFrom(f, 0, 1, "$")} {f.ReplaceIn(Finder.InTable(f, "$"), "$", "x").Count}", "2 column formats 0");
+        Check("replace: a column's formula", Finder.ComesFrom(f, 0, 2, "1201"), "formulas");
+        Check("replace: a cell with its own value there", Finder.Replaced(f, 1, 2, "9", "8"), "8");
+        Check("replace: an ID", $"{Finder.ComesFrom(f, 0, 3, "3f2b9c1e")} {f.ReplaceIn(Finder.InTable(f, "3f2b9c1e"), "3f2b9c1e", "0").Count}", "IDs 0");
+        f.ReplaceIn(Finder.InTable(f, "9"), "9", "=Price + 1");
+        Check("replace: back to the column's formula", f.FollowsColumnFormula(1, 2), true);
     }
 
     private static GridModel Sheet(string[] headers, params string[][] rows)
