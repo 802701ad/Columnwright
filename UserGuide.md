@@ -90,7 +90,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 - **Formula bar (right above the grid).** The current cell's column and what the cell holds: the formula, where the cell shows its result. Click in it to edit. See [Editing in the formula bar](#editing-in-the-formula-bar).
 - **Table tabs (bottom).** One tab per table in the file. See [Tables](#4-tables-the-tabs-at-the-bottom).
 - **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
-- **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint. When the selected cell shows an error, the hint explains it. With several cells selected, it shows their sum, average and count. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
+- **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint; if it is too long for the window, rest the pointer on it to see all of it. When the selected cell shows an error, the hint explains it. With several cells selected, it shows their sum, average and count. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
 - **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validations](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
 

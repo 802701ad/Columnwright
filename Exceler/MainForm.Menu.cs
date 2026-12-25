@@ -40,7 +40,8 @@ namespace Exceler
                 Item("&Copy", () => EditCommand(Keys.Control | Keys.C, _textEditor.Copy), "Ctrl+C", HasColumn),
                 Item("&Paste", () => EditCommand(Keys.Control | Keys.V, _textEditor.Paste), "Ctrl+V", HasColumn),
                 Item("Paste as New Ta&ble", PasteAsNewTable),
-                Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.SelectedText = string.Empty), "Del", HasColumn),
+                // Pasting nothing, unlike setting the selected text, is something that Ctrl+Z takes back.
+                Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.Paste(string.Empty)), "Del", HasColumn),
                 new ToolStripSeparator(),
                 Item("Fill &Down", () => _grid.PerformKey(Keys.Control | Keys.D), "Ctrl+D", OnRow),
                 Item("Select &All", () => EditCommand(Keys.Control | Keys.A, _textEditor.SelectAll), "Ctrl+A", HasColumn),

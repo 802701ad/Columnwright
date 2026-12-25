@@ -7,7 +7,8 @@ namespace Exceler
     public partial class MainForm : Form
     {
         private const string BaseTitle = "Exceler";
-        private const string DefaultHint = "Type / F2 / double-click: edit   Enter, Tab: commit   Esc: cancel   Ctrl+Z / Ctrl+Y: undo / redo   Shift+wheel: scroll sideways   =expr: formula";
+        private const string DefaultHint = "Type or F2: edit   =: formula";
+        private const string EditingHint = "Enter: done   Esc: cancel";
         private const string TextHint = "Edit the table as text; switch to Grid or save to apply the changes";
         private const string OpenFileFilter =
             "Exceler files (*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3|" +
@@ -34,12 +35,7 @@ namespace Exceler
         private readonly ContextMenuStrip _gridContextMenu = new();
 
         private readonly ToolStripStatusLabel _position = new();
-        private readonly ToolStripStatusLabel _hint = new()
-        {
-            Spring = true,
-            TextAlign = ContentAlignment.MiddleRight,
-            Text = DefaultHint
-        };
+        private readonly HintLabel _hint = new() { Text = DefaultHint };
 
         // While a formula is typed, the hint line shows how to call the function at the caret, with the argument being
         // typed in bold. One label can't mix fonts, so it is three labels side by side: before, the active part, after.
@@ -129,7 +125,7 @@ namespace Exceler
                 FocusActiveView();
             };
 
-            var status = new StatusStrip();
+            var status = new StatusStrip { ShowItemToolTips = true };
             status.Items.Add(_position);
             status.Items.Add(_hint);
             status.Items.Add(_helpBefore);
@@ -1344,7 +1340,7 @@ namespace Exceler
                 return;
             }
 
-            _hint.Text = DefaultHint;
+            _hint.Text = _grid.IsEditing ? EditingHint : DefaultHint;
             if (model.RowCount == 0 || model.ColumnCount == 0)
             {
                 _position.Text = model.ColumnCount > 0 ? $"0 rows, {model.ColumnCount} columns" : "Empty table";
