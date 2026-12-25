@@ -35,7 +35,7 @@ internal sealed class ValidationAssistant
         "\"reason\":\"why\"}],\"note\":\"a short question or comment, or empty\"}. " +
         "Every reply holds the whole current list of suggestions.";
 
-    private readonly SqlAssistantSettings? _settings;
+    private readonly AiSettings? _settings;
     private readonly HttpClient? _client;
     private readonly GridModel _original;
     private readonly GridModel _trial; // a copy to try validations on
@@ -45,7 +45,7 @@ internal sealed class ValidationAssistant
     private List<JsonObject> _history = new();
     private string? _copied; // the request last made into a prompt
 
-    public ValidationAssistant(SqlAssistantSettings? settings, IReadOnlyList<TableEntry> tables, string tableName,
+    public ValidationAssistant(AiSettings? settings, IReadOnlyList<TableEntry> tables, string tableName,
         HttpClient? client = null)
     {
         _settings = settings;
@@ -85,7 +85,7 @@ internal sealed class ValidationAssistant
     /// <summary>Asks for a first list. Returns why it failed, or null. Cancelling throws.</summary>
     public System.Threading.Tasks.Task<string?> SuggestAsync(string hint, bool includeSamples, CancellationToken cancel)
     {
-        _history = new List<JsonObject> { SqlAssistant.Message("system", Instructions()) };
+        _history = new List<JsonObject> { AiClient.Message("system", Instructions()) };
         return ExchangeAsync(Request(hint, includeSamples), cancel);
     }
 
@@ -109,9 +109,9 @@ internal sealed class ValidationAssistant
         Note = parsed.Note;
         _history = new List<JsonObject>
         {
-            SqlAssistant.Message("system", Instructions()),
-            SqlAssistant.Message("user", _copied ?? Describe(includeSamples: false)),
-            SqlAssistant.Message("assistant", reply)
+            AiClient.Message("system", Instructions()),
+            AiClient.Message("user", _copied ?? Describe(includeSamples: false)),
+            AiClient.Message("assistant", reply)
         };
         return null;
     }
@@ -133,24 +133,24 @@ internal sealed class ValidationAssistant
         if (_settings == null) return "No AI service is set up.";
 
         // Kept apart until it succeeds, so that a failure or cancelling leaves the conversation as it was.
-        var history = new List<JsonObject>(_history) { SqlAssistant.Message("user", request) };
+        var history = new List<JsonObject>(_history) { AiClient.Message("user", request) };
         List<ValidationProposal> proposals;
         string note;
 
         for (int attempt = 0; ; attempt++)
         {
             var messages = new JsonArray(history.Select(m => (JsonNode)m.DeepClone()).ToArray());
-            var (reply, error) = await SqlAssistant.ChatAsync(_settings, messages, cancel, _client);
+            var (reply, error) = await AiClient.ChatAsync(_settings, messages, cancel, _client);
             if (reply == null) return error;
             if (Parse(reply) is not { } parsed) return "The AI's answer was not a list of validations.";
 
-            history.Add(SqlAssistant.Message("assistant", reply));
+            history.Add(AiClient.Message("assistant", reply));
             note = parsed.Note;
             proposals = Check(parsed.Validations);
 
             var broken = proposals.Where(p => p.Error != null).ToList();
             if (broken.Count == 0 || attempt == Repairs) break;
-            history.Add(SqlAssistant.Message("user", "These validations can't be used. Correct or drop them, and send the whole list.\n" +
+            history.Add(AiClient.Message("user", "These validations can't be used. Correct or drop them, and send the whole list.\n" +
                 string.Join("\n", broken.Select(p => $"- \"{p.Name}\": {p.Error}"))));
         }
 

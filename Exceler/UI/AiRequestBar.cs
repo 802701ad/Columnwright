@@ -48,7 +48,7 @@ internal sealed class AiRequestBar : TableLayoutPanel
     /// <param name="settings">Null if the user's settings file can't be used, which <paramref name="error"/> says.</param>
     /// <param name="sent">What goes besides sample values.</param>
     /// <param name="reply">Where the reply of the user's own assistant goes.</param>
-    public static string Notice(SqlAssistantSettings? settings, string? error, string sent, string reply)
+    public static string Notice(AiSettings? settings, string? error, string sent, string reply)
     {
         string own = $"Copy Prompt is for your own assistant: {reply}.";
         if (settings == null) return $"{error} {own}";

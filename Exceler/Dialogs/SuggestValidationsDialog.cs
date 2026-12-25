@@ -36,7 +36,7 @@ internal sealed class SuggestValidationsDialog : Form
     public SuggestValidationsDialog(IReadOnlyList<TableEntry> tables, string tableName)
     {
         _model = tables.First(t => t.Name == tableName).Model;
-        var (settings, settingsError) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
+        var (settings, settingsError) = AiSettings.Load(AiSettings.FilePath);
         _assistant = new ValidationAssistant(settings, tables, tableName);
         _canAsk = settings != null;
         _ai = new AiRequestBar("Optional: anything the AI should know, such as: these are customer invoices",
@@ -139,7 +139,7 @@ internal sealed class SuggestValidationsDialog : Form
             if (IsDisposed || asking.IsCancellationRequested) return;
             if (error != null)
             {
-                _ai.Say($"{error} {SqlAssistant.CopyInstead}", failed: true);
+                _ai.Say($"{error} {AiClient.CopyInstead}", failed: true);
                 return;
             }
             ShowProposals();

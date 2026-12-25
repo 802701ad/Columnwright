@@ -16,7 +16,7 @@ namespace Exceler
             EnsureRowIds(tables); // edits name rows by ID
             ExecuteSqlQuietly(tables);
 
-            var (settings, error) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
+            var (settings, error) = AiSettings.Load(AiSettings.FilePath);
             using var dialog = new AiWizardDialog(
                 (request, maxRows, topics) => WorkbookExport.Build(tables, maxRows, request, topics),
                 reply => AiEdits.Run(tables, reply), settings, error, ReplyOnClipboard());

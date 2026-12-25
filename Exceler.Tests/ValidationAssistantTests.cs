@@ -49,7 +49,7 @@ internal static class ValidationAssistantTests
 
         var service = new Service();
         var client = new HttpClient(service);
-        var assistant = new ValidationAssistant(SqlAssistantSettings.Default, tables, "Sales", client);
+        var assistant = new ValidationAssistant(AiSettings.Default, tables, "Sales", client);
 
         service.Replies.Enqueue(Validations(("Qty is positive", "Qty > 0"), ("Bad", "Nope > 0")));
         service.Replies.Enqueue(Validations(("Qty is positive", "Qty > 0"), ("Named", "Customer <> \"\"")));
@@ -85,7 +85,7 @@ internal static class ValidationAssistantTests
         priced.AddColumn("Typed");
         priced.AddRow("2", "", "=Qty * 3");
         priced.SetColumnRules(1, "=Qty * 10", null);
-        assistant = new ValidationAssistant(SqlAssistantSettings.Default, new List<TableEntry> { new("P", priced) }, "P", client);
+        assistant = new ValidationAssistant(AiSettings.Default, new List<TableEntry> { new("P", priced) }, "P", client);
         service.Replies.Enqueue(Validations(("Total", "Total > 0"), ("Sum", "COLUMN_SUM(Total) > 0"),
             ("Both", "Total >= Qty"), ("Typed", "Typed > 0"), ("Qty", "Qty > 0")));
         before = service.Sent.Count;
@@ -98,7 +98,7 @@ internal static class ValidationAssistantTests
 
         var empty = new GridModel();
         empty.AddColumn("Qty");
-        assistant = new ValidationAssistant(SqlAssistantSettings.Default, new List<TableEntry> { new("E", empty) }, "E", client);
+        assistant = new ValidationAssistant(AiSettings.Default, new List<TableEntry> { new("E", empty) }, "E", client);
         for (int i = 0; i < 3; i++) service.Replies.Enqueue(Validations(("Unknown", "Nope > 0"), ("Fine", "Qty > 0")));
         assistant.SuggestAsync("", false, CancellationToken.None).GetAwaiter().GetResult();
         check("validations: empty table finds unknown names", assistant.Proposals[0].Error != null, true);

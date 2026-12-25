@@ -17,7 +17,7 @@ internal sealed class AiWizardDialog : Form
 
     private readonly Func<string, int, AiTopics, string> _export;
     private readonly Func<string, AiEditResult> _check;
-    private readonly SqlAssistantSettings? _settings;
+    private readonly AiSettings? _settings;
     private readonly HttpClient? _client;
 
     private readonly TabControl _steps = new() { Name = "steps", Dock = DockStyle.Fill };
@@ -66,7 +66,7 @@ internal sealed class AiWizardDialog : Form
     /// <param name="check">What a reply would change.</param>
     /// <param name="waiting">A reply already on the clipboard, which the first step offers to review.</param>
     public AiWizardDialog(Func<string, int, AiTopics, string> export, Func<string, AiEditResult> check,
-        SqlAssistantSettings? settings, string? settingsError, string? waiting = null, HttpClient? client = null)
+        AiSettings? settings, string? settingsError, string? waiting = null, HttpClient? client = null)
     {
         _export = export;
         _check = check;
@@ -329,11 +329,11 @@ internal sealed class AiWizardDialog : Form
             _confirmed = true;
         }
 
-        var messages = new List<JsonObject>(_sent ?? new List<JsonObject> { SqlAssistant.Message("user", prompt) });
+        var messages = new List<JsonObject>(_sent ?? new List<JsonObject> { AiClient.Message("user", prompt) });
         if (followUp != null)
         {
-            messages.Add(SqlAssistant.Message("assistant", _reply.Text));
-            messages.Add(SqlAssistant.Message("user", followUp));
+            messages.Add(AiClient.Message("assistant", _reply.Text));
+            messages.Add(AiClient.Message("user", followUp));
         }
 
         _steps.SelectedIndex = (int)Step.Reply; // where the waiting is shown
@@ -345,10 +345,10 @@ internal sealed class AiWizardDialog : Form
         string? reply = null;
         try
         {
-            var (got, error) = await SqlAssistant.ChatAsync(_settings,
+            var (got, error) = await AiClient.ChatAsync(_settings,
                 new JsonArray(messages.Select(m => (JsonNode)m.DeepClone()).ToArray()), asking.Token, _client, Patience);
             if (IsDisposed || asking.IsCancellationRequested) return;
-            if (got == null) _ai.Say($"{error} {SqlAssistant.CopyInstead}", failed: true);
+            if (got == null) _ai.Say($"{error} {AiClient.CopyInstead}", failed: true);
             reply = got;
         }
         catch (OperationCanceledException)

@@ -47,7 +47,7 @@ internal static class SqlAssistantTests
 
         var service = new Service();
         var client = new HttpClient(service);
-        SqlAnswer Ask() => SqlAssistant.AskAsync(SqlAssistantSettings.Default, "-- dictionary", "how many?",
+        SqlAnswer Ask() => SqlAssistant.AskAsync(AiSettings.Default, "-- dictionary", "how many?",
             CancellationToken.None, client).GetAwaiter().GetResult();
 
         service.Reply = Reply("Here it is:\n```sql\nSELECT 1\nFROM t;\n```\n");
@@ -73,16 +73,16 @@ internal static class SqlAssistantTests
         check("assistant: refused", Ask().Error!.Contains("404"), true);
 
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
-        check("assistant: default settings", SqlAssistantSettings.Load(path).Settings, SqlAssistantSettings.Default);
+        check("assistant: default settings", AiSettings.Load(path).Settings, AiSettings.Default);
         try
         {
             File.WriteAllText(path, "{\"url\":\"http://localhost:11434/v1\",\"model\":\"m\"}");
-            check("assistant: local server", SqlAssistantSettings.Load(path).Settings,
-                new SqlAssistantSettings("http://localhost:11434/v1", "m"));
+            check("assistant: local server", AiSettings.Load(path).Settings,
+                new AiSettings("http://localhost:11434/v1", "m"));
             foreach (string bad in new[] { "{\"url\":\"http://example.com/v1\"}", "{", "[]", "{\"url\":5}" })
             {
                 File.WriteAllText(path, bad);
-                check($"assistant: bad settings {bad}", SqlAssistantSettings.Load(path).Settings, null);
+                check($"assistant: bad settings {bad}", AiSettings.Load(path).Settings, null);
             }
         }
         finally

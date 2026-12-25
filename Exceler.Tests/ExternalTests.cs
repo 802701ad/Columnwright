@@ -57,7 +57,7 @@ internal static class ExternalTests
         Check("assistant: values left out", without.Contains("when") && !without.Contains("SECRETVALUE"), true);
 
         var service = new Replies("```sql\nSELEC 1\n```", "Here:\n```sql\nSELECT 1 AS n\n```");
-        var answer = TransformAssistant.AskAsync(SqlAssistantSettings.Default, "json", "the n values", without, false, "", null,
+        var answer = TransformAssistant.AskAsync(AiSettings.Default, "json", "the n values", without, false, "", null,
             query => query.StartsWith("SELECT") ? null : "The query failed: syntax error", default, new(service)).GetAwaiter().GetResult();
         Check("assistant: an error that may quote the data is left out",
             TransformAssistant.Prompt("json", "", without, false, "SELECT 1", "row 1 is SECRETVALUE").Contains("SECRETVALUE"), false);

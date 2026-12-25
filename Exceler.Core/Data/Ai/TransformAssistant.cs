@@ -163,21 +163,21 @@ internal static class TransformAssistant
     /// Asks the service for a query and tries it with <paramref name="attempt"/>, which gives what is wrong or null. A
     /// query that fails is sent back once. Cancelling throws.
     /// </summary>
-    public static async Task<TransformAnswer> AskAsync(SqlAssistantSettings settings, string format, string request,
+    public static async Task<TransformAnswer> AskAsync(AiSettings settings, string format, string request,
         string sample, bool values, string query, string? problem, Func<string, string?> attempt,
         CancellationToken cancel, HttpClient? client = null, Action<string>? stage = null,
         GridModel? table = null)
     {
         var messages = new JsonArray(
-            SqlAssistant.Message("system", Instructions(format)),
-            SqlAssistant.Message("user", Question(request, sample, values, query, problem, table)));
+            AiClient.Message("system", Instructions(format)),
+            AiClient.Message("user", Question(request, sample, values, query, problem, table)));
 
         TransformAnswer answer = new(null, "The AI sent no query.");
         for (int tries = 0; tries < 2; tries++)
         {
             stage?.Invoke(tries == 0 ? "Waiting for the AI's query..." : "That query failed. Waiting for a corrected one...");
             // The list is copied: a message array can belong to only one request body.
-            var (reply, error) = await SqlAssistant.ChatAsync(settings, (JsonArray)messages.DeepClone(), cancel, client);
+            var (reply, error) = await AiClient.ChatAsync(settings, (JsonArray)messages.DeepClone(), cancel, client);
             if (reply == null) return answer.Query == null ? new(null, error) : answer;
 
             string written = Extract(reply);
@@ -186,8 +186,8 @@ internal static class TransformAssistant
             answer = new(written, wrong);
             if (wrong == null) break;
 
-            messages.Add((JsonNode)SqlAssistant.Message("assistant", reply));
-            messages.Add((JsonNode)SqlAssistant.Message("user",
+            messages.Add((JsonNode)AiClient.Message("assistant", reply));
+            messages.Add((JsonNode)AiClient.Message("user",
                 Question(request, sample, values, written, wrong, table) + "\nReply with a corrected query only."));
         }
         return answer;

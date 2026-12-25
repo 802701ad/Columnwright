@@ -122,7 +122,7 @@ internal static class ExternalSourceDialog
 
         // ── 3. Query ────────────────────────────────────────────────────
 
-        var (assistant, assistantError) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
+        var (assistant, assistantError) = AiSettings.Load(AiSettings.FilePath);
         var ai = new AiRequestBar("Optional: what you want, such as monthly CPI by date, without annual rows",
             AiRequestBar.Notice(assistant, assistantError,
                 "your request, column names and types, the data's shape, the query so far and what is wrong with it",
@@ -502,7 +502,7 @@ internal static class ExternalSourceDialog
                     transform.Paste(answer.Query);
                     transform.Select(0, 0);
                     await ShowRowsAsync(settings with { Transform = answer.Query.ReplaceLineEndings("\n") }, token);
-                }, stop.Token, why => Failed($"{why}\n\n{SqlAssistant.CopyInstead}"));
+                }, stop.Token, why => Failed($"{why}\n\n{AiClient.CopyInstead}"));
             }
             finally
             {

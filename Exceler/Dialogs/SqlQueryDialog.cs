@@ -240,7 +240,7 @@ internal sealed class SqlQueryDialog : Form
     // The rows above the editor that have a query written from a question.
     private AiRequestBar CreateAskRow()
     {
-        var (settings, error) = SqlAssistantSettings.Load(SqlAssistantSettings.FilePath);
+        var (settings, error) = AiSettings.Load(AiSettings.FilePath);
         _ai = new AiRequestBar("Ask a question about your data, such as: total sales by customer",
             AiRequestBar.Notice(settings, error,
                 "your question, table and column names, column types, keys and row counts",
@@ -281,7 +281,7 @@ internal sealed class SqlQueryDialog : Form
         }
     }
 
-    private async Task AskAsync(SqlAssistantSettings settings)
+    private async Task AskAsync(AiSettings settings)
     {
         if (Compose() is not var (dictionary, question)) return;
 
