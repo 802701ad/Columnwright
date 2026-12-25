@@ -175,7 +175,7 @@ internal static class SampleTables
         model.SetFunctionDefinitions(new[]
         {
             new KeyValuePair<string, string>("Margin", "price, cost => (price - cost) / price"),
-            new KeyValuePair<string, string>("Tier", "margin => IF(margin >= 0.4, \"high\", IF(margin >= 0.25, \"medium\", \"low\"))"),
+            new KeyValuePair<string, string>("Tier", "margin => CASE WHEN margin >= 0.4 THEN \"high\" WHEN margin >= 0.25 THEN \"medium\" ELSE \"low\" END"),
             new KeyValuePair<string, string>("WithVat", "price => ROUND(price * 1.23, 2)"),
         });
         return model;
@@ -567,6 +567,8 @@ internal static class SampleTables
             // "=" + example starts with "==", so the example is shown as text instead of being calculated.
             model.AddRow(function.Category, function.Name, function.Signature, function.Summary,
                 "=" + function.Example, standalone ? function.Example : string.Empty);
+            if (function.Name == "IF") // not a function, but it is here that it will be looked for
+                model.AddRow("Logic", CaseWords.Start, CaseWords.Usage, CaseWords.Summary, "=" + CaseWords.Example, CaseWords.Example);
         }
         model.EndUpdate();
         return model;

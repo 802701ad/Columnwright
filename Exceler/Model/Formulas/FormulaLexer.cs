@@ -8,7 +8,8 @@ internal enum TokenKind
     End, Number, Text, Bracket, Ident,
     Plus, Minus, Star, Slash, Caret, Concat, Question, Colon, Dot,
     Eq, Ne, Lt, Le, Gt, Ge,
-    LParen, RParen, Comma, Arrow
+    LParen, RParen, Comma, Arrow,
+    Case, When, Then, Else, EndCase
 }
 
 /// <summary>
@@ -38,6 +39,7 @@ internal sealed class FormulaSyntaxException : Exception
 /// <item>[...]: a column name, with ]] for a bracket inside it</item>
 /// <item>letters, digits and '_': a function when followed by '(', otherwise a column name</item>
 /// </list>
+/// The one exception is made at the end: the words of a CASE get kinds of their own (<see cref="CaseWords"/>).
 /// </summary>
 internal static class FormulaLexer
 {
@@ -54,6 +56,7 @@ internal static class FormulaLexer
             if (i >= n)
             {
                 tokens.Add(new Token(TokenKind.End, n, n, string.Empty, 0));
+                CaseWords.Mark(tokens);
                 return tokens;
             }
 
@@ -173,6 +176,8 @@ internal static class FormulaLexer
                 case '!':
                     if (next == '=') { kind = TokenKind.Ne; length = 2; break; }
                     throw new FormulaSyntaxException("Unexpected character '!'", start);
+                case '\'':
+                    throw new FormulaSyntaxException("Text goes in double quotes, as in \"yes\"", start);
                 case '$':
                     throw new FormulaSyntaxException("Unexpected character '$'. Cells have no addresses here: use the column's name, as in =Amount", start);
                 default:

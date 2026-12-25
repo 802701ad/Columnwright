@@ -35,6 +35,35 @@ namespace Exceler
             FocusActiveView();
         }
 
+        /// <summary>
+        /// Edits the current cell in a window. What has been typed in the cell so far goes along, and if the window is
+        /// cancelled the typing goes on in the cell from where it was.
+        /// </summary>
+        private void EditCellInWindow()
+        {
+            if (!_hasOpenDocument || IsTextViewActive || CurrentModel is not { RowCount: > 0, ColumnCount: > 0 } model) return;
+            if (!_grid.EditsAsText)
+            {
+                FocusActiveView();
+                _grid.BeginEdit(); // opens the list
+                return;
+            }
+
+            if (!_grid.IsEditing) _grid.CommitEdit(); // a column being renamed
+            int row = _grid.CurrentRow, col = _grid.CurrentColumn;
+            var draft = _grid.SetEditAside();
+            string text = draft?.Text ?? model.GetEffectiveSource(row, col);
+            var selection = draft == null ? (text.Length, text.Length)
+                : (Math.Min(draft.Anchor, draft.Caret), Math.Max(draft.Anchor, draft.Caret));
+
+            using var dialog = new CellTextDialog($"Row {row + 1:N0}, {model.Columns[col].Header}", text, selection, model.EffectiveFunctionDefinitions);
+            bool accepted = dialog.ShowDialog(this) == DialogResult.OK;
+            FocusActiveView();
+            if (accepted) _grid.SetCurrentCell(dialog.Value);
+            else if (draft != null) _grid.ResumeEdit(draft);
+            UpdateStatus();
+        }
+
         private void EditRowAsText()
         {
             if (!TryCommitAndGetActiveModel(out var model) || model.RowCount == 0 || model.ColumnCount == 0) return;

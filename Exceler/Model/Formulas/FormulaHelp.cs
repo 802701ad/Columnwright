@@ -14,7 +14,16 @@ internal sealed record SignatureHelp(string Before, string Active, string After,
 
 internal static class FormulaHelp
 {
-    private enum Prev { Start, Operand, Operator, OpenParen, Comma }
+    private enum Prev { Start, Operand, Operator, OpenParen, Comma, Case }
+
+    private enum CasePart { Value, When, Then, Else }
+
+    /// <summary>A CASE that has not got its END yet.</summary>
+    private sealed class OpenCase
+    {
+        public CasePart Part;
+        public bool HasValue; // CASE value WHEN match, not CASE WHEN condition
+    }
 
     private sealed class Frame
     {
@@ -22,6 +31,7 @@ internal static class FormulaHelp
         public int Argument;
         public bool InBy;
         public bool InOrder;
+        public readonly Stack<OpenCase> Cases = new();
     }
 
     /// <summary>
@@ -50,18 +60,33 @@ internal static class FormulaHelp
         var (stack, prev) = Scan(text, start);
         if (prev == Prev.Operand) return null;
 
+        int gap = end;
         while (end < text.Length && char.IsWhiteSpace(text[end])) end++;
-        if (end < text.Length && !"),+-*/^|?:=<>!".Contains(text[end])) return null;
+        if (end < text.Length && !"),+-*/^|?:=<>!".Contains(text[end]) && !(end > gap && IsCaseWordAt(text, end, stack[^1]))) return null;
 
         // The default of a LAG or LEAD is worked out in its own row, like anything outside.
         return stack.Any(f => f.Function != null && AnalyticFunctions.TryGet(f.Function, out var function)
                               && !(function.Kind is AnalyticKind.Lag or AnalyticKind.Lead && f.Argument == 2 && !f.InBy && !f.InOrder));
     }
 
-    /// <summary>The calls and parentheses open at the caret, and what comes right before it.</summary>
+    /// <summary>Is one of the words that go on with a CASE here?</summary>
+    private static bool IsCaseWordAt(string text, int at, Frame frame) =>
+        frame.Cases.Count > 0 && WordAt(text, at).ToUpperInvariant() is "WHEN" or "THEN" or "ELSE" or "END";
+
+    private static string WordAt(string text, int at)
+    {
+        int end = at;
+        while (end < text.Length && FormulaSyntax.IsIdentifierPart(text[end])) end++;
+        return text.Substring(at, end - at);
+    }
+
+    /// <summary>
+    /// The calls and parentheses open at the caret, and what comes right before it. The first is the formula itself, which
+    /// is not in any.
+    /// </summary>
     private static (List<Frame> Open, Prev Before) Scan(string text, int caret)
     {
-        var stack = new List<Frame>();
+        var stack = new List<Frame> { new() };
         string? pendingName = null; // an identifier that a '(' would turn into a call
         var prev = Prev.Start;
         int i = 1;
@@ -98,7 +123,11 @@ internal static class FormulaHelp
                 while (i < caret && FormulaSyntax.IsIdentifierPart(text[i])) i++;
                 string word = text.Substring(start, i - start);
 
-                if (stack.Count > 0 && stack[^1].Function is { } function && IsOrderHere(text, i, word, prev, function))
+                if (ReadCaseWord(text, i, word, stack[^1], ref prev))
+                {
+                    pendingName = null;
+                }
+                else if (stack[^1].Function is { } function && IsOrderHere(text, i, word, prev, function))
                 {
                     stack[^1].InBy = false;
                     stack[^1].InOrder = true;
@@ -107,13 +136,13 @@ internal static class FormulaHelp
                     while (i < caret && char.IsWhiteSpace(text[i])) i++;
                     if (i + 1 < caret && text[i] is 'B' or 'b' && text[i + 1] is 'Y' or 'y') i += 2; // its BY, once typed
                 }
-                else if (stack.Count > 0 && stack[^1].Function != null && IsByHere(text, i, word, prev))
+                else if (stack[^1].Function != null && IsByHere(text, i, word, prev))
                 {
                     stack[^1].InBy = true; // the trailing clause: BY, or STEP below
                     pendingName = null;
                     prev = Prev.Operator; // what follows BY is a key, which starts a fresh operand
                 }
-                else if (prev == Prev.Operand && stack.Count > 0
+                else if (prev == Prev.Operand
                     && SqlStatement.FunctionName.Equals(stack[^1].Function, StringComparison.OrdinalIgnoreCase)
                     && word.Equals(SqlStatement.StepKeyword, StringComparison.OrdinalIgnoreCase))
                 {
@@ -151,13 +180,13 @@ internal static class FormulaHelp
                     break;
 
                 case ')':
-                    if (stack.Count > 0) stack.RemoveAt(stack.Count - 1);
+                    if (stack.Count > 1) stack.RemoveAt(stack.Count - 1);
                     pendingName = null;
                     prev = Prev.Operand;
                     break;
 
                 case ',':
-                    if (stack.Count > 0 && stack[^1].Function != null && !stack[^1].InOrder) // ORDER BY takes a list
+                    if (stack[^1].Function != null && !stack[^1].InOrder) // ORDER BY takes a list
                     {
                         stack[^1].Argument++;
                         stack[^1].InBy = false;
@@ -174,6 +203,58 @@ internal static class FormulaHelp
             i++;
         }
         return (stack, prev);
+    }
+
+    /// <summary>
+    /// Takes in a word of a CASE, if this is one. Mirrors <see cref="CaseWords"/>, but the WHEN of a CASE may still be to
+    /// come, and one with nothing after it yet is taken for a CASE rather than for a column called that.
+    /// </summary>
+    private static bool ReadCaseWord(string text, int wordEnd, string word, Frame frame, ref Prev prev)
+    {
+        string upper = word.ToUpperInvariant();
+        if (frame.Cases.TryPeek(out var open) && (prev == Prev.Operand || (prev == Prev.Case && upper == "WHEN")))
+        {
+            if (upper == "END")
+            {
+                frame.Cases.Pop();
+                prev = Prev.Operand;
+                return true;
+            }
+            if (upper is not ("WHEN" or "THEN" or "ELSE")) return false;
+            if (open.Part == CasePart.Value) open.HasValue = prev == Prev.Operand;
+            open.Part = upper == "WHEN" ? CasePart.When : upper == "THEN" ? CasePart.Then : CasePart.Else;
+            prev = Prev.Operator;
+            return true;
+        }
+
+        if (prev == Prev.Operand || upper != CaseWords.Start || wordEnd >= text.Length || !char.IsWhiteSpace(text[wordEnd])) return false;
+        int next = wordEnd;
+        while (next < text.Length && char.IsWhiteSpace(text[next])) next++;
+        if (next < text.Length)
+        {
+            if ("),+-*/^|?:=<>!.".Contains(text[next])) return false; // a column called Case
+            if (WordAt(text, next).ToUpperInvariant() is "AND" or "OR" or "BY" or "ORDER" or "ASC" or "DESC" or "STEP") return false;
+            if (IsCaseWordAt(text, next, frame) && !WordAt(text, next).Equals("WHEN", StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        frame.Cases.Push(new OpenCase());
+        prev = Prev.Case;
+        return true;
+    }
+
+    private static SignatureHelp DescribeCase(OpenCase open)
+    {
+        string first = open.HasValue ? "CASE value WHEN " : "CASE WHEN ", test = open.HasValue ? "match" : "condition";
+        const string otherwise = "[ELSE result]", end = " END";
+        string summary = open.HasValue
+            ? "The result of the first match that equals the value. Blank if there is none and no ELSE."
+            : CaseWords.Summary;
+        return open.Part switch
+        {
+            CasePart.Value => new SignatureHelp("CASE ", "[value]", $" WHEN condition THEN result ... {otherwise}{end}", summary),
+            CasePart.When => new SignatureHelp(first, test, $" THEN result ... {otherwise}{end}", summary),
+            CasePart.Then => new SignatureHelp($"{first}{test} THEN ", "result", $" ... {otherwise}{end}", summary),
+            _ => new SignatureHelp($"{first}{test} THEN result ... ", otherwise, end, summary)
+        };
     }
 
     /// <summary>
@@ -200,11 +281,14 @@ internal static class FormulaHelp
     }
 
     /// <summary>
-    /// The help to show for the caret position in a formula being edited, or null when the caret is not inside a call.
+    /// The help to show for the caret position in a formula being edited, or null when the caret is not inside a call or CASE.
     /// <paramref name="customFunctions"/> are the table's own functions (name, definition).
     /// </summary>
     public static SignatureHelp? Describe(string text, int caret, IReadOnlyList<KeyValuePair<string, string>> customFunctions)
     {
+        if (!FormulaSyntax.IsFormula(text)) return null;
+        var inner = Scan(text, Math.Clamp(caret, 0, text.Length)).Open.FindLast(f => f.Function != null || f.Cases.Count > 0);
+        if (inner != null && inner.Cases.TryPeek(out var open)) return DescribeCase(open);
         if (FindCall(text, caret) is not { } call) return null;
 
         if (call.Function.Equals(LookupNode.Keyword, StringComparison.OrdinalIgnoreCase))
@@ -238,6 +322,8 @@ internal static class FormulaHelp
             string summary = body.Length == 0 ? "A custom function of this table." : $"Custom function of this table: {body}";
             return new SignatureHelp(signature.Before, signature.Active, signature.After, summary);
         }
+
+        if (call.Function.Equals(CaseWords.Start, StringComparison.OrdinalIgnoreCase)) return DescribeCase(new OpenCase());
 
         // Not a function at all: say so while it is being typed, with a suggestion if there is one.
         string suggestion = FunctionCatalog.DidYouMean(call.Function, FunctionCatalog.All.Select(f => f.Name).Concat(customFunctions.Select(f => f.Key)));

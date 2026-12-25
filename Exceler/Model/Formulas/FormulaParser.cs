@@ -114,7 +114,8 @@ internal static class FormulaAnalysis
 /// term         *  /
 /// power        ^   (right-associative; binds looser than unary minus, so -2^2 is 4, as in Excel)
 /// unary        -  +
-/// primary      number, "text", column, [column name], f(args), LookupByID(id).column, (expression)
+/// primary      number, "text", column, [column name], f(args), LookupByID(id).column, (expression),
+///              CASE [a] WHEN b THEN c ... [ELSE d] END   (the same as IFS, or SWITCH when a is given)
 /// </code>
 /// </summary>
 internal sealed class FormulaParser
@@ -365,6 +366,9 @@ internal sealed class FormulaParser
                 if (FormulaSyntax.IsWord(t, LookupNode.Keyword)) return ParseLookup(sum: false);
                 return FormulaSyntax.IsWord(t, LookupNode.SumKeyword) ? ParseLookup(sum: true) : ParseCall(t);
 
+            case TokenKind.Case:
+                return ParseCase();
+
             case TokenKind.LParen:
             {
                 _pos++;
@@ -381,6 +385,47 @@ internal sealed class FormulaParser
             default:
                 throw new FormulaSyntaxException($"Unexpected {Describe(t)}", t.Start);
         }
+    }
+
+    /// <summary>
+    /// Parses <c>CASE WHEN condition THEN result ... [ELSE result] END</c>, or <c>CASE value WHEN match THEN ...</c>. These
+    /// are IFS and SWITCH, except that without an ELSE the result is blank, as in SQL, and not #N/A.
+    /// </summary>
+    private FormulaNode ParseCase()
+    {
+        Enter();
+        _pos++; // CASE
+        var args = new List<FormulaNode>();
+        bool matches = Peek.Kind != TokenKind.When;
+        if (matches)
+        {
+            args.Add(ParseExpression());
+            if (Peek.Kind != TokenKind.When) throw Unexpected($"Expected WHEN but found {Describe(Peek)}");
+        }
+        while (Peek.Kind == TokenKind.When)
+        {
+            _pos++;
+            args.Add(ParseExpression());
+            if (Peek.Kind != TokenKind.Then) throw Unexpected($"Expected THEN but found {Describe(Peek)}");
+            _pos++;
+            args.Add(ParseExpression());
+        }
+
+        FormulaNode otherwise = new CallNode("IF", new FormulaNode[] { new NumberNode(0), new NumberNode(0) }); // gives a blank
+        bool hasElse = Peek.Kind == TokenKind.Else;
+        if (hasElse)
+        {
+            _pos++;
+            otherwise = ParseExpression();
+        }
+        if (Peek.Kind != TokenKind.EndCase)
+            throw Unexpected($"Expected {(hasElse ? "END" : "WHEN, ELSE or END")} but found {Describe(Peek)}");
+        _pos++;
+        _nesting--;
+
+        if (!matches) args.Add(new NumberNode(1)); // the last condition of an IFS, always true
+        args.Add(otherwise);
+        return Make(new CallNode(matches ? "SWITCH" : "IFS", args));
     }
 
     private FormulaNode ParseCall(Token name)

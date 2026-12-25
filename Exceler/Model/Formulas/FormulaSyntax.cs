@@ -47,12 +47,13 @@ internal static class FormulaSyntax
             case TokenKind.Text:
             case TokenKind.Bracket:
             case TokenKind.RParen:
+            case TokenKind.EndCase:
                 return true; // follows a complete argument
 
             case TokenKind.LParen:
                 // first thing in a call's argument list, followed by the start of a key
                 return index >= 2 && tokens[index - 2].Kind == TokenKind.Ident
-                    && tokens[index + 1].Kind is TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.Ident;
+                    && tokens[index + 1].Kind is TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.Ident or TokenKind.Case;
 
             default:
                 return false;
@@ -86,9 +87,9 @@ internal static class FormulaSyntax
         && EndsOperand(tokens, index - 1) && !IsStepKeyword(tokens, index - 1);
 
     /// <summary>True when the token can be the last one of an operand: a value, a closing ')' or a name that is not a keyword.</summary>
-    private static bool EndsOperand(IReadOnlyList<Token> tokens, int index) => tokens[index].Kind switch
+    public static bool EndsOperand(IReadOnlyList<Token> tokens, int index) => tokens[index].Kind switch
     {
-        TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen => true,
+        TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen or TokenKind.EndCase => true,
         TokenKind.Ident => !IsByKeyword(tokens, index) && !IsOperatorKeyword(tokens, index),
         _ => false
     };
@@ -101,12 +102,12 @@ internal static class FormulaSyntax
     {
         if (index < 1 || index + 1 >= tokens.Count || !IsWord(tokens[index], SqlStatement.StepKeyword)) return false;
         if (tokens[index + 1].Kind is not (TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.Ident
-            or TokenKind.LParen or TokenKind.Minus))
+            or TokenKind.LParen or TokenKind.Minus or TokenKind.Case))
             return false;
 
         return tokens[index - 1].Kind switch
         {
-            TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen => true,
+            TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen or TokenKind.EndCase => true,
             TokenKind.Ident => !IsOperatorKeyword(tokens, index - 1),
             _ => false
         };
@@ -123,7 +124,7 @@ internal static class FormulaSyntax
 
         return tokens[index - 1].Kind switch
         {
-            TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen => true,
+            TokenKind.Number or TokenKind.Text or TokenKind.Bracket or TokenKind.RParen or TokenKind.EndCase => true,
             TokenKind.Ident => !IsOperatorKeyword(tokens, index - 1) && !IsByKeyword(tokens, index - 1),
             _ => false
         };
@@ -145,9 +146,12 @@ internal static class FormulaSyntax
         return true;
     }
 
-    /// <summary>A column name as it is written inside a formula: bare when possible, otherwise [bracketed].</summary>
+    /// <summary>
+    /// A column name as it is written inside a formula: bare when possible, otherwise [bracketed]. So is a column called
+    /// Case, which can be written bare but could be taken for the start of a CASE where a WHEN follows.
+    /// </summary>
     public static string QuoteColumnName(string name) =>
-        IsBareIdentifier(name) ? name : "[" + name.Replace("]", "]]") + "]";
+        IsBareIdentifier(name) && !name.Equals(CaseWords.Start, StringComparison.OrdinalIgnoreCase) ? name : "[" + name.Replace("]", "]]") + "]";
 
     /// <summary>True for what a spreadsheet would take as the address of a cell: A1, bc20.</summary>
     public static bool LooksLikeAddress(string name)

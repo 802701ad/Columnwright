@@ -2,7 +2,7 @@ using System.ComponentModel;
 
 namespace Exceler;
 
-// What the formula bar needs of the grid. The bar shows the same edit as the cell; the only difference is where the caret is
+// What the formula bar and the window for a long text need of the grid. The bar shows the same edit as the cell; the only difference is where the caret is
 // drawn, and that up and down go by the bar's lines.
 public sealed partial class GridEditor
 {
@@ -45,6 +45,33 @@ public sealed partial class GridEditor
         _arrowsPick = false; // the arrows move the caret that was just placed
         PutCaretInBar(true);
         return true;
+    }
+
+    /// <summary>False for a link cell, whose rows are chosen from a list.</summary>
+    [Browsable(false)] internal bool EditsAsText => !PicksLink;
+
+    /// <summary>An edit that was put aside.</summary>
+    internal sealed record Draft(string Text, int Anchor, int Caret, bool InBar, bool ArrowsPick);
+
+    /// <summary>Puts the edit in progress aside, leaving the cell as it was. Null if there is none.</summary>
+    internal Draft? SetEditAside()
+    {
+        if (!_editing) return null;
+        var draft = new Draft(_text, _anchor, _caret, _editingInBar, _arrowsPick);
+        CancelEdit();
+        return draft;
+    }
+
+    /// <summary>Goes on with an edit of the current cell that was put aside.</summary>
+    internal void ResumeEdit(Draft draft)
+    {
+        BeginEdit(replace: false);
+        if (!_editing) return;
+        if (_text != draft.Text) ReplaceRange(0, _text.Length, draft.Text);
+        _arrowsPick = draft.ArrowsPick;
+        PutCaretInBar(draft.InBar);
+        SetCaret(draft.Anchor, false);
+        SetCaret(draft.Caret, true);
     }
 
     internal void PlaceCaret(int index, bool extend) => SetCaret(index, extend);

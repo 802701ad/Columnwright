@@ -27,7 +27,7 @@ internal static class AiGuide
         FORMULAS
         - A cell is text; it is a formula if it starts with one = ("==x" is the literal "=x").
         - Columns of the same row are named: Qty, [Unit price] (brackets for spaces, symbols or a leading digit). No A1 references or ranges. A table's values are also used by name; a column of that name wins.
-        - Literals: 12.5, "text" ("" for a quote). Operators: + - * / ^, || joins text (no &), = <> < <= > >=, AND, OR, c ? a : b. Comparisons give 1 or 0 (no booleans). Blank counts as 0.
+        - Literals: 12.5, "text" ("" for a quote). Operators: + - * / ^, || joins text (no &), = <> < <= > >=, AND, OR, c ? a : b. CASE WHEN c THEN a WHEN d THEN b ELSE e END, or CASE x WHEN 1 THEN a ... END, as in SQL (blank if nothing matches and no ELSE): use it rather than nested IFs, a WHEN per line if long. Comparisons give 1 or 0 (no booleans). Blank counts as 0.
         - LookupByID(id).Column reads the row with that ID in any table. For a list of linked rows, CountByID(list) counts them and SumByID(list).Column totals a column of theirs.
         {sql}
         - Errors: #PARSE! #NAME? #VALUE! #DIV/0! #NUM! #N/A #CYCLE! #SQL? (not run) #SQL! (failed).

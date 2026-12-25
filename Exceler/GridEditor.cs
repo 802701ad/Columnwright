@@ -222,6 +222,9 @@ public sealed partial class GridEditor : Control
     /// <summary>Shift+F2: the user wants to edit the current row as text.</summary>
     public event EventHandler? EditRowRequested;
 
+    /// <summary>Asks for the current cell, or the edit in progress, to be shown in a window of its own.</summary>
+    internal event Action? EditInWindowRequested;
+
     public GridEditor()
     {
         SetStyle(ControlStyles.UserPaint
@@ -1001,6 +1004,9 @@ public sealed partial class GridEditor : Control
         _contentH = _rowTop[n];
     }
 
+    /// <summary>How far a row grows by itself, so that one long text doesn't push the rows around it out of sight.</summary>
+    private const int MaxAutoLines = 12;
+
     /// <summary>Height in pixels a row should have right now.</summary>
     private int RowHeightPx(int row)
     {
@@ -1011,7 +1017,7 @@ public sealed partial class GridEditor : Control
         if (_editing && row == _curRow)
             lines = Math.Max(_editOtherLines, _editLines); // grows and shrinks while typing
 
-        return lines * _lineH + 2 * TopPad;
+        return Math.Min(lines, MaxAutoLines) * _lineH + 2 * TopPad;
     }
 
     /// <summary>Re-lays out the rows from this one down if its height no longer matches.</summary>
@@ -1423,13 +1429,15 @@ public sealed partial class GridEditor : Control
 
             int nl = text.IndexOf('\n', start);
             int end = nl < 0 ? text.Length : nl;
-            if (end > start)
+            bool last = nl >= 0 && bottom - (y + _lineH) < _lineH / 3; // no room for the next: say that there is more
+            if (end > start || last)
             {
                 string line = (start == 0 && nl < 0) ? text : text.Substring(start, end - start);
+                if (last) line += line.Length == 0 ? "\u2026" : " \u2026";
                 TextRenderer.DrawText(g, line, Font, new Rectangle(left, y, right - left, h), color, flags);
             }
 
-            if (nl < 0) break;
+            if (nl < 0 || last) break;
             start = nl + 1;
             y += _lineH;
         }
@@ -1714,6 +1722,7 @@ public sealed partial class GridEditor : Control
                 return true;
             case Keys.Tab: StepHorizontally(shift ? -1 : 1); return true;
             case Keys.F2 when shift: EditRowRequested?.Invoke(this, EventArgs.Empty); return true;
+            case Keys.F2 when ctrl: EditInWindowRequested?.Invoke(); return true;
             case Keys.F2: BeginEdit(replace: false); return true;
 
             case Keys.OemMinus when ctrl:
@@ -1752,6 +1761,11 @@ public sealed partial class GridEditor : Control
             case Keys.F2 when shift:
                 CommitEdit();
                 EditRowRequested?.Invoke(this, EventArgs.Empty);
+                return true;
+
+            // Ctrl+F2 goes on with it in a window.
+            case Keys.F2 when ctrl:
+                EditInWindowRequested?.Invoke();
                 return true;
 
             // Alt+Enter starts a new line, as in Excel, and so does Shift+Enter; plain Enter finishes the edit and moves down.

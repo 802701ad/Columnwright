@@ -8,7 +8,7 @@ namespace Exceler
     {
         private const string BaseTitle = "Exceler";
         private const string DefaultHint = "Type or F2: edit   =: formula";
-        private const string EditingHint = "Enter: done   Esc: cancel";
+        private const string EditingHint = "Enter: done   Esc: cancel   Ctrl+F2: in a window";
         private const string TextHint = "Edit the table as text; switch to Grid or save to apply the changes";
         private const string OpenFileFilter =
             "Exceler files (*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3|" +
@@ -167,6 +167,7 @@ namespace Exceler
             _grid.RowsChanged += OnGridRowsChanged;
             _grid.GoToRequested += GoToRow;
             _grid.EditRowRequested += (_, _) => EditRowAsText();
+            _grid.EditInWindowRequested += EditCellInWindow;
             _grid.Notice += message => _hint.Text = message;
             InitializeUndo();
             InitializeFind();
@@ -820,6 +821,12 @@ namespace Exceler
                     return;
                 }
                 _gridContextMenu.Items.Add(new ToolStripSeparator());
+                if (e.ColumnIndex < model.ColumnCount && _grid.EditsAsText)
+                {
+                    _gridContextMenu.Items.Add(new ToolStripMenuItem("Edit Cell in Window...", null, (_, _) => EditCellInWindow())
+                        { ShortcutKeyDisplayString = "Ctrl+F2" });
+                    _gridContextMenu.Items.Add(new ToolStripSeparator());
+                }
             }
 
             if (e.ColumnIndex >= 0 && e.ColumnIndex < model.ColumnCount)

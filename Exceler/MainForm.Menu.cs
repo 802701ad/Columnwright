@@ -43,6 +43,7 @@ namespace Exceler
                 // Pasting nothing, unlike setting the selected text, is something that Ctrl+Z takes back.
                 Item("C&lear", () => EditCommand(Keys.Delete, () => _textEditor.Paste(string.Empty)), "Del", HasColumn),
                 new ToolStripSeparator(),
+                Item("Edit Cell in &Window...", EditCellInWindow, "Ctrl+F2", OnRow),
                 Item("Fill &Down", () => _grid.PerformKey(Keys.Control | Keys.D), "Ctrl+D", OnRow),
                 Item("Select &All", () => EditCommand(Keys.Control | Keys.A, _textEditor.SelectAll), "Ctrl+A", HasColumn),
                 new ToolStripSeparator(),

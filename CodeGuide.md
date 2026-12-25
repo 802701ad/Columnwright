@@ -64,6 +64,7 @@ Exceler/                          the application project
 ├── OrderDialog.cs                 choosing one table's order; SaveOrdersDialog lists the tables without one
 ├── MainForm.Rows.cs               inserting rows, and editing a row as text
 ├── RowTextDialog.cs               the one-row text editor
+├── CellTextDialog.cs              one cell in a window, for a long text or formula
 ├── ColumnContextMenuEventArgs.cs  event data for the grid's right-click menu
 ├── GridTomlSerializer.cs          Text view <-> GridModel, using CsToml                         (~295)
 │
@@ -91,6 +92,7 @@ Exceler/                          the application project
 │   └── Formulas/                  the formula engine
 │       ├── FormulaSyntax.cs       what makes text a formula; names; the BY and ORDER BY keyword rules
 │       ├── FormulaLexer.cs        text -> tokens
+│       ├── CaseWords.cs           which tokens are the words of a CASE
 │       ├── FormulaNode.cs         the syntax tree (records)
 │       ├── FormulaParser.cs       tokens -> tree; also function definitions
 │       ├── FormulaValue.cs        the value type (blank / number / text / error) and error codes
@@ -355,7 +357,9 @@ additive    = term { ("+" | "-") term }
 term        = power { ("*" | "/") power }
 power       = unary [ "^" power ]               right-associative; unary binds tighter (so -2^2 = 4)
 unary       = ("-" | "+") unary | primary
-primary     = number | "text" | name | [bracketed name] | call | lookup | "(" expression ")"
+primary     = number | "text" | name | [bracketed name] | call | lookup | case | "(" expression ")"
+case        = "CASE" [ expression ] { "WHEN" expression "THEN" expression } [ "ELSE" expression ] "END"
+                                              becomes IFS(...), or SWITCH(...) with a value; at least one WHEN
 lookup      = ("LookupByID" | "SumByID") "(" expression ")" "." (name | [bracketed name])
 call        = ident "(" [ args ] [ "BY" expression ] [ "ORDER" "BY" key { "," key } ] ")"
 key         = expression [ "ASC" | "DESC" ]
@@ -364,6 +368,7 @@ key         = expression [ "ASC" | "DESC" ]
 * What a token **is** depends only on how it is written, never on which columns exist: a letter/underscore start is a name (or a function if `(` follows), `[...]` is always a name, quotes are text, digits are numbers. A typo can therefore never silently become a literal; it becomes `#NAME?`.
 * `BY` is a keyword only inside a call, directly after an argument or first in the list with a key after it. Everywhere else it is a column name. `FormulaSyntax.IsByKeyword` implements this and is shared by the parser and the rewriter so they cannot disagree. `FormulaHelp` has its own tolerant version (it must work on half-typed text).
 * `ORDER` is a keyword only before `BY`, after a complete argument or `BY` key, or first in a call without arguments; `ASC`/`DESC` only at the end of an order key. So `RUNNING_SUM(Order BY Region)` still means a column called Order. See `IsOrderKeyword` and `IsDirectionKeyword`, also shared with the rewriter. (`FormulaSyntax.IsOperatorKeyword`, shared with the rewriter); elsewhere they are column names.
+* `CASE`, `WHEN`, `THEN`, `ELSE` and `END` are told from columns of those names by `CaseWords.Mark`, once, at the end of tokenizing. They get token kinds of their own, so nothing after the lexer has to ask. `WHEN` to `END` are words only after a complete value inside a `CASE`, where a column can't stand; `CASE` only where a value can start and another follows, which used to be a syntax error, so no older formula changed its meaning. `QuoteColumnName` always brackets a column called Case. There is no node for it: the parser makes an `IFS` or `SWITCH` call, which don't nest, with a blank for a missing `ELSE`. `FormulaHelp.ReadCaseWord` is the tolerant version for half-typed text.
 * `LookupByID(id).Column` parses to a `LookupNode`. `Model/TableLinks.cs` holds the tables that can see each other (`MainForm.RefreshLibrary` keeps it current), indexes rows by ID, carries a version number bumped by every change so that rows which looked elsewhere are recalculated, detects cycles, and rewrites `.Column` names on rename.
 * Depth is capped (`FormulaParser.MaxDepth` = 128, tracked per node as `FormulaNode.Depth`) so evaluation can't blow the stack, however hostile the formula.
 * Parse errors don't throw out of the parser's API: `ParseCell` returns a `ParsedFormula` holding either a tree or an error message with a position. `ParsedFormula` also lists the distinct names it references and every call it contains.
@@ -480,7 +485,7 @@ Habits from spreadsheets get their own messages: `GridModel.DescribeUnknownColum
 
 ### `FormulaHelp`
 
-`FindCall(text, caret)` is a deliberately forgiving scanner (not the parser, which would reject half-typed text). It tracks parentheses, skips text and `[bracketed names]`, counts commas per call frame, notices `BY`, and returns the **innermost function call around the caret** and the argument index. `Describe` turns that into a `SignatureHelp(Before, Active, After, Summary)` for built-in, analytic or custom functions, or a "not a function, did you mean" message for an unknown name.
+`FindCall(text, caret)` is a deliberately forgiving scanner (not the parser, which would reject half-typed text). It tracks parentheses, skips text and `[bracketed names]`, counts commas per call frame, notices `BY`, and returns the **innermost function call around the caret** and the argument index. `Describe` turns that into a `SignatureHelp(Before, Active, After, Summary)` for built-in, analytic or custom functions, or for a `CASE` that has no `END` yet if that is further in, or a "not a function, did you mean" message for an unknown name.
 
 ### Error messages
 
@@ -556,11 +561,12 @@ The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* view
 
 A custom control that draws everything itself, so it can handle large tables, multi-line cells and per-cell colours. Sections (they are marked with banner comments in the file):
 
-* **Layout and scrolling.** Column left-edges and row tops are precomputed arrays (`_colLeft`, `_rowTop`); `RecalcColumns` / `RecalcRows(first)` refresh them from the model. Row heights come from `GetRowLines` unless set by the user.
+* **Layout and scrolling.** Column left-edges and row tops are precomputed arrays (`_colLeft`, `_rowTop`); `RecalcColumns` / `RecalcRows(first)` refresh them from the model. Row heights come from `GetRowLines`, up to `MaxAutoLines`, unless set by the user.
 * **Painting.** Only visible rows and columns are drawn. Formula cells use `Theme.FormulaText`, error cells `Theme.ErrorText`; a column with formulas gets an `ƒ` in its header (`GetFormulaCount`).
 * **Several cells** (`GridEditor.Selection.cs`). A block around the current cell, as two corners in *positions* on the screen, so a sorted or filtered table never has a hidden row in it. The current cell stays the one that is typed into. `SelectCell` lets go of the block, and so does anything that changes how many rows show, their order, or the columns; `MoveTo(keepBlock)` is how Enter and Tab stay inside. What is done to it takes a list of table rows and is in `Model/GridModel.Block.cs` (`ClearCells`, `FillCells`, `Summarize`, `RemoveRows` / `RestoreRows`). `SelectionChanged` updates only the status text.
 * **The current cell and editing.** One current cell. The *in-cell editor* is also hand-drawn: `_text`, `_caret`, `_anchor`, scrolling inside the cell, multi-line support. `AfterCaretMoved()` is the single place all text and caret changes funnel through; it raises `EditTextChanged`.
 * **The formula bar** (`UI/FormulaBar.cs`, `GridEditor.Bar.cs`) is a second view of this editing, not an editor: it paints `EditText`, the selection and the caret, and passes clicks on (`EditInBar`, `PlaceCaret`). It never takes the focus, because the grid commits when it loses it, and so every key, picking cells and undo work without code of their own. `_editingInBar` only says where the caret is drawn, and that Up and Down go by the bar's lines (`StepInBar`).
+* **A cell in a window** (`CellTextDialog`, `MainForm.EditCellInWindow`). Opening a window takes the focus, which would commit the edit, so `SetEditAside` keeps it as a `Draft` first. OK goes through `SetCurrentCell`, like typing; Cancel goes on with the draft (`ResumeEdit`).
 * **Source cells.** The cells that the selected formula reads in other rows are outlined (`GridModel.SourcesOf`). The rows come from the vectors the results came from (`AnalyticVector.SourceOf`), so the outline can't disagree with the value. This, the "Calculated by / Shown by" of the order bar and the blue row numbers exist because the grid may show the rows in another order than formulas go through them.
 * **New tables** have columns `Column1` to `Column10`, not letters, which would suggest addresses. `ExternalPull.IsPlaceholder` recognises them (and the `A` to `J` of older files) so that a first pull can replace them.
 * **Picking cells.** While a formula is typed, a click (`TryPick`) or an arrow key (`PickNeighbour`) writes a cell's name. `FormulaHelp.FindPick` says whether a name can go at the caret, and `GridModel.PickFor` what to write, counting rows as `LAG` does in the declared order. `_picked` remembers the text written, so that the next pick replaces it; any other change of text or caret ends that.
@@ -682,6 +688,7 @@ It prints failures with expected/actual values and a total (about 620 checks, an
 | Sample tables | no unintended error cells, spot-checked results |
 | Core additions | every new function's edge cases, `TEXT` number and date formats, date rollover, laziness of `IFS`/`SWITCH`/`CHOOSE` |
 | Macro-style functions | PctOfTotal, SumIf, AvgIf (a function built on two others), literals passed through, redefinition, cycles, run-away nesting refused quickly |
+| CASE | both forms, mistakes, columns called like its words, renaming, inside analytic functions, help and picking, 2,000 random ones against nested `IF`s |
 | Picking cells | where a pick can go, and that what it writes calculates to the cell picked, which is also the one outlined afterwards (random tables and orders) |
 | Table order | arranging, numbering, formulas following it (400 random tables give the same results however they are stored), guessing, the bar's texts, saving, pulls and AI edits |
 | Library | every sample library entry is valid, every example gives its stated result, and sharing: borrow, override, edit, add, break, remove |

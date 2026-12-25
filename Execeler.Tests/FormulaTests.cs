@@ -62,6 +62,7 @@ public static class FormulaTests
         TextWrapTests.Run(Check);
         RowViewTests.Run(Check);
         PickTests.Run(Check);
+        CaseTests.Run(Check);
         OrderTests.Run(Check);
         ColumnTests.Run(Check);
         LinkTests.Run(Check);
@@ -1577,7 +1578,7 @@ public static class FormulaTests
         Check("Library: every checkable example gives its expected result", string.Join("; ", wrongExamples), "");
 
         var rf = tables.First(x => x.Name == "Function reference").Model;
-        Check("Reference: one row per function", rf.RowCount, FunctionCatalog.All.Count);
+        Check("Reference: one row per function, and one for CASE", rf.RowCount, FunctionCatalog.All.Count + 1);
         int ex = col(rf, "Example"), res = col(rf, "Result");
         int round = Enumerable.Range(0, rf.RowCount).First(r => rf.GetCell(r, col(rf, "Function")) == "ROUND");
         Check("Reference: example shown as text", rf.GetCell(round, ex), "=ROUND(2.567, 1)");

@@ -290,7 +290,8 @@ In a sorted or filtered table you select what you see. Rows that a filter hides 
 
 - **Type** to replace the cell's content, **F2** to edit it in place, or **double-click** it.
 - **Enter** finishes and moves down. **Tab** finishes and moves right. **Esc** cancels the edit.
-- **Alt+Enter** (or **Shift+Enter**) starts a new line inside the cell, so cells can hold several lines. The row grows to fit.
+- **Alt+Enter** (or **Shift+Enter**) starts a new line inside the cell, so cells can hold several lines. The row grows to fit, up to 12 lines; after that `…` says that there is more. Drag the row's border to see more of it.
+- **Ctrl+F2** opens the cell in a [window of its own](#writing-a-long-text), for a long text or formula.
 - **Delete** or **Backspace** clears the selected cells (when you are not editing). In a selection of several, IDs and "rows that link here" lists stay as they are. A cell that follows its column's formula has nothing to clear, and the status bar says so.
 - While editing, the usual text keys work: arrows, Home/End (start or end of the line), Ctrl+Home/End (start or end of the text), Ctrl+arrows (by word), Shift to select, Ctrl+A to select all, Ctrl+Backspace / Ctrl+Delete to delete a word.
 
@@ -301,6 +302,15 @@ The formula bar has room for a formula that is longer than its cell. **Click** i
 - **Ctrl+Shift+U**, or the arrow at its right end, makes it several lines tall. **Up** and **Down** then move between the lines.
 - When a cell follows its **column's** formula, what you type changes that one cell only. **Change for the whole column** opens the column's settings instead. A cell that has its own value there offers **Use column formula**.
 - A link cell shows its names. Clicking there opens the list to choose from, as in the cell.
+
+### Writing a long text
+
+**Ctrl+F2**, **Edit → Edit Cell in Window...**, or the same command on the cell's right-click menu opens the cell in a window with room for paragraphs. It works before you start typing or in the middle: what you have typed so far comes along.
+
+- **Enter** starts a new line there, and long lines wrap. Make the window as large as you like; it stays that size until you close Exceler.
+- **Ctrl+Enter** or **OK** puts the text in the cell. One **Ctrl+Z** takes it back.
+- **Esc** or **Cancel** leaves the cell as it was. If you were typing in it, you go on from there.
+- Formulas can be spread over lines too, which suits a long [`CASE`](#choosing-with-case). The bottom of the window shows how to call the function you are in.
 
 ### Copy, cut and paste
 
@@ -609,6 +619,7 @@ From loosest to tightest binding:
 | `( )` | Grouping |
 | `AND`, `OR` | Both conditions, or either: `=Qty > 0 AND Price > 0`. `AND` is applied before `OR` |
 | `? :` | Choose a value: `=Qty > 10 ? "bulk" : "single"` |
+| `CASE ... END` | Choose between several: see [Choosing with CASE](#choosing-with-case) |
 
 From tightest to loosest binding: sign, `^`, `*` `/`, `+` `-`, `||`, comparisons, `AND`, `OR`, `? :`.
 
@@ -617,6 +628,30 @@ From tightest to loosest binding: sign, `^`, `*` `/`, `+` `-`, `||`, comparisons
 > **`&` is not an operator.** Use `||` to join text. A formula that still uses `&` shows `#PARSE!` and says so; its text is kept, so you only need to change the operator.
 
 Comparing numbers compares their values; if either side is text, both are compared as text, ignoring case. There are no separate true/false values: conditions are numbers, where 0 is false and anything else is true.
+
+### Choosing with CASE
+
+When there are more than two possibilities, `CASE` reads better than `IF` inside `IF`. It is written as in SQL:
+
+```
+=CASE
+  WHEN Qty >= 100 THEN "pallet"
+  WHEN Qty >= 10 THEN "box"
+  ELSE "single"
+END
+```
+
+The first `WHEN` that is true gives the result, and nothing after it is calculated. With a value after `CASE`, each `WHEN` is compared with it, as `=` would:
+
+```
+=CASE Status WHEN "new" THEN 1 WHEN "open" THEN 2 ELSE 9 END
+```
+
+- **Without `ELSE`**, the result is blank when nothing fits.
+- **It is a value like any other**, so it can stand inside a sum, a function or another `CASE`: `=COLUMN_SUM(CASE WHEN Region = "East" THEN Amount END)`.
+- **It can go on one line or many.** Alt+Enter starts a line in the cell, and [Ctrl+F2](#writing-a-long-text) opens a window with more room.
+- **Text is in double quotes**, as everywhere in formulas, not in single quotes as in SQL.
+- **Columns called `End`, `When` and so on still work.** Only a column called `Case` may need brackets, `[Case]`, where a `WHEN` follows it.
 
 ### Looking up another row: LookupByID
 
@@ -725,6 +760,7 @@ Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. Th
 | Function | What it does | Example |
 |---|---|---|
 | `IF(condition, then [, else])` | Gives then when the condition is true (not 0), otherwise else (blank if omitted). | `=IF(5 > 3, "yes", "no")` |
+| `CASE [value] WHEN condition THEN result ... [ELSE result] END` | The result of the first `WHEN` that is true, or that equals the value. Blank if none is and there is no `ELSE`. Not a function, but [part of the language](#choosing-with-case). | `=CASE WHEN 5 > 10 THEN "big" WHEN 5 > 3 THEN "medium" ELSE "small" END` |
 | `IFERROR(value, fallback)` | Gives the value, or the fallback when the value is an error. | `=IFERROR(1 / 0, "n/a")` |
 | `IFS(condition, value [, condition, value, ...])` | Gives the value after the first condition that is true. Conditions and values come in pairs; if none is true the result is #N/A. | `=IFS(5 > 10, "big", 5 > 3, "medium", 1, "small")` |
 | `SWITCH(expression, value, result [, value, result, ...])` | Compares the expression with each value in turn and gives the matching result. A last, unpaired argument is the default; with no default, no match is #N/A. | `=SWITCH(2, 1, "one", 2, "two", "other")` |
@@ -969,7 +1005,7 @@ A function that only one table needs can be defined in that table's **Text view*
 [functions]
 Margin  = "price, cost => (price - cost) / price"
 WithVat = "price => ROUND(price * 1.23, 2)"
-Tier    = 'margin => IF(margin >= 0.4, "high", IF(margin >= 0.25, "medium", "low"))'
+Tier    = 'margin => CASE WHEN margin >= 0.4 THEN "high" WHEN margin >= 0.25 THEN "medium" ELSE "low" END'
 ```
 
 A definition that contains double quotes is written in *single* quotes, as `Tier` is above, so nothing needs escaping. That is how Exceler writes it too. The **Custom functions** example table does exactly this. If a table defines a function with the same name as a library function, **the table's own wins** in that table.
@@ -1328,6 +1364,7 @@ Total = "Subtotal * (1 + TaxRate)"
 | F2, double-click, or just start typing | Edit the cell (in a link cell, choose rows) |
 | Click in the formula bar | Edit the cell there |
 | Ctrl+Shift+U | Make the formula bar taller, or one line again |
+| Ctrl+F2 | Edit the cell in a window, for a long text |
 | Shift + any of the keys that move | Select more cells |
 | Ctrl+Space / Shift+Space / Ctrl+A | Select the column / the row / the table |
 | Delete, Backspace | Clear the selected cells |
@@ -1341,6 +1378,7 @@ Total = "Subtotal * (1 + TaxRate)"
 |---|---|
 | Enter | Finish and move down |
 | Alt+Enter, or Shift+Enter | New line in the cell |
+| Ctrl+F2 | Go on in a window, for a long text |
 | Tab, Shift+Tab | Finish and move right / left |
 | Esc | Cancel the edit |
 | Click another cell or a header, or use the arrows | [Pick it](#picking-cells-instead-of-typing-names) for the formula, where a name can go |
