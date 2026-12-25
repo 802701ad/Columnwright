@@ -28,6 +28,11 @@ internal static class AiTests
         Check("topics: all is the whole guide", AiGuide.Build(AiTopics.All), AiGuide.Text);
         Check("topics: nothing left out when all", AiGuide.Text.Contains("Left out") || AiGuide.Text.Contains("{sql}") || AiGuide.Text.Contains("{linktype}"), false);
 
+        // The example's tables aren't in this workbook, so only reading it is checked.
+        Check("guide: heredoc example", AiGuide.Text.Contains("<<EOT\r\nSay \"hi\" to C:\\temp\r\nEOT\r\n"), true);
+        Check("guide: example can be read",
+            AiEdits.Run(tables, AiGuide.Text).Errors.Any(e => e.StartsWith("The edits could not be read", StringComparison.Ordinal)), false);
+
         string none = WorkbookExport.Build(tables, topics: AiTopics.None);
         Check("topics: sections gone", new[] { "LINKS\r\n", "REPORTS\r\n", "EXTERNAL TABLES", "set_external:", "COLUMN_SUM(", "SELECT ... WHERE", "see LINKS" }
             .Count(none.Contains), 0);

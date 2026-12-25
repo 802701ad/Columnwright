@@ -78,6 +78,7 @@ internal static class AiGuide
     private const string Reply = """
         REPLY
         To change the workbook, reply with one toml code block of [[edit]] entries holding only the changes, ending "# end of edits". They apply in order, all or none. Rows are identified by ID; never set an ID.
+        Never escape. Write any value holding a quote, backslash or line break (formulas and SQL often do) as a heredoc: key = <<EOT, the text exactly as it is, then EOT alone on a line (use another tag if the text has an EOT line).
         ```toml
         [[edit]]
         op = "set"          # cells of one row
@@ -85,6 +86,9 @@ internal static class AiGuide
         id = "row's ID"
         [edit.cells]
         Qty = "5"
+        Note = <<EOT
+        Say "hi" to C:\temp
+        EOT
 
         [[edit]]
         op = "add"          # new row; id = "new:name" only if other edits refer to it
