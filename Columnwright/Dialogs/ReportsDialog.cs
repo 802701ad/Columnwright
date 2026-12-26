@@ -27,6 +27,7 @@ internal sealed class ReportsDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
+        ShowIcon = false;
         MinimumSize = new Size(680, 420);
         ClientSize = new Size(960, 620);
 

@@ -6,10 +6,12 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Columnwright.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="..\UserGuide.md" LogicalName="Columnwright.UserGuide.md" />
+    <EmbeddedResource Include="Columnwright.ico" LogicalName="Columnwright.Columnwright.ico" />
   </ItemGroup>
 
   <ItemGroup>

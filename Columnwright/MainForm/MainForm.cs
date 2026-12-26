@@ -62,6 +62,7 @@ namespace Columnwright
         public MainForm(string? filePath = null)
         {
             Text = BaseTitle;
+            Icon = new Icon(typeof(MainForm), "Columnwright.ico");
             ClientSize = new Size(960, 600);
             StartPosition = FormStartPosition.CenterScreen;
 

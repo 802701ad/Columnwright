@@ -18,6 +18,7 @@ internal sealed class UserGuideDialog : Form
         FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
+        ShowIcon = false;
         KeyPreview = true;
         MinimumSize = new Size(640, 480);
         ClientSize = new Size(920, 700);

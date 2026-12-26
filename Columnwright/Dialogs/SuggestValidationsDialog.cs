@@ -50,6 +50,7 @@ internal sealed class SuggestValidationsDialog : Form
         MinimumSize = new Size(620, 480);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
+        ShowIcon = false;
         MinimizeBox = false;
 
         _list.Columns.Add("Validation", LogicalToDeviceUnits(520));

@@ -23,6 +23,7 @@ internal sealed class FilterDialog : Form
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
+        ShowIcon = false;
         AutoScaleMode = AutoScaleMode.Font;
         ClientSize = new Size(320, 400);
         MinimumSize = new Size(300, 280);

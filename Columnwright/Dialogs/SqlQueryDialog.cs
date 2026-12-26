@@ -27,6 +27,7 @@ internal sealed class SqlQueryDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
+        ShowIcon = false;
         KeyPreview = true;
         MinimumSize = new Size(640, 540);
         ClientSize = new Size(900, 620);

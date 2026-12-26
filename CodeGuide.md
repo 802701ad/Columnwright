@@ -52,6 +52,8 @@ In the text of this guide, paths that start with `Model/` or `Data/` are in `Col
 
 ```
 Program.cs                         entry point
+Columnwright.ico                   the program's icon; its small sizes are drawn to whole pixels, not shrunk
+Columnwright.svg                   the same icon as a drawing, to edit or to use on a web page
 
 MainForm/                          the window; one class in many files
   MainForm.cs                      construction, shortcuts, tabs and views, asking about files, status bar

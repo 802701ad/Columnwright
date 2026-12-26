@@ -80,6 +80,7 @@ internal sealed class AiWizardDialog : Form
         MinimumSize = new Size(640, 520);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
+        ShowIcon = false;
         MinimizeBox = false;
         KeyPreview = true;
 
