@@ -344,10 +344,10 @@ public sealed partial class GridEditor
         int innerW = Math.Max(1, box.Width - 2 * CellPad);
         int textTop = box.Y + TopPad;
         int capLines = Math.Max(1, (box.Height - TopPad) / _lineH);
-        int selStart = SelStart, selEnd = SelEnd;
+        int selStart = _edit.SelectionStart, selEnd = _edit.SelectionEnd;
 
-        string[] lines = _text.Split('\n');
-        int lineStart = 0; // index in _text of the first character of the current line
+        string[] lines = _edit.Text.Split('\n');
+        int lineStart = 0; // index in the text of the first character of the current line
         for (int i = 0; i < lines.Length; i++)
         {
             string line = lines[i];
@@ -384,11 +384,10 @@ public sealed partial class GridEditor
         // caret
         if (_caretVisible && Focused && !_editingInBar)
         {
-            int caretLine = LineIndexOf(_caret);
+            int caretLine = _edit.CaretLine;
             if (caretLine >= _editTopLine && caretLine < _editTopLine + capLines)
             {
-                int caretCol = _caret - LineStart(_caret);
-                int x = innerX + (caretCol - _editScroll) * _charW;
+                int x = innerX + (_edit.CaretColumn - _editScroll) * _charW;
                 int y = textTop + (caretLine - _editTopLine) * _lineH;
                 using var pen = new Pen(ForeColor);
                 g.DrawLine(pen, x, y + 1, x, y + _lineH - 2);

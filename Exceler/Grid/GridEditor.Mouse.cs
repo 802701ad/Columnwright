@@ -327,12 +327,8 @@ public sealed partial class GridEditor
         var cell = CellRect(_curRow, _curCol);
 
         int line = _editTopLine + FloorDiv(p.Y - (cell.Y + TopPad), _lineH);
-        line = Math.Clamp(line, 0, TextLines.CountLines(_text) - 1);
-
-        int start = StartOfLine(line);
-        int length = LineEnd(start) - start;
         int column = _editScroll + FloorDiv(p.X - (cell.X + CellPad) + _charW / 2, _charW);
-        return start + Math.Clamp(column, 0, length);
+        return _edit.IndexAt(line, column);
     }
 
     private static int FloorDiv(int a, int b)

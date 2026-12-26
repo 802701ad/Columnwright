@@ -77,7 +77,7 @@ Grid/                              the owner-drawn grid; one class in many files
   GridEditor.Painting.cs           drawing the cells, headers and in-cell editor
   GridEditor.Keyboard.cs           what the keys do
   GridEditor.Mouse.cs              what the mouse does: selecting, resizing, filling
-  GridEditor.Editing.cs            the text being edited: caret, lines, writing it to the model
+  GridEditor.Editing.cs            beginning an edit, keeping up with its text, writing it to the model
   GridEditor.Selection.cs          the block of selected cells, and what is done to it
   GridEditor.Clipboard.cs          copying and pasting
   GridEditor.Undo.cs               undo and redo of cells and rows
@@ -156,6 +156,7 @@ Model/                             no UI, no storage
   ExternalSource.cs                record: the [external] settings
   ChangeHistory.cs                 states to go back to and forward again, for undo
   DelimitedText.cs                 rows and cells from pasted text or CSV, and back
+  EditBuffer.cs                    the text of a cell being edited: caret, selection, words and lines
   TextLines.cs                     line counting and newline helpers
   TextWrap.cs                      the lines of the formula bar, and finding a place in them
   TOMLHeredoc.cs                   the escape-free TOML value syntax (class HeredocToml)
@@ -283,8 +284,8 @@ Data/                              reading and writing
 
 ```
 key press                         GridEditor.OnKeyPress / OnKeyDown
-  → BeginEdit                     _text = GetSource(cell)  (a formula is edited as typed)
-  → ReplaceRange / SetCaret       → AfterCaretMoved → raises EditTextChanged
+  → BeginEdit                     _edit.Start(GetEffectiveSource(cell))  (a formula is edited as typed)
+  → ChangeText / SetCaret         EditBuffer changes → AfterCaretMoved → raises EditTextChanged
                                        └→ MainForm.UpdateStatus
                                             └→ FormulaHelp.Describe(EditText, EditCaret, functions)
                                             └→ ShowHelp  (signature in the status bar)

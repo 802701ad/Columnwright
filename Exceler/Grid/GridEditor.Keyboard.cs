@@ -74,7 +74,7 @@ public sealed partial class GridEditor
             return;
         }
         if (!_editing) BeginEdit(replace: true); // typing over a selected cell replaces its content
-        ReplaceRange(SelStart, SelEnd, e.KeyChar.ToString());
+        Insert(e.KeyChar.ToString());
         e.Handled = true;
     }
 
@@ -165,7 +165,7 @@ public sealed partial class GridEditor
 
             // Alt+Enter starts a new line, as in Excel, and so does Shift+Enter; plain Enter finishes the edit and moves down.
             case Keys.Enter:
-                if (shift || e.Alt) ReplaceRange(SelStart, SelEnd, "\n");
+                if (shift || e.Alt) Insert("\n");
                 else if (!StepInBlock(1, across: false)) SelectCell(RowFromCurrent(1), _curCol);
                 return true;
 
@@ -191,51 +191,55 @@ public sealed partial class GridEditor
             // Up/Down move between the lines of a multi-line cell; from the first/last line
             // they finish the edit and move to the neighbouring cell.
             case Keys.Up:
-                if (!MoveCaretVertically(-1, shift) && !shift) SelectCell(RowFromCurrent(-1), _curCol);
+                if (_edit.MoveLines(-1, shift)) AfterCaretMoved();
+                else if (!shift) SelectCell(RowFromCurrent(-1), _curCol);
                 return true;
             case Keys.Down:
-                if (!MoveCaretVertically(1, shift) && !shift) SelectCell(RowFromCurrent(1), _curCol);
+                if (_edit.MoveLines(1, shift)) AfterCaretMoved();
+                else if (!shift) SelectCell(RowFromCurrent(1), _curCol);
                 return true;
 
             // Caret movement; Shift extends the selection, Ctrl jumps by word.
             case Keys.Left:
-                if (!shift && HasSelection) SetCaret(SelStart, false);
-                else SetCaret(ctrl ? WordLeft(_caret) : _caret - 1, shift);
+                _edit.MoveLeft(byWord: ctrl, extend: shift);
+                AfterCaretMoved();
                 return true;
             case Keys.Right:
-                if (!shift && HasSelection) SetCaret(SelEnd, false);
-                else SetCaret(ctrl ? WordRight(_caret) : _caret + 1, shift);
+                _edit.MoveRight(byWord: ctrl, extend: shift);
+                AfterCaretMoved();
                 return true;
-            case Keys.Home: SetCaret(ctrl ? 0 : LineStart(_caret), shift); return true;
-            case Keys.End: SetCaret(ctrl ? _text.Length : LineEnd(_caret), shift); return true;
+            case Keys.Home:
+                if (ctrl) _edit.MoveTo(0, shift);
+                else _edit.MoveToLineStart(shift);
+                AfterCaretMoved();
+                return true;
+            case Keys.End:
+                if (ctrl) _edit.MoveTo(_edit.Text.Length, shift);
+                else _edit.MoveToLineEnd(shift);
+                AfterCaretMoved();
+                return true;
 
             // Deleting
-            case Keys.Back:
-                if (HasSelection) ReplaceRange(SelStart, SelEnd, string.Empty);
-                else if (_caret > 0) ReplaceRange(ctrl ? WordLeft(_caret) : _caret - 1, _caret, string.Empty);
-                return true;
-            case Keys.Delete:
-                if (HasSelection) ReplaceRange(SelStart, SelEnd, string.Empty);
-                else if (_caret < _text.Length) ReplaceRange(_caret, ctrl ? WordRight(_caret) : _caret + 1, string.Empty);
-                return true;
+            case Keys.Back: ChangeText(edit => edit.DeleteBack(byWord: ctrl)); return true;
+            case Keys.Delete: ChangeText(edit => edit.DeleteForward(byWord: ctrl)); return true;
 
             // Select all / clipboard
             case Keys.A when ctrl:
-                _anchor = 0;
-                SetCaret(_text.Length, true);
+                _edit.SelectAll();
+                AfterCaretMoved();
                 return true;
             case Keys.C when ctrl:
-                if (HasSelection) CopyText(_text.Substring(SelStart, SelEnd - SelStart));
+                CopyText(_edit.SelectedText); // which does nothing without a selection
                 return true;
             case Keys.X when ctrl:
-                if (HasSelection)
+                if (_edit.HasSelection)
                 {
-                    CopyText(_text.Substring(SelStart, SelEnd - SelStart));
-                    ReplaceRange(SelStart, SelEnd, string.Empty);
+                    CopyText(_edit.SelectedText);
+                    Insert(string.Empty);
                 }
                 return true;
             case Keys.V when ctrl:
-                ReplaceRange(SelStart, SelEnd, GetClipboard());
+                Insert(GetClipboard());
                 return true;
 
             // Swallow cell-level undo/redo while a cell is open.
@@ -260,20 +264,5 @@ public sealed partial class GridEditor
         if (position < 0) return;
         if (position >= _model.View.Count) InsertRow(int.MaxValue, column: col); // Tab past the last cell starts a new row
         else SelectCell(RowShownAt(position), col);
-    }
-
-    /// <summary>Moves the caret up or down a line inside the edited text. False if there is no such line.</summary>
-    private bool MoveCaretVertically(int delta, bool extendSelection)
-    {
-        int target = LineIndexOf(_caret) + delta;
-        if (target < 0 || target >= TextLines.CountLines(_text)) return false;
-
-        int start = StartOfLine(target);
-        int length = LineEnd(start) - start;
-        int wanted = _desiredCol; // SetCaret overwrites it, so keep it for the next Up/Down
-
-        SetCaret(start + Math.Min(wanted, length), extendSelection);
-        _desiredCol = wanted;
-        return true;
     }
 }

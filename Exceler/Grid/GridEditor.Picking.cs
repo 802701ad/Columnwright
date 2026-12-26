@@ -11,8 +11,8 @@ public sealed partial class GridEditor
     /// </summary>
     private bool? PickPlace(out int start, out int end)
     {
-        (start, end) = _picked is { } last ? (last.Start, last.End) : (SelStart, SelEnd);
-        return _editing ? FormulaHelp.FindPick(_text, start, end) : null;
+        (start, end) = _picked is { } last ? (last.Start, last.End) : (_edit.SelectionStart, _edit.SelectionEnd);
+        return _editing ? FormulaHelp.FindPick(_edit.Text, start, end) : null;
     }
 
     /// <summary>
@@ -27,13 +27,13 @@ public sealed partial class GridEditor
         if (pick.Text != null)
         {
             // Kept apart from a word before it (AND, BY); the space stays when another cell is picked instead.
-            if (FormulaSyntax.IsIdentifierPart(_text[start - 1]))
+            if (FormulaSyntax.IsIdentifierPart(_edit.Text[start - 1]))
             {
                 WriteText(start, start, " ");
                 (start, end) = (start + 1, end + 1);
             }
             WriteText(start, end, pick.Text);
-            _picked = new PickedCell(start, _caret, row, col);
+            _picked = new PickedCell(start, _edit.Caret, row, col);
         }
         PickNote = pick.Note;
         Invalidate();

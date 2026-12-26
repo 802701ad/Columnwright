@@ -156,8 +156,8 @@ public sealed partial class GridEditor
 
     private void PasteCell(string text)
     {
-        if (_hasBlock) PasteBlock(new[] { new[] { Sanitize(text) } });
-        else ApplyEdit(_curRow, _curCol, Sanitize(text));
+        if (_hasBlock) PasteBlock(new[] { new[] { EditBuffer.Clean(text) } });
+        else ApplyEdit(_curRow, _curCol, EditBuffer.Clean(text));
     }
 
     private static string GetClipboard()

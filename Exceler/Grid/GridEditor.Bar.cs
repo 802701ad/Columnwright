@@ -17,7 +17,7 @@ public sealed partial class GridEditor
     [Browsable(false)] internal bool CaretShows => _caretVisible && Focused;
 
     /// <summary>The part of <see cref="EditText"/> that is selected.</summary>
-    [Browsable(false)] internal (int From, int To) EditSelection => (SelStart, SelEnd);
+    [Browsable(false)] internal (int From, int To) EditSelection => (_edit.SelectionStart, _edit.SelectionEnd);
 
     /// <summary>The caret appeared or disappeared.</summary>
     internal event Action? CaretBlinked;
@@ -32,7 +32,7 @@ public sealed partial class GridEditor
     /// </summary>
     [Browsable(false)]
     internal string TextInBar =>
-        _editing ? _text
+        _editing ? _edit.Text
         : PicksLink || _model.IsBacklinks(_curCol) ? _model.GetDisplay(_curRow, _curCol)
         : _model.GetEffectiveSource(_curRow, _curCol);
 
@@ -57,7 +57,7 @@ public sealed partial class GridEditor
     internal Draft? SetEditAside()
     {
         if (!_editing) return null;
-        var draft = new Draft(_text, _anchor, _caret, _editingInBar, _arrowsPick);
+        var draft = new Draft(_edit.Text, _edit.Anchor, _edit.Caret, _editingInBar, _arrowsPick);
         CancelEdit();
         return draft;
     }
@@ -67,7 +67,7 @@ public sealed partial class GridEditor
     {
         BeginEdit(replace: false);
         if (!_editing) return;
-        if (_text != draft.Text) ReplaceRange(0, _text.Length, draft.Text);
+        if (_edit.Text != draft.Text) ReplaceRange(0, _edit.Text.Length, draft.Text);
         _arrowsPick = draft.ArrowsPick;
         PutCaretInBar(draft.InBar);
         SetCaret(draft.Anchor, false);
@@ -79,12 +79,7 @@ public sealed partial class GridEditor
     /// <summary>Selects the word, number or run of symbols at a place in the text.</summary>
     internal void SelectWord(int index)
     {
-        if (_text.Length == 0) return;
-        int at = Math.Clamp(index, 0, _text.Length - 1), kind = CharClass(_text[at]), end = at + 1;
-        while (at > 0 && CharClass(_text[at - 1]) == kind) at--;
-        while (end < _text.Length && CharClass(_text[end]) == kind) end++;
-        _anchor = at;
-        SetCaret(end, true);
+        if (_edit.SelectWord(index)) AfterCaretMoved();
     }
 
     private void PutCaretInBar(bool inBar)

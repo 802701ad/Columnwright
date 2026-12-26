@@ -1,12 +1,9 @@
 namespace Exceler;
 
-// The text being edited: its caret, its lines, and writing it to the model.
+// Editing a cell: beginning, keeping up with the text and caret (which are in Model/EditBuffer.cs), and writing the
+// result to the model.
 public sealed partial class GridEditor
 {
-    private int SelStart => Math.Min(_caret, _anchor);
-    private int SelEnd => Math.Max(_caret, _anchor);
-    private bool HasSelection => _caret != _anchor;
-
     private void BeginEdit(bool replace)
     {
         if (_editing || _model.RowCount == 0 || _model.ColumnCount == 0) return;
@@ -17,11 +14,9 @@ public sealed partial class GridEditor
             OpenPicker(string.Empty);
             return;
         }
-        _text = replace ? string.Empty : _model.GetEffectiveSource(_curRow, _curCol); // a formula is edited as typed, not as its result
-        _caret = _anchor = _text.Length;
+        _edit.Start(replace ? string.Empty : _model.GetEffectiveSource(_curRow, _curCol)); // a formula is edited as typed, not as its result
         _editScroll = 0;
         _editTopLine = 0;
-        _editLines = TextLines.CountLines(_text);
 
         int other = 1;
         for (int c = 0; c < _model.ColumnCount; c++)
@@ -87,30 +82,32 @@ public sealed partial class GridEditor
 
     private void SetCaret(int index, bool extendSelection)
     {
-        _caret = Math.Clamp(index, 0, _text.Length);
-        if (!extendSelection) _anchor = _caret;
+        _edit.MoveTo(index, extendSelection);
         AfterCaretMoved();
     }
 
-    /// <summary>Replaces [start, end) of the edit buffer and puts the caret after the inserted text.</summary>
-    private void ReplaceRange(int start, int end, string insert)
+    /// <summary>Types or pastes text over the selection.</summary>
+    private void Insert(string text) => ReplaceRange(_edit.SelectionStart, _edit.SelectionEnd, text);
+
+    /// <summary>Replaces [start, end) of the edited text and puts the caret after the inserted text.</summary>
+    private void ReplaceRange(int start, int end, string insert) => ChangeText(edit =>
     {
-        insert = Sanitize(insert);
-        _text = _text.Substring(0, start) + insert + _text.Substring(end);
-        _caret = _anchor = start + insert.Length;
+        edit.Replace(start, end, insert);
+        return true;
+    });
 
-        int lines = TextLines.CountLines(_text);
-        if (lines != _editLines)
-        {
-            _editLines = lines;
-            RefreshRowHeight(_curRow); // auto-height rows grow / shrink with the text
-        }
+    /// <summary>Changes the edited text, and catches up with it unless the change says there was nothing to do.</summary>
+    private void ChangeText(Func<EditBuffer, bool> change)
+    {
+        int lines = _edit.LineCount;
+        if (!change(_edit)) return;
+        if (_edit.LineCount != lines) RefreshRowHeight(_curRow); // auto-height rows grow / shrink with the text
         AfterCaretMoved();
     }
 
+    /// <summary>To be called after every change of the text, caret or selection.</summary>
     private void AfterCaretMoved()
     {
-        _desiredCol = _caret - LineStart(_caret);
         EnsureCaretVisible();
         if (!_picking) // which leaves the grid where it is: the user is looking at the cell picked
         {
@@ -134,75 +131,17 @@ public sealed partial class GridEditor
         int capCols = Math.Max(1, (cellW - 1 - 2 * CellPad) / _charW);
         int capLines = Math.Max(1, (cellH - 1 - TopPad) / _lineH);
 
-        int caretLine = LineIndexOf(_caret);
-        int caretCol = _caret - LineStart(_caret);
+        int caretLine = _edit.CaretLine;
+        int caretCol = _edit.CaretColumn;
 
-        _editTopLine = Math.Clamp(_editTopLine, 0, Math.Max(0, TextLines.CountLines(_text) - capLines));
+        _editTopLine = Math.Clamp(_editTopLine, 0, Math.Max(0, _edit.LineCount - capLines));
         if (caretLine < _editTopLine) _editTopLine = caretLine;
         else if (caretLine >= _editTopLine + capLines) _editTopLine = caretLine - capLines + 1;
 
-        _editScroll = Math.Clamp(_editScroll, 0, Math.Max(0, TextLines.LongestLine(_text) - capCols));
+        _editScroll = Math.Clamp(_editScroll, 0, Math.Max(0, TextLines.LongestLine(_edit.Text) - capCols));
         if (caretCol < _editScroll) _editScroll = caretCol;
         else if (caretCol > _editScroll + capCols) _editScroll = caretCol - capCols;
     }
-
-    // ── helpers for the line structure of the edit buffer ───────────────
-
-    /// <summary>Index of the first character of the line containing <paramref name="index"/>.</summary>
-    private int LineStart(int index) => index == 0 ? 0 : _text.LastIndexOf('\n', index - 1) + 1;
-
-    /// <summary>Index of the '\n' ending the line containing <paramref name="index"/> (or the text end).</summary>
-    private int LineEnd(int index)
-    {
-        int i = _text.IndexOf('\n', index);
-        return i < 0 ? _text.Length : i;
-    }
-
-    /// <summary>Zero-based line number of a character index.</summary>
-    private int LineIndexOf(int index)
-    {
-        int n = 0;
-        for (int i = 0; i < index; i++)
-            if (_text[i] == '\n') n++;
-        return n;
-    }
-
-    /// <summary>Index of the first character of a zero-based line.</summary>
-    private int StartOfLine(int line)
-    {
-        int idx = 0;
-        for (int i = 0; i < line; i++) idx = _text.IndexOf('\n', idx) + 1;
-        return idx;
-    }
-
-    private static int CharClass(char c) =>
-        char.IsWhiteSpace(c) ? 0 : (char.IsLetterOrDigit(c) || c == '_') ? 1 : 2;
-
-    private int WordLeft(int i)
-    {
-        while (i > 0 && CharClass(_text[i - 1]) == 0) i--;
-        if (i > 0)
-        {
-            int k = CharClass(_text[i - 1]);
-            while (i > 0 && CharClass(_text[i - 1]) == k) i--;
-        }
-        return i;
-    }
-
-    private int WordRight(int i)
-    {
-        while (i < _text.Length && CharClass(_text[i]) == 0) i++;
-        if (i < _text.Length)
-        {
-            int k = CharClass(_text[i]);
-            while (i < _text.Length && CharClass(_text[i]) == k) i++;
-        }
-        return i;
-    }
-
-    // Line breaks are kept (as '\n'); tabs become spaces so the monospace maths stay valid.
-    private static string Sanitize(string s) =>
-        TextLines.NormalizeNewlines(s).Replace('\t', ' ');
 
     // ════════════════════════════════════════════════════════════════════
     //  Focus and caret blinking

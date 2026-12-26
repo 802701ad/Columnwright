@@ -88,12 +88,9 @@ public sealed partial class GridEditor : Control
     // ── current cell and in-cell editing state ──────────────────────────
     private int _curRow, _curCol;
     private bool _editing;
-    private string _text = string.Empty; // the text being edited ('\n' separates lines)
-    private int _caret, _anchor;         // selection = [min, max) of the two
+    private readonly EditBuffer _edit = new(); // the text being edited, its caret and selection
     private int _editScroll;             // first visible character column while editing
     private int _editTopLine;            // first visible line while editing (fixed-height rows)
-    private int _desiredCol;             // remembered column for Up/Down through short lines
-    private int _editLines = 1;          // line count of the text being edited
     private int _editOtherLines = 1;     // tallest line count among the row's other cells
     private bool _caretVisible = true;
     private bool _dragSelecting;
@@ -264,10 +261,10 @@ public sealed partial class GridEditor : Control
     [Browsable(false)] public bool IsEditing => _editing;
 
     /// <summary>The text being edited; meaningful while <see cref="IsEditing"/>.</summary>
-    [Browsable(false)] public string EditText => _text;
+    [Browsable(false)] public string EditText => _edit.Text;
 
     /// <summary>The caret position in <see cref="EditText"/>.</summary>
-    [Browsable(false)] public int EditCaret => _caret;
+    [Browsable(false)] public int EditCaret => _edit.Caret;
 
     /// <summary>What the cell just picked means in the formula, or why it can't be used; null at any other time.</summary>
     [Browsable(false)] public string? PickNote { get; private set; }
@@ -468,7 +465,7 @@ public sealed partial class GridEditor : Control
     {
         CommitRename();
         if (!_editing) return;
-        ApplyEdit(_curRow, _curCol, _text);
+        ApplyEdit(_curRow, _curCol, _edit.Text);
         SetEditing(false);
         Invalidate();
     }
@@ -562,7 +559,7 @@ public sealed partial class GridEditor : Control
         for (int c = 0; c < _model.ColumnCount && c < values.Count; c++)
         {
             string old = _model.GetSource(row, c);
-            string text = Sanitize(values[c]);
+            string text = EditBuffer.Clean(values[c]);
             if (old != text) changes.Add(new CellEdit(c, old, text));
         }
         if (changes.Count == 0) return false;

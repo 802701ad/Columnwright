@@ -32,7 +32,7 @@ Code: `GridEditor.Selection.cs`. A block around the current cell, as two corners
 
 #### The current cell and editing
 
-Code: `GridEditor.Editing.cs`. One current cell. The *in-cell editor* is also hand-drawn: `_text`, `_caret`, `_anchor`, scrolling inside the cell, multi-line support. `AfterCaretMoved()` is the single place all text and caret changes funnel through; it raises `EditTextChanged`.
+Code: `GridEditor.Editing.cs`, `Model/EditBuffer.cs`. One current cell. The *in-cell editor* is also hand-drawn. `EditBuffer` (`_edit`) holds the text, caret and selection, and knows what typing, deleting and moving by character, word or line do to them; it has no UI, so it is tested. The grid turns keys and the mouse into calls to it, and scrolls and draws. After every such call comes `AfterCaretMoved()`, which scrolls to the caret and raises `EditTextChanged`; a change of the text goes through `ChangeText`, which does that and fits the row's height.
 
 #### The formula bar
 

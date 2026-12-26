@@ -84,7 +84,7 @@ public sealed partial class GridEditor
 
         int lines = _model.GetRowLines(row);
         if (_editing && row == _curRow)
-            lines = Math.Max(_editOtherLines, _editLines); // grows and shrinks while typing
+            lines = Math.Max(_editOtherLines, _edit.LineCount); // grows and shrinks while typing
 
         return Math.Min(lines, MaxAutoLines) * _lineH + 2 * TopPad;
     }
