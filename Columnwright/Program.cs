@@ -11,7 +11,7 @@ namespace Columnwright
             // To customize application configuration such as set high DPI settings or default font,
             // see https://aka.ms/applicationconfiguration.
             ApplicationConfiguration.Initialize();
-            Application.Run(new MainForm(args.Length > 0 ? args[0] : null));
+            Application.Run(args is [MainForm.RecoverArgument, var copy] ? new MainForm(recover: copy) : new MainForm(args.Length > 0 ? args[0] : null));
         }
     }
 }

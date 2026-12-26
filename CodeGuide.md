@@ -59,6 +59,7 @@ MainForm/                          the window; one class in many files
   MainForm.cs                      construction, shortcuts, tabs and views, asking about files, status bar
   MainForm.Menu.cs                 the menu bar
   MainForm.Recent.cs               File > Open Recent
+  MainForm.Recovery.cs             a copy of the unsaved work, in case the program stops, and offering it
   MainForm.Foreign.cs              warnings about databases that Columnwright didn't create
   MainForm.Undo.cs                 undo of whatever the grid can't take back: columns, tables, formulas
   MainForm.Rows.cs                 adding rows, a row as text, a cell in a window
@@ -206,6 +207,7 @@ Data/                              reading and writing
     FileTypes.cs                   the extensions of our own files, and the ones they used to have
     FileFingerprint.cs             whether a file is still the one that was read
     RecentFiles.cs                 the list of recently used files
+    RecoveryCopy.cs                one window's copy of unsaved work: writing it, and finding those left behind
   Sql/                             queries over calculated values
     ValueDatabase.cs               writes what the tables show into a database
     SqlExecution.cs                answers the SQL() queries, step by step
@@ -323,6 +325,14 @@ Another window or program may have saved the file in the meantime. `Document` ke
 * **Save As to a new name**, or a file that doesn't exist yet: write a complete new database to a temporary file in the same folder, then move it over the target. A failed save never leaves a half-written file.
 * **Save to the current file**: rewrite each open table in place, in one transaction. Tables that were deleted or renamed are dropped first. `Document._tablesInFile` holds the names last read from or saved to the file, so a table that another program has added since is left alone. A rename that only changes capitals is done with `ALTER TABLE`, as SQLite sees the same name. `CreateSavedSnapshot` applies the same rule.
 * **A `.clrz` archive** is always written whole, by `TomlArchiveStore.Save`, through a temporary file in the same folder. `Document.IsArchive` goes by the extension, which `FileTypes` knows, old and new.
+
+### Unsaved work, if the program stops
+
+Every two seconds `MainForm.KeepRecoveryCopy` looks for changes that the last copy doesn't have (`Document.Changes` counts them, and a cell being typed counts too). If there are any it clones the tables, which is all the window has to wait for, and `RecoveryCopy.Write` writes them in the background as a `.clrz` archive in `%LOCALAPPDATA%\Columnwright\Recovery`. Copies are at least 10 seconds apart, and fifty times as long as the cloning took: about 0.15 seconds for 300,000 rows of eight columns. An entry `recovery.json` (`RecoveryState`) holds what a table doesn't: the document's own file and its fingerprint, and Text-view text that isn't applied yet.
+
+The window holds a `.lock` file open beside its copy. The system lets go of it however the program ends, so a copy that can be locked is one nobody is working on. `OfferRecovery` asks about those when a window opens. `Document.Recover` keeps the fingerprint, so **Save** still notices that the file has changed since. A copy that would take the place of other work opens in a window of its own (`Columnwright --recover <id>`).
+
+`DiscardRecovery` deletes the copy once the document is saved, replaced or closed. A write still under way then sees that its turn is over and leaves nothing.
 
 ### The Text view
 

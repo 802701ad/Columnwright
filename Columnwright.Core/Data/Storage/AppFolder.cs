@@ -12,6 +12,10 @@ internal static class AppFolder
     public static string PathOf(string fileName) =>
         PathOf(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), fileName);
 
+    /// <summary>Where copies of unsaved work are kept: on this computer only, as they can be large and are soon gone.</summary>
+    public static string Recovery =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "Recovery");
+
     /// <summary>
     /// The path of a file under <paramref name="root"/>. If the old file can't be moved, this is the old path: the AI
     /// settings may name a local server so that nothing leaves the machine, and must not be passed over.

@@ -78,6 +78,7 @@ public static class FormulaTests
         (nameof(ValidationAssistantTests), () => ValidationAssistantTests.Run(Check)),
         (nameof(ValidationGuessTests), () => ValidationGuessTests.Run(Check)),
         (nameof(RecentFilesTests), () => RecentFilesTests.Run(Check)),
+        (nameof(RecoveryTests), () => RecoveryTests.Run(Check)),
         (nameof(GuideTests), () => GuideTests.Run(Check)),
     };
 

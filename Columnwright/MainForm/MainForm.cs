@@ -59,7 +59,8 @@ namespace Columnwright
 
         private bool IsTextViewActive => PerspectiveTabs.SelectedTab == tabPageText;
 
-        public MainForm(string? filePath = null)
+        /// <param name="recover">The recovery copy to open, for a window that another one has started for it.</param>
+        public MainForm(string? filePath = null, string? recover = null)
         {
             Text = BaseTitle;
             Icon = new Icon(typeof(MainForm), "Columnwright.ico");
@@ -170,6 +171,7 @@ namespace Columnwright
             _grid.Notice += message => _hint.Text = message;
             InitializeUndo();
             InitializeFind();
+            InitializeRecovery(recover);
 
             Disposed += (_, _) =>
             {
@@ -1043,6 +1045,7 @@ namespace Columnwright
         /// <summary>Opens this document in the window, in place of the one there.</summary>
         private void ShowDocument(Document document)
         {
+            DiscardRecovery();
             _grid.CancelEdit();
             _grid.ClearUndo();
             _document.DirtyChanged -= UpdateFileUiState;
@@ -1133,6 +1136,7 @@ namespace Columnwright
             _tableTabs.AllowCreate = _document.IsOpen;
             _formulasPanel.Enabled = _document.IsOpen && CurrentModel != null;
 
+            if (!_document.IsDirty) DiscardRecovery();
             Text = _document.IsOpen ? $"{_document.Name}{(_document.IsDirty ? "*" : "")} - {BaseTitle}" : BaseTitle;
         }
 

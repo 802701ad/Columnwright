@@ -59,6 +59,20 @@ internal sealed class Document
         };
     }
 
+    /// <summary>The document as a recovery copy has it: with changes that its file doesn't have.</summary>
+    public static Document Recover(RecoveryState state, IReadOnlyList<TableEntry> tables) => new(tables)
+    {
+        _fingerprint = state.Fingerprint,
+        FilePath = state.FilePath,
+        IsForeign = state.IsForeign,
+        _tablesInFile = state.TablesInFile,
+        _isDirty = true
+    };
+
+    /// <summary>What a recovery copy needs to know beside the tables. The last two are the window's to say.</summary>
+    public RecoveryState StateToRecover(string? selected, string? text) =>
+        new(FilePath, _fingerprint, IsForeign, _tablesInFile, DateTime.Now, _tables.Select(t => t.Name).ToList(), selected, text);
+
     public bool IsOpen { get; }
 
     /// <summary>Raised when <see cref="IsDirty"/> changes.</summary>
@@ -96,7 +110,14 @@ internal sealed class Document
         }
     }
 
-    public void MarkDirty() => IsDirty = true;
+    /// <summary>Goes up with every change, to tell whether there was any since.</summary>
+    public int Changes { get; private set; }
+
+    public void MarkDirty()
+    {
+        Changes++;
+        IsDirty = true;
+    }
 
     /// <summary>True if the path is that of the document's own file.</summary>
     public bool IsFile(string path) =>
@@ -294,6 +315,7 @@ internal sealed class Document
     {
         if (to == null) return null;
         SetTables(to.Tables);
+        Changes++;
         IsDirty = to.Dirty;
         return to;
     }

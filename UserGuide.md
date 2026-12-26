@@ -121,6 +121,7 @@ Columnwright knows its own files by their extension, old or new, or by a mark it
 
 - **New** creates one table called `Sheet1` with 10 empty columns (A to J) and 100 empty rows. It is not saved anywhere until you save it; the title shows `Untitled`.
 - If you try to close, open another file, or quit with unsaved changes, Columnwright asks whether to save them.
+- **If Columnwright or the computer stops** before you save, the next time you open Columnwright it offers your unsaved changes: **Recover**, **Not Now** (it asks again next time) or **Discard**. The last several seconds of work may be missing, or more in a very large file. Your own file is not touched until you save. The copy is kept on this computer, in `%LOCALAPPDATA%\Columnwright\Recovery`, and is deleted when you save or close.
 - **Save** makes the file match what you have open; tables you deleted or renamed are gone from it too. A table that another program added to the file since you opened it is left alone.
 - **If the file has changed since you opened it**, because it is open in another window, say, or another program saved it, **Save** tells you first: **Save a Copy...** keeps both versions, **Overwrite** replaces the other changes with yours, and **Cancel** saves nothing.
 - **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
