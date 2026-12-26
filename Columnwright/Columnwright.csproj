@@ -7,6 +7,19 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Columnwright.ico</ApplicationIcon>
+    <Version>0.1.0-beta.1</Version>
+    <Product>Columnwright</Product>
+  </PropertyGroup>
+
+  <!--
+    A release is one .exe that needs nothing installed (see "Make a release" in CodeGuide.md). The SQLite library is
+    native code, so it is packed inside as well and unpacked to a temporary folder when the program starts.
+  -->
+  <PropertyGroup>
+    <PublishSelfContained>true</PublishSelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
   <ItemGroup>

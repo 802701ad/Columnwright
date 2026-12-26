@@ -525,6 +525,22 @@ For something like `[settings]`, mirror what `[functions]` does: read it in `Gri
 
 Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an `enabled` test if it does not always apply. A shortcut is shown there but handled in `ProcessCmdKey` or the grid. There is no toolbar; the one button on the menu bar is **Run SQL**, enabled in `UpdateStatus` while `GridModel.UsesSql` is true of some table.
 
+### Make a release
+
+1. Set `<Version>` in `Columnwright/Columnwright.csproj` and rewrite `ReleaseNotes.md`, which becomes the text of the release. Commit and push.
+2. Tag that commit with `v` and the same version, and push the tag:
+
+```
+git tag v0.1.0-beta.1
+git push origin v0.1.0-beta.1
+```
+
+GitHub then runs `.github/workflows/release.yml`: it stops if the tag and the version differ or a test fails, and otherwise publishes a release with `Columnwright.exe` and its SHA-256 checksum. A version with a hyphen is marked as a pre-release. The `.exe` contains .NET and the native SQLite library, so nothing needs installing. To build the same thing here:
+
+```
+dotnet publish Columnwright/Columnwright.csproj -c Release -r win-x64 -p:DebugType=embedded -o artifacts/release
+```
+
 ### Ideas that fit the existing structure
 
 * **Insert Function (ƒx) menu / functions dialog**: read `FunctionCatalog.All`; insert `NAME(` into the editor.
