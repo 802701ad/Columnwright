@@ -18,6 +18,7 @@ internal static class ColumnTests
         ModelBehaviour();
         DateMath();
         TomlRoundTrip();
+        TomlWithoutRows();
         SqliteRoundTrip();
         ColumnFormulas();
         Defaults();
@@ -130,10 +131,47 @@ internal static class ColumnTests
         Check("toml: row text can't set formats",
             Throws(() => GridTomlSerializer.DeserializeRow("A = \"1\"\n[columns]\nA = { type = \"date\" }", loaded)), true);
 
+        Check("toml: no columns, no text", GridTomlSerializer.Serialize(new GridModel()), "");
+    }
+
+    // The rows name the columns, so a table without rows has to list them.
+    private static void TomlWithoutRows()
+    {
+        static string Names(GridModel m) => string.Join("|", m.Columns.Select(c => c.Header));
+        static string Read(string text, GridModel? before = null)
+        {
+            try { return Names(GridTomlSerializer.Deserialize(text, before)); }
+            catch (FormatException ex) { return ex.Message; }
+        }
+
         var empty = new GridModel();
-        empty.AddColumn("A");
-        empty.SetColumnFormat(0, ColumnFormat.Date());
-        Check("toml: no rows, no section", GridTomlSerializer.Serialize(empty), "");
+        foreach (string name in new[] { "Item", "Unit price", "Due", "Net" }) empty.AddColumn(name);
+        empty.SetColumnFormat(2, ColumnFormat.Date());
+        empty.SetColumnRules(3, "=[Unit price] * 2", null);
+        empty.SetRowOrder(new TableOrder { By = new[] { "Due" } });
+        string text = GridTomlSerializer.Serialize(empty);
+        Check("toml, no rows: every column is listed", text.StartsWith("[columns]\r\nItem = {}\r\n'Unit price' = {}\r\nDue = { type = "), true);
+
+        var loaded = GridTomlSerializer.Deserialize(text);
+        Check("toml, no rows: the columns, in their order", $"{Names(loaded)} {loaded.RowCount}", "Item|Unit price|Due|Net 0");
+        Check("toml, no rows: their settings", $"{loaded.Columns[2].Format == empty.Columns[2].Format} {loaded.Columns[3].Formula}", "True =[Unit price] * 2");
+        Check("toml, no rows: and the order", loaded.RowOrder, empty.RowOrder);
+        Check("toml, no rows: the same again", GridTomlSerializer.Serialize(loaded), text);
+
+        // The first row typed below the list needn't have every column.
+        Check("toml, {}: the list decides, others follow", Read(text + "\r\n[[rows]]\r\nExtra = \"x\"\r\nNet = \"1\""), "Item|Unit price|Due|Net|Extra");
+        Check("toml, {}: inline", Read("columns = { B = {}, A = {} }"), "B|A");
+        Check("toml, {}: sub-table", Read("[columns.B]\n[columns.A]"), "B|A");
+
+        // The text of a table with rows names only the columns with settings.
+        var filled = GridTomlSerializer.Deserialize("[columns]\nDue = { type = \"date\" }\n[[rows]]\nItem = \"a\"\nDue = \"\"");
+        string settings = GridTomlSerializer.Serialize(filled).Split("[[rows]]")[0];
+        Check("toml, rows deleted: columns are not lost silently", Read(settings, filled),
+            "A table without rows needs all its columns in [columns], such as: Item = {}\nNot there: Item");
+        Check("toml, rows deleted: a list of columns is an answer", Read("[columns]\nOnly = {}", filled), "Only");
+
+        var opened = TomlArchiveStore.Load(TomlArchiveStore.SaveToBytes(new[] { new TableEntry("T", empty) }))[0].Model;
+        Check("archive, no rows: the columns are kept", $"{Names(opened)} {opened.RowCount}", "Item|Unit price|Due|Net 0");
     }
 
     private static void SqliteRoundTrip()

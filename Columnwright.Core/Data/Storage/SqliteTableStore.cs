@@ -144,8 +144,12 @@ internal static class SqliteTableStore
     /// ones no longer in <paramref name="tables"/> (deleted, or renamed) are removed from the file. Any other table in it
     /// was put there by another program since, and is left alone.
     /// </param>
+    /// <param name="check">
+    /// Called when updating in place, once nobody else can write to the file and before anything is written. If it throws,
+    /// the file stays as it is.
+    /// </param>
     public static void Save(string databasePath, IReadOnlyList<TableEntry> tables, bool overwriteTarget,
-        IEnumerable<string>? tablesInFile = null)
+        IEnumerable<string>? tablesInFile = null, Action? check = null)
     {
         if (overwriteTarget || !File.Exists(databasePath))
         {
@@ -178,7 +182,7 @@ internal static class SqliteTableStore
         }
 
         using var connection = OpenConnection(databasePath);
-        WriteTablesToConnection(connection, tables, replaceExistingTables: false, tablesInFile);
+        WriteTablesToConnection(connection, tables, replaceExistingTables: false, tablesInFile, check);
     }
 
     /// <summary>
@@ -304,9 +308,10 @@ internal static class SqliteTableStore
 
     private static void WriteTablesToConnection(
         SQLiteConnection connection, IReadOnlyList<TableEntry> tables, bool replaceExistingTables,
-        IEnumerable<string>? tablesInFile = null)
+        IEnumerable<string>? tablesInFile = null, Action? check = null)
     {
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(); // takes the right to write at once, not at the first change
+        check?.Invoke();
         RemoveClosedTables(connection, transaction, tables, tablesInFile);
 
         foreach (var (tableName, model) in tables)

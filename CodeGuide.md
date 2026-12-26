@@ -203,6 +203,7 @@ Data/                              reading and writing
     GridTomlSerializer.cs          Text view <-> GridModel, using CsToml
     AppFolder.cs                   where the program keeps its own files, moved from the folder of its old name
     FileTypes.cs                   the extensions of our own files, and the ones they used to have
+    FileFingerprint.cs             whether a file is still the one that was read
     RecentFiles.cs                 the list of recently used files
   Sql/                             queries over calculated values
     ValueDatabase.cs               writes what the tables show into a database
@@ -315,6 +316,8 @@ paint                             GridEditor.OnPaint → GridModel.GetCell → (
 ### Saving
 
 `SaveDocument` → `CommitActiveViewToModel` (finishes a cell edit, or applies edited Text-view text) → `WriteDocument` → `PutTablesInOrder` (asks for the orders nobody has chosen, arranges the rest) → `Document.Save(path)` → `SqliteTableStore.Save`. The window does the asking; the document knows its own file from any other, and is unchanged if the save fails.
+
+Another window or program may have saved the file in the meantime. `Document` keeps a hash of the contents as last read or saved (`FileFingerprint`), and `WriteDocument` compares it first, before any other question. `Document.Save` compares again when nobody else can write any more (inside the SQLite transaction, or right before an archive is replaced), and throws `FileChangedException`. Either way `SaveChangedFile` asks: save a copy, overwrite or cancel. What a program keeps in a write-ahead log (`-wal`) beside a database is not seen.
 
 * **Save As to a new name**, or a file that doesn't exist yet: write a complete new database to a temporary file in the same folder, then move it over the target. A failed save never leaves a half-written file.
 * **Save to the current file**: rewrite each open table in place, in one transaction. Tables that were deleted or renamed are dropped first. `Document._tablesInFile` holds the names last read from or saved to the file, so a table that another program has added since is left alone. A rename that only changes capitals is done with `ALTER TABLE`, as SQLite sees the same name. `CreateSavedSnapshot` applies the same rule.
@@ -570,7 +573,6 @@ Behaviours and limits to be aware of (several are deliberate trade-offs):
 * **A year can start in another month only for columns of month names**, not month numbers, and an order can't mix ascending and descending columns. Local dates typed as text into a column without a date format sort as text.
 * **Recurrences work only through `LAG`/`LEAD`** in a known order (the table's, or `ORDER BY`), one direction and one order per loop (see [section 8](docs/Formulas.md#8-analytic-functions)). A loop that also goes through `LookupByID` gives `#CYCLE!`.
 * **Row heights of other rows can lag** one relayout behind a change to a multi-line analytic result.
-* **A table with no rows has an empty Text view**, because columns are discovered from rows.
 * **`TableHasData` (delete-table confirmation) looks at displayed values**, so a table holding only formulas that show blanks wouldn't ask for confirmation. `ColumnHasData` uses source.
 * **The `[[TableName]]` fallback in `GridModelTomlFormatter.Deserialize` doesn't work**: it returns an empty table (this predates the formula work).
 * **Lazy argument evaluation.** An argument of a function that uses analytics is evaluated once per use, and deeply nested definitions are cut off by the run-time guards.

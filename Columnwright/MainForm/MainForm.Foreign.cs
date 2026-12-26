@@ -24,7 +24,7 @@ namespace Columnwright
 
             var copy = new TaskDialogButton("Save a Copy...");
             var open = new TaskDialogButton("Open Without Copying");
-            if (AskAboutForeignFile(copy, open) == copy)
+            if (Ask(ForeignHeading, ForeignText, copy, open) == copy)
                 SaveCopy();
 
             void OnShown(object? sender, EventArgs e)
@@ -39,19 +39,19 @@ namespace Columnwright
         {
             var copy = new TaskDialogButton("Save a Copy...");
             var overwrite = new TaskDialogButton("Overwrite Original");
-            var choice = AskAboutForeignFile(copy, overwrite, TaskDialogButton.Cancel);
+            var choice = Ask(ForeignHeading, ForeignText, copy, overwrite, TaskDialogButton.Cancel);
 
             if (choice == copy) return SaveCopy();
             return choice == overwrite && WriteDocument(_document.FilePath!); // not asked again while this file is open
         }
 
-        private TaskDialogButton AskAboutForeignFile(params TaskDialogButton[] buttons)
+        private TaskDialogButton Ask(string heading, string text, params TaskDialogButton[] buttons)
         {
             var page = new TaskDialogPage
             {
                 Caption = BaseTitle,
-                Heading = ForeignHeading,
-                Text = ForeignText,
+                Heading = heading,
+                Text = text,
                 Icon = TaskDialogIcon.Warning,
                 AllowCancel = true,
                 DefaultButton = buttons[0]
@@ -70,11 +70,12 @@ namespace Columnwright
             {
                 Title = "Save a copy",
                 Filter = SaveFileFilter,
-                DefaultExt = FileTypes.Database,
+                FilterIndex = _document.IsArchive ? 2 : 1,
+                DefaultExt = _document.IsArchive ? FileTypes.Archive : FileTypes.Database,
                 AddExtension = true,
                 OverwritePrompt = true,
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = Path.GetFileNameWithoutExtension(_document.Name) + " (copy)" + FileTypes.Database
+                FileName = Path.GetFileNameWithoutExtension(_document.Name) + " (copy)" + (_document.IsArchive ? FileTypes.Archive : FileTypes.Database)
             };
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;

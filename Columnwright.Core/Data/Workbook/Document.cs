@@ -22,6 +22,7 @@ internal sealed class Document
     private readonly ChangeHistory<Snapshot> _history = new();
     private IReadOnlyList<TableEntry> _tables = Array.Empty<TableEntry>(); // never changed in place, only replaced
     private IReadOnlyList<string> _tablesInFile = Array.Empty<string>();   // as last read or saved there
+    private string? _fingerprint; // of the file, as last read or saved there
     private bool _isDirty;
 
     private Document()
@@ -46,9 +47,12 @@ internal sealed class Document
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"The file \"{fullPath}\" does not exist.");
 
+        // Taken first: a change made while the file is being read is then noticed on saving, not missed.
+        string? fingerprint = FileFingerprint.Of(fullPath);
         var tables = FileTypes.IsArchive(fullPath) ? TomlArchiveStore.Load(fullPath) : SqliteTableStore.Load(fullPath);
         return new Document(tables)
         {
+            _fingerprint = fingerprint,
             FilePath = fullPath,
             IsForeign = !SqliteTableStore.IsColumnwrightFile(fullPath),
             _tablesInFile = tables.Select(t => t.Name).ToList()
@@ -99,15 +103,34 @@ internal sealed class Document
         FilePath != null && string.Equals(Path.GetFullPath(path), Path.GetFullPath(FilePath), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// True if another window or program has changed the document's file since it was last read or saved here, so that
+    /// saving there would undo their changes. A file that has gone is no reason to ask: there is nothing to lose in it.
+    /// </summary>
+    public bool HasFileChanged() =>
+        FilePath != null && FileFingerprint.Of(FilePath) is { } now && now != _fingerprint;
+
+    /// <summary>
     /// Writes the document, in the format that the name asks for. Its own file is brought up to date in place; any other
     /// is replaced whole, and becomes the document's file. If it throws, the document is as it was.
     /// </summary>
-    public void Save(string path)
+    /// <param name="overwriteChanges">Save even if <see cref="HasFileChanged"/>.</param>
+    /// <exception cref="FileChangedException">The document's own file has been changed by someone else.</exception>
+    public void Save(string path, bool overwriteChanges = false)
     {
-        if (FileTypes.IsArchive(path)) TomlArchiveStore.Save(path, _tables);
-        else SqliteTableStore.Save(path, _tables, overwriteTarget: !IsFile(path), _tablesInFile);
+        // Called by the stores right before they write.
+        Action? check = overwriteChanges || !IsFile(path) ? null : () =>
+        {
+            if (HasFileChanged()) throw new FileChangedException(path);
+        };
+        if (FileTypes.IsArchive(path)) TomlArchiveStore.Save(path, _tables, check);
+        else SqliteTableStore.Save(path, _tables, overwriteTarget: !IsFile(path), _tablesInFile, check);
 
         FilePath = path;
+        try { _fingerprint = FileFingerprint.Of(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _fingerprint = null; // it is saved all the same; the next save will ask
+        }
         IsForeign = false;
         _tablesInFile = _tables.Select(t => t.Name).ToList();
         foreach (var step in _history.All) step.Dirty = true; // none of them is what the file holds now

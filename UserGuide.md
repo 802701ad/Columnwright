@@ -119,7 +119,9 @@ Columnwright knows its own files by their extension, old or new, or by a mark it
 
 - **New** creates one table called `Sheet1` with 10 empty columns (A to J) and 100 empty rows. It is not saved anywhere until you save it; the title shows `Untitled`.
 - If you try to close, open another file, or quit with unsaved changes, Columnwright asks whether to save them.
-- **Save** makes the file match what you have open; tables you deleted or renamed are gone from it too. A table that another program added to the file since you opened it is left alone. **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
+- **Save** makes the file match what you have open; tables you deleted or renamed are gone from it too. A table that another program added to the file since you opened it is left alone.
+- **If the file has changed since you opened it**, because it is open in another window, say, or another program saved it, **Save** tells you first: **Save a Copy...** keeps both versions, **Overwrite** replaces the other changes with yours, and **Cancel** saves nothing.
+- **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
 - Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
 - Column widths and row heights are not saved; they reset when you reopen the file.
 
@@ -539,10 +541,9 @@ Net = "=Qty * [Unit price]"
   ```
 
 - Columns are taken from the names used in the rows, in the order they first appear. A row that leaves a column out gets an empty cell there. Plain TOML numbers (`Qty = 3`) are accepted and read as text.
+- A table with no rows has all its columns in `[columns]` instead, in their order: `Item = {}`, or with settings as above. You can write such a list yourself to create columns.
 
 **Applying your edits.** Changes take effect when you switch back to the **Grid** tab, switch to another table, or save. If the text can't be read, a message explains what is wrong and you stay in the Text view so you can fix it. Mistakes *inside a formula* are not errors here; that cell just shows an error value in the grid.
-
-> **Tip:** a table with no rows shows an empty Text view, because columns are taken from rows. To create columns this way, write one `[[rows]]` block that names them all.
 
 ---
 

@@ -115,7 +115,9 @@ internal static class TomlArchiveStore
         return memory.ToArray();
     }
 
-    public static void Save(string archivePath, IReadOnlyList<TableEntry> tables)
+    /// <summary>Writes the archive beside its place and then puts it there.</summary>
+    /// <param name="check">Called right before an archive there is replaced. If it throws, that one stays.</param>
+    public static void Save(string archivePath, IReadOnlyList<TableEntry> tables, Action? check = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(archivePath);
         byte[] bytes = SaveToBytes(tables);
@@ -129,6 +131,7 @@ internal static class TomlArchiveStore
         try
         {
             File.WriteAllBytes(tempPath, bytes);
+            check?.Invoke();
             File.Move(tempPath, archivePath, overwrite: true);
         }
         catch

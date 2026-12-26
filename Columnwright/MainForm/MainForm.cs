@@ -976,18 +976,24 @@ namespace Columnwright
                 _hint.Text = result.Describe();
         }
 
-        private bool WriteDocument(string path)
+        private bool WriteDocument(string path, bool overwriteChanges = false)
         {
             try
             {
+                // Before any other question. Saving looks once more, in case it changes while those are being answered.
+                if (!overwriteChanges && _document.IsFile(path) && _document.HasFileChanged()) return SaveChangedFile(path);
                 // Another program's own file is left as it is.
                 if (!PutTablesInOrder(ask: !(_document.IsForeign && _document.IsFile(path)))) return false;
                 EnsureRowIds();
                 if (!ConfirmSaveDespiteFailures()) return false;
-                _document.Save(path);
+                _document.Save(path, overwriteChanges);
                 RememberFile(path);
                 UpdateFileUiState();
                 return true;
+            }
+            catch (FileChangedException)
+            {
+                return SaveChangedFile(path);
             }
             catch (Exception ex) when (ex is SQLiteException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -995,6 +1001,19 @@ namespace Columnwright
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
+        }
+
+        /// <summary>Save, when another window or program has saved the file since it was opened here: asks whose changes to keep.</summary>
+        private bool SaveChangedFile(string path)
+        {
+            var copy = new TaskDialogButton("Save a Copy...");
+            var overwrite = new TaskDialogButton("Overwrite");
+            var choice = Ask($"{_document.Name} has changed since you opened it",
+                "Another window or program has saved it. Saving now would replace those changes with yours.\n\n" +
+                "Save a copy to keep both.", copy, overwrite, TaskDialogButton.Cancel);
+
+            if (choice == copy) return SaveCopy();
+            return choice == overwrite && WriteDocument(path, overwriteChanges: true);
         }
 
         /// <summary>When any table fails a validation, asks whether to save it all the same.</summary>

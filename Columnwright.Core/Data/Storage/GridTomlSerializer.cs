@@ -31,12 +31,17 @@ namespace Columnwright;
 /// </code>
 /// The order declared for the rows is an optional <c>[order]</c> section: <c>by = ["Year", "Month"]</c>.
 /// </para>
+/// <para>
+/// The columns are those that the rows name. A table without rows has them all in <c>[columns]</c>, the ones without
+/// settings as <c>Item = {}</c>.
+/// </para>
 /// </remarks>
 public static class GridTomlSerializer
 {
     [ThreadStatic] private static IReadOnlyList<KeyValuePair<string, string>>? _borrowedFunctions;
     [ThreadStatic] private static bool _lenientDefinitions;
     [ThreadStatic] private static bool _rowsOnly;
+    [ThreadStatic] private static IReadOnlyList<string>? _columnsBefore; // of the table whose text was edited, if it had rows
 
     static GridTomlSerializer()
     {
@@ -66,21 +71,23 @@ public static class GridTomlSerializer
         const string NewLine = "\r\n";
         var sb = new StringBuilder();
 
-        // Columns are discovered from the rows, so with no rows there is nothing for a format to belong to.
-        if (rowCount > 0 && model.Columns.Any(HasSettings))
+        // The rows name the columns. Where there are none, this section lists every column; where some are left out, it
+        // would name columns that the text doesn't have.
+        bool listed = model.RowCount == 0, named = listed || rowCount > 0;
+        if (named && model.Columns.Any(c => listed || HasSettings(c)))
         {
             sb.Append("[columns]").Append(NewLine);
             foreach (var column in model.Columns)
             {
-                if (!HasSettings(column)) continue;
+                if (!listed && !HasSettings(column)) continue;
                 HeredocToml.AppendKey(sb, column.Header);
-                sb.Append(" = ").Append(SerializeColumnSettings(column)).Append(NewLine);
+                sb.Append(" = ").Append(HasSettings(column) ? SerializeColumnSettings(column) : "{}").Append(NewLine);
             }
             sb.Append(NewLine);
         }
 
-        // Ahead of the rows, which are in this order; like the formats, it names columns that only rows can supply.
-        if (rowCount > 0 && model.RowOrder is { } order) sb.Append(order.ToToml(NewLine)).Append(NewLine);
+        // Ahead of the rows, which are in this order.
+        if (named && model.RowOrder is { } order) sb.Append(order.ToToml(NewLine)).Append(NewLine);
 
         AppendSection("functions", model.FunctionDefinitions);
         AppendSection("values", model.ValueDefinitions);
@@ -285,6 +292,7 @@ public static class GridTomlSerializer
         GridModel model;
         _borrowedFunctions = sharedFunctions ?? previousModel?.SharedFunctionDefinitions;
         _lenientDefinitions = !strictDefinitions;
+        _columnsBefore = previousModel is { RowCount: > 0 } ? previousModel.Columns.Select(c => c.Header).ToList() : null;
         try
         {
             model = CsTomlSerializer.Deserialize<GridModel>(utf8);
@@ -293,6 +301,7 @@ public static class GridTomlSerializer
         {
             _borrowedFunctions = null;
             _lenientDefinitions = false;
+            _columnsBefore = null;
         }
 
         if (previousModel != null && model.ColumnCount > 0)
@@ -365,6 +374,23 @@ public static class GridTomlSerializer
                     ReadObjectRows(candidateRows, colList, colSet, rowMaps);
             }
 
+            // Where there are no rows, or a column is given as {}, [columns] is the list of the columns, in their order.
+            var columnSettings = rowsOnly ? new() : ReadColumnSettings(rootNode);
+            bool anyBare = columnSettings.Any(c => c is { Format: null, Formula: null, Default: null, Declined: null });
+            if (columnSettings.Count > 0 && (anyBare || rowMaps.Count == 0))
+            {
+                // The text of a table with rows names only the columns with settings here. Without its rows, the others
+                // would be lost.
+                if (!anyBare && !_lenientDefinitions && _columnsBefore?.Except(columnSettings.Select(c => c.Name)).ToList() is { Count: > 0 } lost)
+                {
+                    var example = new StringBuilder();
+                    HeredocToml.AppendKey(example, lost[0]);
+                    throw new FormatException($"A table without rows needs all its columns in [columns], such as: {example} = {{}}\n" +
+                                              $"Not there: {string.Join(", ", lost)}");
+                }
+                colList = columnSettings.Select(c => c.Name).Union(colList).ToList();
+            }
+
             // Second pass: build columns and populate rows aligned to all discovered columns.
             var model = new GridModel();
             model.BeginUpdate();
@@ -374,7 +400,7 @@ public static class GridTomlSerializer
             if (!rowsOnly) model.External = ReadExternal(rootNode);
             var order = rowsOnly ? null : ReadOrder(rootNode);
 
-            foreach (var (name, format, formula, start, declined) in rowsOnly ? new() : ReadColumnSettings(rootNode))
+            foreach (var (name, format, formula, start, declined) in columnSettings)
             {
                 int column = colList.IndexOf(name);
                 if (column >= 0)
@@ -590,7 +616,7 @@ public static class GridTomlSerializer
         }
 
         /// <summary>Reads the optional [columns] section: each key is a column, each value
-        /// { type = ..., format = ..., formula = ..., default = ..., declined = ... }.</summary>
+        /// { type = ..., format = ..., formula = ..., default = ..., declined = ... }, or {} for a column with none of them.</summary>
         private static List<(string Name, ColumnFormat? Format, string? Formula, string? Default, string? Declined)> ReadColumnSettings(
             TomlDocumentNode rootNode)
         {
@@ -616,6 +642,11 @@ public static class GridTomlSerializer
                 {
                     string name = entry.Key.TryGetString(out string key) ? key : string.Empty;
                     var settings = entry.Value;
+                    if (!settings.HasValue) // {}
+                    {
+                        columns.Add((name, null, null, null, null));
+                        continue;
+                    }
                     string? of = settings["column"u8].TryGetString(out string column) ? column : null;
                     Add(name,
                         settings["type"u8].TryGetString(out string type) ? type : null,
@@ -632,6 +663,11 @@ public static class GridTomlSerializer
                 foreach (var kv in dict)
                 {
                     var settings = kv.Value as IDictionary<object, object>;
+                    if (settings is { Count: 0 })
+                    {
+                        columns.Add((Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty, null, null, null, null));
+                        continue;
+                    }
                     string? Setting(string key) =>
                         settings != null && settings.TryGetValue(key, out var value) ? value as string : null;
                     Add(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty,

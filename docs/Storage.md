@@ -9,7 +9,7 @@ Part of the [Columnwright Code Guide](../CodeGuide.md), whose section numbers go
 | Method | Purpose |
 |---|---|
 | `Load(path)` / `Load(connection)` | Read every table into a `GridModel` (all values as text), plus each table's custom functions from the metadata table |
-| `Save(path, tables, overwriteTarget)` | Write tables (see §5 for the two modes) |
+| `Save(path, tables, overwriteTarget)` | Write tables (see §5 for the two modes, and for the check before updating in place) |
 | `CreateSavedSnapshot(path, tables)` | In-memory copy for SQL: a backup of the existing file, then the open tables' calculated values (`ValueDatabase.Fill`) |
 | `OpenConnection(path, readOnly)` | Shared connection factory |
 
@@ -32,7 +32,7 @@ Part of the [Columnwright Code Guide](../CodeGuide.md), whose section numbers go
 * **Column formats are display and entry only.** `GridModel.GetDisplay` is for the grid; `GetCell` (formulas, SQL, saving, export) stays unformatted. `GridModel.ShowsNumber` decides what is drawn on the right: what formulas take as a number, and dates in a date column. `ColumnFormat.ToStored` runs only where the user types or pastes into the grid. Nothing is validated.
 * **Writing** is hand-rolled: optional `[columns]`, `[order]`, `[functions]`, `[values]` and `[validations]` tables, then one `[[rows]]` block per row, one `header = value` line per cell, each written by `HeredocToml.AppendKeyValue`.
 * **`HeredocToml`** writes the plainest value form that needs **no escape sequences** (`"..."`, then `'...'`, then a `<<EOT ... EOT` block). That block is *not* real TOML, so `ExpandHeredocs` rewrites them to ordinary strings before the text reaches the parser.
-* **Reading** registers a private `GridModelTomlFormatter` with CsToml. It discovers columns from the keys used in the rows, reads `[functions]` (as a table node, or an inline table), applies functions *before* adding rows, then adds the rows. Formula text is just a string value. A bad `[functions]` entry throws `FormatException`; a bad *formula* does not (the cell shows an error).
+* **Reading** registers a private `GridModelTomlFormatter` with CsToml. It discovers columns from the keys used in the rows; without rows, or if a column is given as `{}`, `[columns]` is the list of them, which is how `Serialize` writes a table that has no rows. It reads `[functions]` (as a table node, or an inline table), applies functions *before* adding rows, then adds the rows. Formula text is just a string value. A bad `[functions]` entry throws `FormatException`; a bad *formula* does not (the cell shows an error).
 * `FormatErrorMessage` turns CsToml's exceptions into a user message with line numbers.
 
 | Text | SQLite |
@@ -50,7 +50,7 @@ A `.clrz` file is a zip archive of text, for people who want to read or compare 
 * `global.toml`: a version number and one `[[tables]]` entry (`name`, `file`) per table, in the order of the tabs;
 * `tables/<name>.toml` for each table: exactly its Text view (`GridTomlSerializer.Serialize`), so there is no second format to keep up. Characters that a file name can't have become `_`, and a number is added if two names then agree.
 
-Loading reads the `Library` table first, as the others may use its functions, and is lenient about bad definitions, like loading a database. The archive holds what the Text view holds and no more: a table without rows loses its columns.
+Loading reads the `Library` table first, as the others may use its functions, and is lenient about bad definitions, like loading a database. The archive holds what the Text view holds and no more.
 
 ### AI export and edits: `Data/Ai/WorkbookExport.cs` + `Data/Ai/AiEdits.cs`
 

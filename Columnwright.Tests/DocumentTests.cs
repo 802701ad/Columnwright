@@ -27,6 +27,9 @@ internal static class DocumentTests
             SaveAndOpen(dir, "xlrs"); // the extensions they used to have
             SaveAndOpen(dir, "xlrz");
             TablesInFile(dir);
+            ChangedByOthers(dir, "clrs");
+            ChangedByOthers(dir, "clrz");
+            CheckedBeforeWriting(dir);
             OtherPrograms(dir);
             FailedSave(dir);
             Snapshot(dir);
@@ -280,7 +283,7 @@ internal static class DocumentTests
         document.Save(path);
         Execute(path, "CREATE TABLE Theirs (A)");
         document.Remove(document.Find("U")!);
-        document.Save(path);
+        document.Save(path, overwriteChanges: true);
         Check("document: only its own tables are dropped", string.Join(",", Document.Open(path).Tables.Select(t => t.Name).Order()), "T,Theirs");
 
         // What has been added after a save counts as well.
@@ -290,6 +293,64 @@ internal static class DocumentTests
         document.Remove(later);
         document.Save(path);
         Check("document: also one added since", string.Join(",", Document.Open(path).Tables.Select(t => t.Name).Order()), "T,Theirs");
+    }
+
+    // The same file open in two windows: the second to save must not undo what the first has saved without being told.
+    private static void ChangedByOthers(string dir, string extension)
+    {
+        string path = Path.Combine(dir, $"two.{extension}");
+        static string Save(Document document, string to, bool overwriteChanges = false)
+        {
+            try { document.Save(to, overwriteChanges); return "saved"; }
+            catch (FileChangedException) { return "refused"; }
+        }
+        string Stored() => string.Join(",", Document.Open(path).Tables[0].Model is var m
+            ? Enumerable.Range(0, m.RowCount).Select(r => m.GetSource(r, 0)) : Array.Empty<string>());
+
+        With(("T", Sheet(new[] { "A", "ID" }, new[] { "1", "r1" }, new[] { "2", "r2" }))).Save(path);
+        Document one = Document.Open(path), two = Document.Open(path);
+        Check($"two windows, {extension}: nothing has changed", $"{one.HasFileChanged()} {two.HasFileChanged()}", "False False");
+
+        one.Tables[0].Model.SetCell(0, 0, "one");
+        Check($"two windows, {extension}: the first saves", $"{Save(one, path)} {one.HasFileChanged()} {Save(one, path)}", "saved False saved");
+        two.Tables[0].Model.SetCell(1, 0, "two");
+        Check($"two windows, {extension}: the second is refused", $"{Save(two, path)} {two.HasFileChanged()} {two.IsDirty}", "refused True True");
+        Check($"two windows, {extension}: and has written nothing", Stored(), "one,2");
+        Check($"two windows, {extension}: nor left anything behind",
+            string.Join(",", Directory.GetFiles(dir, "*.tmp").Select(Path.GetFileName)), "");
+
+        string copy = Path.Combine(dir, $"two copy.{extension}");
+        var third = Document.Open(path);
+        third.Tables[0].Model.SetCell(0, 0, "three");
+        Check($"two windows, {extension}: overwriting on purpose", $"{Save(two, path, overwriteChanges: true)} {Stored()}", "saved 1,two");
+        Check($"two windows, {extension}: after which it is the file's own again", $"{two.HasFileChanged()} {Save(two, path)}", "False saved");
+        Check($"two windows, {extension}: a copy needs no asking", $"{Save(third, copy)} {third.HasFileChanged()} {Save(third, copy)}", "saved False saved");
+
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(1));
+        Check($"two windows, {extension}: another time is no change", two.HasFileChanged(), false);
+        File.Delete(path);
+        Check($"two windows, {extension}: a deleted file is written again", $"{two.HasFileChanged()} {Save(two, path)} {Stored()}", "False saved 1,two");
+        Check($"two windows, {extension}: a new document has no file", With(("T", One("1"))).HasFileChanged(), false);
+    }
+
+    // Between looking at the file and writing to it, nobody else can.
+    private static void CheckedBeforeWriting(string dir)
+    {
+        string path = Path.Combine(dir, "locked.clrs");
+        var document = With(("T", One("1")));
+        document.Save(path);
+        string other = "";
+        SqliteTableStore.Save(path, document.Tables, overwriteTarget: false, check: () =>
+        {
+            using var connection = new SQLiteConnection($"Data Source={path};Pooling=False;Default Timeout=1");
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE T SET A = 'theirs'";
+            try { command.ExecuteNonQuery(); other = "written"; }
+            catch (SQLiteException ex) { other = ex.ResultCode.ToString(); }
+            other += FileFingerprint.Of(path) != null ? ", readable" : "";
+        });
+        Check("two windows: no writing between the look and the save", other, "Busy, readable");
     }
 
     private static void OtherPrograms(string dir)
