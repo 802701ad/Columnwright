@@ -515,13 +515,14 @@ Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an
 
 ## 15. Tests
 
-`Columnwright.Tests/` is a console project (no test framework needed) that refers to `Columnwright.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once `FormulaTests.Main` calls it. `GuideTests` fails when a source file is missing from the [layout](#2-repository-layout) in this guide, or is listed there but gone. From the `Columnwright.Tests` folder:
+`Columnwright.Tests/` is a console project (no test framework needed) that refers to `Columnwright.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once it is in the list of groups in `FormulaTests.cs`. `GuideTests` fails when a source file is missing from the [layout](#2-repository-layout) in this guide, or is listed there but gone. From the `Columnwright.Tests` folder:
 
 ```
 dotnet run
+dotnet run -- order sql
 ```
 
-It prints failures with expected/actual values and a total (and exit code 1 if any fail). It covers:
+The second runs only the groups with one of those words in their name. Either prints failures with expected/actual values and a total (and exit code 1 if any fail). An exception ends the group it happens in and counts as a failure; the other groups still run. It covers:
 
 | Area | Examples |
 |---|---|

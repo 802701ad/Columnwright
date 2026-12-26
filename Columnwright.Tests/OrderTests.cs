@@ -254,7 +254,7 @@ internal static class OrderTests
         var copy = m.Clone();
         Check("copied", copy.RowOrder, m.RowOrder);
         m.RemoveColumn(0);
-        Check("dropped: the row numbers", $"{m.RowOrder!.Describe()} {m.RowNumberColumn} {copy.RowNumberColumn}", "V -1 0");
+        Check("dropped: the row numbers", (m.RowOrder!.Describe(), m.RowNumberColumn, copy.RowNumberColumn), ("V", -1, 0));
     }
 
     private static void Problems()

@@ -13,10 +13,12 @@ internal static class SqlAssistantTests
         public string Reply = "";
         public string Sent = "";
         public TimeSpan? RetryAfter;
+        public bool Silent; // never answers
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
             Sent = await request.Content!.ReadAsStringAsync(cancel);
+            if (Silent) await Task.Delay(Timeout.Infinite, cancel);
             var response = new HttpResponseMessage(Status) { Content = new StringContent(Reply) };
             if (RetryAfter is { } delay) response.Headers.RetryAfter = new(delay);
             return response;
@@ -71,6 +73,20 @@ internal static class SqlAssistantTests
         check("assistant: long wait is said", Ask().Error!.Contains("9 days"), true);
         service.Status = HttpStatusCode.NotFound;
         check("assistant: refused", Ask().Error!.Contains("404"), true);
+
+        // If nothing ended the wait, WaitAsync does, with an exception.
+        service.Silent = true;
+        (string? Reply, string? Error) Wait(CancellationToken cancel, TimeSpan patience) =>
+            AiClient.ChatAsync(AiSettings.Default, new JsonArray(), cancel, client, patience)
+                .WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+        check("assistant: no answer in time", Wait(CancellationToken.None, TimeSpan.FromMilliseconds(50)), ((string?)null, (string?)"The AI did not answer in time."));
+        using (var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(50)))
+        {
+            bool cancelled = false;
+            try { Wait(stop.Token, TimeSpan.FromMinutes(1)); }
+            catch (OperationCanceledException) { cancelled = true; }
+            check("assistant: stopped by the user is no error to report", cancelled, true);
+        }
 
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
         check("assistant: default settings", AiSettings.Load(path).Settings, AiSettings.Default);

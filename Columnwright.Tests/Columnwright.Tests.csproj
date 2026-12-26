@@ -2,7 +2,7 @@
 
   <!--
     Tests for Columnwright.Core: the formula engine, the table model, storage and the rest of Data. Every .cs file in this
-    folder is compiled; a new test class also needs a line in FormulaTests.Main.
+    folder is compiled; a new test class also needs a line in the list of groups in FormulaTests.cs.
 
         dotnet run        (run it from this folder)
   -->

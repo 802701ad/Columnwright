@@ -21,62 +21,83 @@ public static class FormulaTests
         return m;
     }
 
-    public static int Main()
+    private static readonly (string Name, Action Run)[] Groups =
     {
-        Basics();
-        Mixed();
-        Escapes();
-        Errors();
-        Cycles();
-        Functions();
-        Rename();
-        Structure();
-        Custom();
-        Events();
-        AnalyticBasics();
-        AnalyticPartitions();
-        AnalyticEdgeCases();
-        AnalyticCycles();
-        RowOrder();
-        Recurrences();
-        AnalyticInvalidation();
-        AnalyticSyntax();
-        AnalyticScale();
-        CatalogTests();
-        SuggestionTests();
-        HelpTests();
-        FormulaCountTests();
-        RowIdTests();
-        OperatorTests();
-        LookupTests();
-        ValidationTests();
-        SampleTableTests();
-        SqlTests.Run(Check);
-        PersistenceTests.Run(Check);
-        ValueTests.Run(Check);
-        DefinitionTests.Run(Check);
-        AiTests.Run(Check);
-        RowTests.Run(Check);
-        BlockTests.Run(Check);
-        FinderTests.Run(Check);
-        TextWrapTests.Run(Check);
-        EditBufferTests.Run(Check);
-        FormulaPlacesTests.Run(Check);
-        DocumentTests.Run(Check);
-        RowViewTests.Run(Check);
-        PickTests.Run(Check);
-        CaseTests.Run(Check);
-        OrderTests.Run(Check);
-        ColumnTests.Run(Check);
-        LinkTests.Run(Check);
-        RelationalTests.Run(Check);
-        ExternalTests.Run(Check);
-        ReportTests.Run(Check);
-        SqlAssistantTests.Run(Check);
-        ValidationAssistantTests.Run(Check);
-        ValidationGuessTests.Run(Check);
-        RecentFilesTests.Run(Check);
-        GuideTests.Run(Check);
+        (nameof(Basics), Basics),
+        (nameof(Mixed), Mixed),
+        (nameof(Escapes), Escapes),
+        (nameof(Errors), Errors),
+        (nameof(Cycles), Cycles),
+        (nameof(Functions), Functions),
+        (nameof(Rename), Rename),
+        (nameof(Structure), Structure),
+        (nameof(Custom), Custom),
+        (nameof(Events), Events),
+        (nameof(AnalyticBasics), AnalyticBasics),
+        (nameof(AnalyticPartitions), AnalyticPartitions),
+        (nameof(AnalyticEdgeCases), AnalyticEdgeCases),
+        (nameof(AnalyticCycles), AnalyticCycles),
+        (nameof(RowOrder), RowOrder),
+        (nameof(Recurrences), Recurrences),
+        (nameof(AnalyticInvalidation), AnalyticInvalidation),
+        (nameof(AnalyticSyntax), AnalyticSyntax),
+        (nameof(AnalyticScale), AnalyticScale),
+        (nameof(CatalogTests), CatalogTests),
+        (nameof(SuggestionTests), SuggestionTests),
+        (nameof(HelpTests), HelpTests),
+        (nameof(FormulaCountTests), FormulaCountTests),
+        (nameof(RowIdTests), RowIdTests),
+        (nameof(OperatorTests), OperatorTests),
+        (nameof(LookupTests), LookupTests),
+        (nameof(ValidationTests), ValidationTests),
+        (nameof(SampleTableTests), SampleTableTests),
+        (nameof(SqlTests), () => SqlTests.Run(Check)),
+        (nameof(PersistenceTests), () => PersistenceTests.Run(Check)),
+        (nameof(ValueTests), () => ValueTests.Run(Check)),
+        (nameof(DefinitionTests), () => DefinitionTests.Run(Check)),
+        (nameof(AiTests), () => AiTests.Run(Check)),
+        (nameof(RowTests), () => RowTests.Run(Check)),
+        (nameof(BlockTests), () => BlockTests.Run(Check)),
+        (nameof(FinderTests), () => FinderTests.Run(Check)),
+        (nameof(TextWrapTests), () => TextWrapTests.Run(Check)),
+        (nameof(EditBufferTests), () => EditBufferTests.Run(Check)),
+        (nameof(FormulaPlacesTests), () => FormulaPlacesTests.Run(Check)),
+        (nameof(DocumentTests), () => DocumentTests.Run(Check)),
+        (nameof(RowViewTests), () => RowViewTests.Run(Check)),
+        (nameof(PickTests), () => PickTests.Run(Check)),
+        (nameof(CaseTests), () => CaseTests.Run(Check)),
+        (nameof(OrderTests), () => OrderTests.Run(Check)),
+        (nameof(ColumnTests), () => ColumnTests.Run(Check)),
+        (nameof(LinkTests), () => LinkTests.Run(Check)),
+        (nameof(RelationalTests), () => RelationalTests.Run(Check)),
+        (nameof(ExternalTests), () => ExternalTests.Run(Check)),
+        (nameof(ReportTests), () => ReportTests.Run(Check)),
+        (nameof(SqlAssistantTests), () => SqlAssistantTests.Run(Check)),
+        (nameof(ValidationAssistantTests), () => ValidationAssistantTests.Run(Check)),
+        (nameof(ValidationGuessTests), () => ValidationGuessTests.Run(Check)),
+        (nameof(RecentFilesTests), () => RecentFilesTests.Run(Check)),
+        (nameof(GuideTests), () => GuideTests.Run(Check)),
+    };
+
+    /// <summary>Runs the groups whose names contain one of the words given, whatever the case; all of them if there are none.</summary>
+    public static int Main(string[] args)
+    {
+        var chosen = Groups.Where(g => args.Length == 0 || args.Any(a => g.Name.Contains(a, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (chosen.Count == 0)
+        {
+            Console.WriteLine($"No tests are called that. There are: {string.Join(", ", Groups.Select(g => g.Name))}");
+            return 1;
+        }
+
+        foreach (var (name, run) in chosen)
+        {
+            try { run(); }
+            catch (Exception ex) // the rest of this group is skipped, but not the other groups
+            {
+                _fail++;
+                Console.WriteLine($"FAIL {name} stopped by an exception\n   {ex}");
+            }
+        }
         Console.WriteLine($"{_pass} passed, {_fail} failed");
         return _fail == 0 ? 0 : 1;
     }

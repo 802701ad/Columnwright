@@ -126,6 +126,22 @@ internal static class RowViewTests
         m.View.Filter(0, new[] { "pear" });
         m.RemoveRow(0);
         Check("view: never left empty", m.View.Count, 3);
+
+        // Each step filters again, as a filter that lost its column would go on showing the right rows until then.
+        m = Sheet();
+        m.View.Filter(1, new[] { "9", "100" });
+        string Filtered()
+        {
+            m.View.Apply();
+            var columns = Enumerable.Range(0, m.ColumnCount).Where(m.View.IsColumnFiltered).Select(c => m.Columns[c].Header);
+            return string.Join(",", columns) + " " + Shown(m, m.ColumnCount - 1);
+        }
+        m.InsertColumn(0, "New");
+        Check("view: the filter follows its column", Filtered(), "Qty 9|100");
+        m.RemoveColumn(0);
+        Check("view: and back", Filtered(), "Qty 9|100");
+        m.RemoveColumn(1);
+        Check("view: dropping the column drops its filter", $"{m.View.IsFiltered} {m.View.Count}", "False 4");
     }
 
     private static void Searching()

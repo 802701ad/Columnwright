@@ -14,6 +14,8 @@ internal static class PersistenceTests
         ClrsRoundTrip();
         ClrsTableOrder();
         ClrsClosedTables();
+        ClrsOtherProgramsTable();
+        ClrsFailedSaves();
         ClrzInMemoryRoundTrip();
         ClrzRoundTripAndZipLayout();
         ClrzEdgeCases();
@@ -81,13 +83,11 @@ internal static class PersistenceTests
             SqliteTableStore.Save(path, original, overwriteTarget: true);
 
             var loaded = SqliteTableStore.Load(path);
-            Check("clrs: table count", loaded.Count, original.Count);
-            for (int i = 0; i < original.Count; i++)
-            {
-                Check($"clrs: table[{i}] name", loaded[i].Name, original[i].Name);
-                Check($"clrs: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
-                Check($"clrs: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
-            }
+            SameTables("clrs", loaded, original);
+
+            // Saving in place writes the rows again, in another way than a new file.
+            SqliteTableStore.Save(path, loaded, overwriteTarget: false);
+            SameTables("clrs in place", SqliteTableStore.Load(path), original);
         }
         finally
         {
@@ -144,13 +144,6 @@ internal static class PersistenceTests
                 return new TableEntry(name, model);
             }
             static string Names(string file) => string.Join(",", SqliteTableStore.Load(file).Select(t => t.Name));
-            static object? Ask(string file, string sql)
-            {
-                using var connection = SqliteTableStore.OpenConnection(file);
-                using var command = connection.CreateCommand();
-                command.CommandText = sql;
-                return command.ExecuteScalar();
-            }
 
             string path = Path.Combine(dir, "closed.clrs");
             TableEntry one = Table("One"), two = Table("Two"), three = Table("Three");
@@ -188,6 +181,77 @@ internal static class PersistenceTests
                 Check("clrs closed: not there to query either", command.ExecuteScalar(), "New,Theirs");
             }
             Check("clrs closed: querying leaves the file alone", Names(path), "Three,Theirs");
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    // Saving over another program's table keeps its types, keys and indexes, and only adds the ID column.
+    private static void ClrsOtherProgramsTable()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            string path = Path.Combine(dir, "theirs.db");
+            Ask(path, "CREATE TABLE T (K INTEGER PRIMARY KEY, Price REAL, Data BLOB, Note TEXT); CREATE INDEX byPrice ON T (Price); " +
+                "INSERT INTO T VALUES (1, 2.5, x'CAFE', NULL), (2, 10, NULL, 'n')");
+            const string Columns = "SELECT group_concat(name || ' ' || type || ' ' || pk, ', ') FROM pragma_table_info('T')";
+            const string Index = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'byPrice'";
+
+            var document = Document.Open(path);
+            var model = document.Tables[0].Model;
+            string Row(int row) => string.Join("|", Enumerable.Range(0, 4).Select(c => model.GetSource(row, c)));
+            Check("theirs: numbers, binary data as hex, NULL as blank", Row(0), "1|2.5|CAFE|");
+            Check("theirs: the second row", Row(1), "2|10||n");
+
+            Check("theirs: an ID column is added", document.EnsureRowIds(), true);
+            model.SetCell(0, 1, "3.5");
+            document.Save(path);
+            Check("theirs: types and key are kept", Ask(path, Columns), "K INTEGER 1, Price REAL 0, Data BLOB 0, Note TEXT 0, ID TEXT 0");
+            Check("theirs: the index too", Ask(path, Index), 1L);
+            Check("theirs: numbers stay numbers", Ask(path, "SELECT typeof(K) || ' ' || typeof(Price) || ' ' || Price FROM T WHERE K = 1"), "integer real 3.5");
+
+            model.SetCell(1, 3, "again");
+            document.Save(path); // now the file has the ID column already
+            Check("theirs: kept by the next save as well", $"{Ask(path, Index)} {Ask(path, "SELECT Note FROM T WHERE K = 2")}", "1 again");
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    // A table that another program calls table_meta leaves no place for settings. That comes to light when the rows have
+    // been written already, so it also shows that a save which fails half way changes nothing.
+    private static void ClrsFailedSaves()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            string path = Path.Combine(dir, "clash.db");
+            Ask(path, "CREATE TABLE T (A TEXT); INSERT INTO T VALUES ('before'); CREATE TABLE table_meta (X TEXT); INSERT INTO table_meta VALUES ('theirs')");
+            string Stored() => $"{Ask(path, "SELECT A FROM T")} {Ask(path, "SELECT X FROM table_meta")}";
+            string Save(IReadOnlyList<TableEntry> tables, bool overwriteTarget)
+            {
+                try { SqliteTableStore.Save(path, tables, overwriteTarget); return "saved"; }
+                catch (InvalidOperationException ex) { return ex.Message.Contains("table_meta") ? "refused" : ex.Message; }
+            }
+
+            var tables = SqliteTableStore.Load(path);
+            Check("clash: their table_meta is a table like any other", string.Join(",", tables.Select(t => t.Name)), "T,table_meta");
+            tables[0].Model.SetCell(0, 0, "after");
+            Check("clash: without settings there is none", $"{Save(tables, overwriteTarget: false)} {Stored()}", "saved after theirs");
+
+            tables[0].Model.SetCell(0, 0, "lost");
+            tables[0].Model.SetValueDefinitions(new[] { new KeyValuePair<string, string>("Total", "COLUMN_SUM(A)") });
+            Check("clash: settings that can't be saved are not dropped silently", Save(tables, overwriteTarget: false), "refused");
+            Check("clash: and the file is as it was", Stored(), "after theirs");
+
+            Check("clash: nor in a new file", Save(tables, overwriteTarget: true), "refused");
+            Check("clash: which doesn't replace the old one", Stored(), "after theirs");
+            Check("clash: and leaves nothing behind", string.Join(",", Directory.GetFiles(dir).Select(Path.GetFileName)), "clash.db");
         }
         finally
         {
@@ -237,32 +301,7 @@ internal static class PersistenceTests
             var loaded = TomlArchiveStore.Load(path);
             FunctionLibrary.Apply(loaded);
 
-            Check("clrz: loaded table count", loaded.Count, original.Count);
-            for (int i = 0; i < original.Count; i++)
-            {
-                Check($"clrz: table[{i}] name", loaded[i].Name, original[i].Name);
-                Check($"clrz: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
-                Check($"clrz: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
-                Check($"clrz: table[{i}] functions", loaded[i].Model.FunctionDefinitions.Count, original[i].Model.FunctionDefinitions.Count);
-                Check($"clrz: table[{i}] validations", loaded[i].Model.ValidationDefinitions.Count, original[i].Model.ValidationDefinitions.Count);
-
-                for (int r = 0; r < original[i].Model.RowCount; r++)
-                {
-                    for (int c = 0; c < original[i].Model.ColumnCount; c++)
-                    {
-                        string expectedSource = original[i].Model.GetSource(r, c);
-                        string actualSource = loaded[i].Model.GetSource(r, c);
-                        if (!string.Equals(actualSource, expectedSource, StringComparison.Ordinal))
-                        {
-                            Check($"clrz: {original[i].Name}[{r},{c}] source", actualSource, expectedSource);
-                            goto NextTable;
-                        }
-                    }
-                }
-                Check($"clrz: {original[i].Name} all cells match", true, true);
-                NextTable:;
-            }
-        }
+            SameTables("clrz", loaded, original);        }
         finally
         {
             CleanupTempDir(dir);
@@ -329,6 +368,47 @@ internal static class PersistenceTests
         {
             CleanupTempDir(dir);
         }
+    }
+
+    /// <summary>Everything that a file has to bring back: the cells as typed, and each table's settings.</summary>
+    private static void SameTables(string file, IReadOnlyList<TableEntry> actual, IReadOnlyList<TableEntry> expected)
+    {
+        Check($"{file}: the tables", string.Join(",", actual.Select(t => t.Name)), string.Join(",", expected.Select(t => t.Name)));
+        if (actual.Count != expected.Count) return;
+
+        // A database gives definitions back by name, not in the order they were written.
+        static string Sorted(IEnumerable<KeyValuePair<string, string>> definitions) =>
+            string.Join("\n", definitions.Select(d => $"{d.Key}: {d.Value}").Order(StringComparer.Ordinal));
+        static string Columns(GridModel m) => string.Join("\n", m.Columns.Select(c => $"{c.Header}: {GridTomlSerializer.SerializeColumnSettings(c)}"));
+
+        for (int i = 0; i < expected.Count; i++)
+        {
+            string table = $"{file}: {expected[i].Name}";
+            GridModel a = actual[i].Model, e = expected[i].Model;
+            Check($"{table}, columns", Columns(a), Columns(e));
+            Check($"{table}, rows", a.RowCount, e.RowCount);
+            Check($"{table}, functions", Sorted(a.FunctionDefinitions), Sorted(e.FunctionDefinitions));
+            Check($"{table}, values", Sorted(a.ValueDefinitions), Sorted(e.ValueDefinitions));
+            Check($"{table}, validations", Sorted(a.ValidationDefinitions), Sorted(e.ValidationDefinitions));
+            Check($"{table}, external source", a.External?.ToToml(), e.External?.ToToml());
+            Check($"{table}, order", a.RowOrder, e.RowOrder);
+            if (a.RowCount != e.RowCount || a.ColumnCount != e.ColumnCount) continue;
+
+            var different = from r in Enumerable.Range(0, e.RowCount)
+                            from c in Enumerable.Range(0, e.ColumnCount)
+                            where a.GetSource(r, c) != e.GetSource(r, c)
+                            select $"[{r},{c}] {a.GetSource(r, c)} instead of {e.GetSource(r, c)}";
+            Check($"{table}, first cell that differs", different.FirstOrDefault(), null);
+        }
+    }
+
+    /// <summary>Runs SQL on a file, which is created if need be, and gives the first value of the answer.</summary>
+    private static object? Ask(string file, string sql)
+    {
+        using var connection = SqliteTableStore.OpenConnection(file);
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
     }
 
     private static string CreateTempDir()
