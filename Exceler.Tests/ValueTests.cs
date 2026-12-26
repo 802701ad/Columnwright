@@ -175,7 +175,7 @@ internal static class ValueTests
         Check("edit: value rename rewrites values", m.ValueDefinitions.First(v => v.Key == "Double").Value, "[Sum of net] * 2");
         Check("edit: still right after", Column(m, 1), "0.25|0.75");
         Check("edit: references counted", m.CountReferencesToValue("Sum of net"), 3);
-        Check("edit: column references counted", m.CountValuesReferencing(0), 1);
+        Check("edit: column references counted", m.CountUsesOf(0).Values, 1);
 
         m.RemoveValue("Sum of net");
         Check("edit: removed", m.GetCell(0, 1), "#NAME?");

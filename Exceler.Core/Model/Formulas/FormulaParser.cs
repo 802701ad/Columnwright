@@ -42,8 +42,9 @@ internal sealed class ParsedFormula
 internal sealed class ParsedDefinition
 {
     private ParsedDefinition(IReadOnlyList<string> parameters, FormulaNode? body, string? error,
-        IReadOnlyList<string> references, IReadOnlyList<CallNode> calls)
+        IReadOnlyList<string> references, IReadOnlyList<CallNode> calls, IReadOnlyList<LookupNode> lookups)
     {
+        Lookups = lookups;
         Parameters = parameters;
         Body = body;
         Error = error;
@@ -56,17 +57,19 @@ internal sealed class ParsedDefinition
     public string? Error { get; }
     public IReadOnlyList<string> References { get; }
     public IReadOnlyList<CallNode> Calls { get; }
+    public IReadOnlyList<LookupNode> Lookups { get; }
 
     public static ParsedDefinition Success(IReadOnlyList<string> parameters, FormulaNode body)
     {
         var refs = new List<string>();
         var calls = new List<CallNode>();
-        FormulaAnalysis.Collect(body, refs, calls);
-        return new ParsedDefinition(parameters, body, null, refs, calls);
+        var lookups = new List<LookupNode>();
+        FormulaAnalysis.Collect(body, refs, calls, lookups);
+        return new ParsedDefinition(parameters, body, null, refs, calls, lookups);
     }
 
     public static ParsedDefinition Failure(string error) =>
-        new(Array.Empty<string>(), null, error, Array.Empty<string>(), Array.Empty<CallNode>());
+        new(Array.Empty<string>(), null, error, Array.Empty<string>(), Array.Empty<CallNode>(), Array.Empty<LookupNode>());
 }
 
 internal static class FormulaAnalysis

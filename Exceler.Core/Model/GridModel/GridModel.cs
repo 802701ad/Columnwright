@@ -170,42 +170,8 @@ public sealed partial class GridModel
         if (_columns[column].Header == header) return;
 
         // Names are resolved against the old headers, so the rewrite happens before the header changes.
-        RenameInValidations(column, header);
-        RenameInValues(column, header);
         bool rewritten = Links.RewriteLookups(this, column, header);
-        for (int c = 0; c < _columns.Count; c++)
-        {
-            var rules = _columns[c];
-            string? formula = rules.Formula == null ? null : FormulaRewriter.RenameColumn(rules.Formula, ResolveColumn, column, header);
-            string? start = rules.Default is { } d && FormulaSyntax.IsFormula(d)
-                ? FormulaRewriter.RenameColumn(d, ResolveColumn, column, header)
-                : rules.Default;
-            if (formula == rules.Formula && start == rules.Default) continue;
-            _columns[c] = rules with { Formula = formula, Default = start };
-            rewritten = true;
-        }
-        var rewrites = new Dictionary<string, string>(StringComparer.Ordinal); // identical formulas are rewritten once
-        for (int r = 0; r < _rows.Count; r++)
-        {
-            if (_formulaCounts[r] == 0) continue;
-            var cells = _rows[r];
-            for (int c = 0; c < cells.Count; c++)
-            {
-                string source = cells[c];
-                if (!FormulaSyntax.IsFormula(source)) continue;
-
-                if (!rewrites.TryGetValue(source, out string? updated))
-                {
-                    updated = FormulaRewriter.RenameColumn(source, ResolveColumn, column, header);
-                    rewrites[source] = updated;
-                }
-                if (updated != source)
-                {
-                    cells[c] = updated;
-                    rewritten = true;
-                }
-            }
-        }
+        rewritten |= RenameInFormulas(ResolveColumn, column, header);
 
         string oldHeader = _columns[column].Header;
         _columns[column] = _columns[column] with { Header = header };
@@ -441,7 +407,7 @@ public sealed partial class GridModel
         return true;
     }
 
-    /// <summary>How many formula cells (across all rows) refer to the column; used to warn before dropping it.</summary>
+    /// <summary>How many formula cells (across all rows) name the column. See <see cref="CountUsesOf"/> for all that reads it.</summary>
     public int CountFormulasReferencing(int column)
     {
         var memo = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -550,77 +516,6 @@ public sealed partial class GridModel
         {
             links.Leave(table, target.Row, column);
         }
-    }
-
-    internal void CollectLookupRewrites(GridModel renamed, int column, string newName, bool nameIsElsewhere,
-        List<(GridModel Table, int Row, int Column, string Source)> edits)
-    {
-        var scope = new RowScope(this);
-
-        // The formula with its lookups of the renamed column rewritten, judging by the IDs found on row r (-1: none).
-        string Rewrite(string source, int r)
-        {
-                string updated = source;
-                // Right to left, so the positions still to be used stay correct.
-                foreach (var lookup in _engine.GetFormula(source).Lookups.OrderByDescending(l => l.ColumnStart))
-                {
-                    if (renamed.ResolveColumn(lookup.Column) != column) continue;
-
-                    TableLinks.Target? target = null;
-                    if (r >= 0)
-                    {
-                        scope.Reset(r);
-                        var id = scope.Evaluate(lookup.Id);
-                        if (!id.IsError && !id.IsBlank) target = Links.Find(id.ToDisplay());
-                    }
-                    bool reads = target?.Table is { } table ? table == renamed : !nameIsElsewhere;
-                    if (reads)
-                        updated = updated[..lookup.ColumnStart] + FormulaSyntax.QuoteColumnName(newName) + updated[lookup.ColumnEnd..];
-                }
-                return updated;
-        }
-
-        for (int r = 0; r < _rows.Count; r++)
-        {
-            if (_formulaCounts[r] == 0) continue;
-            for (int c = 0; c < _rows[r].Count; c++)
-            {
-                string source = _rows[r][c];
-                if (!FormulaSyntax.IsFormula(source)) continue;
-                string updated = Rewrite(source, r);
-                if (updated != source)
-                    edits.Add((this, r, c, updated));
-            }
-        }
-
-        // A column formula is listed as row -1.
-        for (int c = 0; c < _columns.Count; c++)
-        {
-            if (_columns[c].Formula is not { } formula) continue;
-            int follower = Enumerable.Range(0, _rows.Count).Where(r => FollowsColumnFormula(r, c)).DefaultIfEmpty(-1).First();
-            string updated = Rewrite(formula, follower);
-            if (updated != formula)
-                edits.Add((this, -1, c, updated));
-        }
-    }
-
-    /// <summary>Swaps one formula's text for another; call <see cref="FormulasRewritten"/> afterwards.</summary>
-    internal void ReplaceFormula(int row, int column, string source)
-    {
-        if (row < 0)
-        {
-            _columns[column] = _columns[column] with { Formula = source };
-            return;
-        }
-        _rows[row][column] = source;
-        _results[row] = null;
-    }
-
-    internal void FormulasRewritten()
-    {
-        RecountAll();
-        int first = RefreshFormulaRows();
-        RaiseStructureChanged(false, first, columnSchema: true); // older undo entries hold the old names
     }
 
     // ── custom functions ────────────────────────────────────────────────

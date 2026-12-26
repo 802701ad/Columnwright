@@ -45,20 +45,6 @@ public sealed partial class GridModel
             .Where(d => !string.Equals(d.Key, name, StringComparison.OrdinalIgnoreCase))
             .ToList());
 
-    /// <summary>How many formula cells, column rules, values, validations and own functions call the function.</summary>
-    internal int CountCallsTo(string name)
-    {
-        bool Same(CallNode call) => string.Equals(call.Name, name, StringComparison.OrdinalIgnoreCase);
-        bool Calls(string text) => _engine.GetFormula(AsFormula(text)).Calls.Any(Same);
-
-        return _rows.Sum(cells => cells.Count(s => FormulaSyntax.IsFormula(s) && Calls(s)))
-            + _columns.Count(c => (c.Formula != null && Calls(c.Formula))
-                || (c.Default is { } d && FormulaSyntax.IsFormula(d) && Calls(d)))
-            + _values.Count(v => Calls(v.Value))
-            + _validations.Count(v => Calls(v.Value))
-            + _functionDefinitions.Count(f => FormulaParser.ParseDefinition(f.Value).Calls.Any(Same));
-    }
-
     /// <summary>Why <paramref name="name"/> and <paramref name="formula"/> can't make a validation, or null if they can.</summary>
     internal string? CheckValidation(string name, string formula, string? existing)
     {

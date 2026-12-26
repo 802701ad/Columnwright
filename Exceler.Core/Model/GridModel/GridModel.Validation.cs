@@ -122,27 +122,12 @@ public sealed partial class GridModel
         return _report = new ValidationReport(failures, failingRows);
     }
 
-    /// <summary>How many validations refer to the column; used to warn before dropping it.</summary>
+    /// <summary>How many validations name the column.</summary>
     internal int CountValidationsReferencing(int column) =>
-        _validations.Count(v => _engine.GetFormula(AsFormula(v.Value)).References.Any(name => ResolveColumn(name) == column));
+        FormulasIn(FormulaPlace.Validation).Count(v => NamesIn(v).Any(name => ResolveColumn(name) == column));
 
-    /// <summary>Rewrites the validations that name a column about to be renamed. Call while the old name is still in place.</summary>
-    private void RenameInValidations(int column, string header)
-    {
-        if (_validations.Count == 0) return;
-
-        _validations = _validations.Select(v =>
-        {
-            string formula = AsFormula(v.Value);
-            string updated = FormulaRewriter.RenameColumn(formula, ResolveColumn, column, header);
-            if (updated == formula) return v;
-            // Keep the validation the way it was written: without the '=' if it had none.
-            return new KeyValuePair<string, string>(v.Key, formula == v.Value ? updated : updated[1..]);
-        }).ToList();
-        _report = null;
-    }
-
-    private static string AsFormula(string validation)
+    /// <summary>A value or a validation as a formula: the '=' may be left out of them.</summary>
+    internal static string AsFormula(string validation)
     {
         string text = validation.Trim();
         return text.StartsWith('=') ? text : "=" + text;

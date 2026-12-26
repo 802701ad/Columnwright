@@ -124,6 +124,7 @@ Dialogs/                           they ask, and the caller applies the answer
 Model/                             no UI, no storage
   GridModel/                       a table; one class in many files
     GridModel.cs                   cells, columns, caches, evaluation, events
+    GridModel.Formulas.cs          every place a formula can be: renaming in them, and counting uses
     GridModel.Editing.cs           cloning a table, batches of edits, filling down
     GridModel.Block.cs             clearing, filling and adding up a block; removing and restoring rows
     GridModel.Paste.cs             pasting a block, and replaying a change
@@ -404,7 +405,13 @@ Rows without formulas keep their line count eagerly (`_rowLines`). A row with fo
 
 ### Renaming a column
 
-`RenameColumn` rewrites formulas **before** changing the header (names must be resolved against the old headers), using `FormulaRewriter`, which works on token positions so the user's spacing is preserved. It raises `StructureChanged` with `ColumnSchemaChanged` only if some formula text actually changed (that is what clears the grid's undo history).
+`RenameColumn` rewrites formulas **before** changing the header (names must be resolved against the old headers), using `FormulaRewriter`, which works on token positions so the user's spacing is preserved. It raises `StructureChanged` with `ColumnSchemaChanged` only if the text of a cell or of a column's rule actually changed (that is what clears the grid's undo history).
+
+`TableLinks.RewriteLookups` does the same for `LookupByID(...).Column` in every table. The ID says which table is read; one that leads nowhere counts as reading the renamed column only if no other table has a column of that name.
+
+### Every formula of a table
+
+A formula can be in a cell, a column's formula or default, a value, a validation or a function. `GridModel.Formulas()` (`GridModel.Formulas.cs`) lists them all as `FormulaSite`s. Renaming a column or a value, and the counts that warn before something is deleted (`CountUsesOf`, `CountReferencesToValue`, `CountCallsTo`), all go through it. Anything new that has to reach every formula should too. To add a place, add a `FormulaPlace` and its case in `FormulasIn` and `ReplaceFormulas`.
 
 ---
 

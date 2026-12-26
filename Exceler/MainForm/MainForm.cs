@@ -768,26 +768,20 @@ namespace Exceler
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            int referencing = model.CountFormulasReferencing(columnIndex);
-            int validations = model.CountValidationsReferencing(columnIndex);
-            int values = model.CountValuesReferencing(columnIndex);
-            if (ColumnHasData(model, columnIndex) || referencing > 0 || validations > 0 || values > 0)
+            var uses = model.CountUsesOf(columnIndex);
+            if (ColumnHasData(model, columnIndex) || uses.Any)
             {
                 string message = $"Delete column \"{columnName}\" and all its values?";
-                if (referencing > 0)
-                    message += referencing == 1
-                        ? "\n\n1 formula cell refers to this column and will show #NAME? until it is fixed."
-                        : $"\n\n{referencing:N0} formula cells refer to this column and will show #NAME? until they are fixed.";
-
-                if (validations > 0)
-                    message += validations == 1
-                        ? "\n\n1 validation refers to this column and will fail until it is fixed."
-                        : $"\n\n{validations:N0} validations refer to this column and will fail until they are fixed.";
-
-                if (values > 0)
-                    message += values == 1
-                        ? "\n\n1 value refers to this column and will show #NAME? until it is fixed."
-                        : $"\n\n{values:N0} values refer to this column and will show #NAME? until they are fixed.";
+                void Warn(int count, string one, string many)
+                {
+                    if (count > 0) message += "\n\n" + (count == 1 ? $"1 {one} until it is fixed." : $"{count:N0} {many} until they are fixed.");
+                }
+                Warn(uses.Cells, "formula cell refers to this column and will show #NAME?", "formula cells refer to this column and will show #NAME?");
+                Warn(uses.Rules, "column's formula or default refers to this column and won't work", "columns' formulas or defaults refer to this column and won't work");
+                Warn(uses.Validations, "validation refers to this column and will fail", "validations refer to this column and will fail");
+                Warn(uses.Values, "value refers to this column and will show #NAME?", "values refer to this column and will show #NAME?");
+                Warn(uses.Functions, "function looks up this column and won't work", "functions look up this column and won't work");
+                Warn(uses.OtherTables, "formula in another table looks up this column and won't work", "formulas in other tables look up this column and won't work");
 
                 var confirm = MessageBox.Show(
                     this,

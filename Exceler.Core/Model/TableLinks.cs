@@ -111,32 +111,39 @@ internal sealed class TableLinks
 
     public void Leave(GridModel table, int row, int column) => _active.Remove((table, row, column));
 
+    /// <summary>Every formula, in any table, that looks up a column of <paramref name="target"/> by ID, with the lookups that do.</summary>
+    public IReadOnlyList<(GridModel Table, FormulaSite Site, IReadOnlyList<LookupNode> Lookups)> LookupsReading(GridModel target, int column)
+    {
+        string name = target.Columns[column].Header;
+        bool nameIsElsewhere = _tables.Any(t => t != target && t.ResolveColumn(name) >= 0);
+        return _tables
+            .SelectMany(t => t.LookupsReading(target, column, nameIsElsewhere).Select(found => (t, found.Site, found.Lookups)))
+            .ToList();
+    }
+
     /// <summary>
-    /// Ahead of a column being renamed: rewrites the <c>.Column</c> of every lookup that reads it, in any table. A lookup
-    /// reads it if its ID leads to a row of that table, or, when its ID leads nowhere (a blank row), if no other table
-    /// has a column of that name. Returns true if a formula of the renamed table itself was rewritten.
+    /// Ahead of a column being renamed: rewrites the <c>.Column</c> of every lookup that reads it, in any table. The other
+    /// tables are recalculated; that is left to the caller for the renamed one. Returns true if a cell or a column's rule
+    /// of the renamed table itself was rewritten.
     /// </summary>
     public bool RewriteLookups(GridModel renamed, int column, string newName)
     {
-        string oldName = renamed.Columns[column].Header;
-        bool nameIsElsewhere = _tables.Any(t => t != renamed && t.ResolveColumn(oldName) >= 0);
-
-        // All the decisions are made before anything changes, since working out an ID may itself use a lookup.
-        var edits = new List<(GridModel Table, int Row, int Column, string Source)>();
-        var valueEdits = new List<(GridModel Table, string Name, string Formula)>();
-        foreach (var table in _tables)
+        string Rewritten(FormulaSite site, IEnumerable<LookupNode> lookups)
         {
-            table.CollectLookupRewrites(renamed, column, newName, nameIsElsewhere, edits);
-            table.CollectValueLookupRewrites(renamed, column, newName, nameIsElsewhere, valueEdits);
+            string formula = site.Formula;
+            // Right to left, so the positions still to be used stay correct.
+            foreach (var lookup in lookups.OrderByDescending(l => l.ColumnStart))
+                formula = formula[..lookup.ColumnStart] + FormulaSyntax.QuoteColumnName(newName) + formula[lookup.ColumnEnd..];
+            return formula;
         }
 
-        foreach (var (table, row, c, source) in edits)
-            table.ReplaceFormula(row, c, source);
-        foreach (var (table, name, formula) in valueEdits)
-            table.ReplaceValueFormula(name, formula);
-        foreach (var table in edits.Select(e => e.Table).Concat(valueEdits.Select(e => e.Table)).Distinct())
-            table.FormulasRewritten();
-
-        return edits.Any(e => e.Table == renamed);
+        // All the decisions are made before anything changes, since working out an ID may itself use a lookup.
+        var edits = LookupsReading(renamed, column)
+            .Select(l => (l.Table, Edit: (l.Site, Rewritten(l.Site, l.Lookups))))
+            .ToLookup(e => e.Table, e => e.Edit);
+        var inColumns = edits.ToDictionary(table => table.Key, table => table.Key.ReplaceFormulas(table));
+        foreach (var (table, changed) in inColumns)
+            if (table != renamed) table.FormulasReplaced(changed);
+        return inColumns.GetValueOrDefault(renamed);
     }
 }

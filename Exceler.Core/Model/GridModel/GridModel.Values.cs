@@ -153,115 +153,13 @@ public sealed partial class GridModel
         ValuesChanged();
     }
 
-    /// <summary>Rewrites every use of a value's name. Returns true if a cell formula changed.</summary>
+    /// <summary>Rewrites every use of a value's name. Returns true if a cell or a column's rule changed.</summary>
     private bool RenameValueReferences(string oldName, string newName)
     {
         // Only names that are not columns refer to values.
         int Resolve(string n) => ResolveColumn(n) < 0 && string.Equals(n, oldName, StringComparison.OrdinalIgnoreCase) ? 0 : -1;
-        string Rewrite(string text)
-        {
-            string formula = AsFormula(text);
-            string updated = FormulaRewriter.RenameColumn(formula, Resolve, 0, newName);
-            return updated == formula ? text : formula == text ? updated : updated[1..];
-        }
-
-        bool cellsRewritten = false;
-        foreach (var cells in _rows)
-            for (int c = 0; c < cells.Count; c++)
-            {
-                if (!FormulaSyntax.IsFormula(cells[c])) continue;
-                string updated = Rewrite(cells[c]);
-                if (updated == cells[c]) continue;
-                cells[c] = updated;
-                cellsRewritten = true;
-            }
-
-        for (int c = 0; c < _columns.Count; c++)
-        {
-            var rules = _columns[c];
-            string? formula = rules.Formula == null ? null : Rewrite(rules.Formula);
-            string? start = rules.Default is { } d && FormulaSyntax.IsFormula(d) ? Rewrite(d) : rules.Default;
-            if (formula == rules.Formula && start == rules.Default) continue;
-            _columns[c] = rules with { Formula = formula, Default = start };
-            cellsRewritten = true;
-        }
-
-        StoreValues(_values.Select(v => new KeyValuePair<string, string>(v.Key, Rewrite(v.Value))).ToList());
-        _validations = _validations.Select(v => new KeyValuePair<string, string>(v.Key, Rewrite(v.Value))).ToList();
-        return cellsRewritten;
+        return RenameInFormulas(Resolve, 0, newName);
     }
-
-    /// <summary>How many formula cells, values and validations use the value; used to warn before deleting it.</summary>
-    internal int CountReferencesToValue(string name)
-    {
-        if (ResolveColumn(name) >= 0) return 0;
-        bool Uses(string text) => _engine.GetFormula(AsFormula(text)).References.Contains(name, StringComparer.OrdinalIgnoreCase);
-
-        return _rows.Sum(cells => cells.Count(s => FormulaSyntax.IsFormula(s) && Uses(s)))
-            + _columns.Count(c => c.Formula != null && Uses(c.Formula))
-            + _values.Count(v => Uses(v.Value))
-            + _validations.Count(v => Uses(v.Value));
-    }
-
-    /// <summary>How many values refer to the column; used to warn before dropping it.</summary>
-    internal int CountValuesReferencing(int column) =>
-        _values.Count(v => _engine.GetFormula(AsFormula(v.Value)).References.Any(name => ResolveColumn(name) == column));
-
-    /// <summary>Rewrites the values that name a column about to be renamed. Call while the old name is still in place.</summary>
-    private void RenameInValues(int column, string header)
-    {
-        if (_values.Count == 0) return;
-
-        StoreValues(_values.Select(v =>
-        {
-            string formula = AsFormula(v.Value);
-            string updated = FormulaRewriter.RenameColumn(formula, ResolveColumn, column, header);
-            if (updated == formula) return v;
-            return new KeyValuePair<string, string>(v.Key, formula == v.Value ? updated : updated[1..]);
-        }).ToList());
-    }
-
-    /// <summary>Works out which values' LookupByID(...).Column must change when a column of some table is renamed.</summary>
-    internal void CollectValueLookupRewrites(GridModel renamed, int column, string newName, bool nameIsElsewhere,
-        List<(GridModel Table, string Name, string Formula)> edits)
-    {
-        foreach (var (name, text) in _values)
-        {
-            string source = AsFormula(text);
-            string updated = source;
-            foreach (var lookup in _engine.GetFormula(source).Lookups.OrderByDescending(l => l.ColumnStart))
-            {
-                if (renamed.ResolveColumn(lookup.Column) != column) continue;
-
-                var target = FindTarget(lookup.Id);
-                bool reads = target?.Table is { } table ? table == renamed : !nameIsElsewhere;
-                if (reads)
-                    updated = updated[..lookup.ColumnStart] + FormulaSyntax.QuoteColumnName(newName) + updated[lookup.ColumnEnd..];
-            }
-            if (updated != source)
-                edits.Add((this, name, source == text ? updated : updated[1..]));
-        }
-
-        // The ID may be a value or a constant; inside a total it is a column, so the rows are tried too.
-        TableLinks.Target? FindTarget(FormulaNode idExpression)
-        {
-            var id = new ValueScope(this).Evaluate(idExpression);
-            if (!id.IsError && !id.IsBlank) return Links.Find(id.ToDisplay());
-
-            var scope = new RowScope(this);
-            for (int r = 0; r < _rows.Count; r++)
-            {
-                scope.Reset(r);
-                id = scope.Evaluate(idExpression);
-                if (!id.IsError && !id.IsBlank && Links.Find(id.ToDisplay()) is { } target) return target;
-            }
-            return null;
-        }
-    }
-
-    /// <summary>Swaps one value's formula for another; call <see cref="FormulasRewritten"/> afterwards.</summary>
-    internal void ReplaceValueFormula(string name, string formula) =>
-        StoreValues(_values.Select(v => v.Key == name ? new KeyValuePair<string, string>(name, formula) : v).ToList());
 
     // ── evaluation ──────────────────────────────────────────────────────
 
