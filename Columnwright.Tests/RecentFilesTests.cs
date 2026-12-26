@@ -10,19 +10,19 @@ internal static class RecentFilesTests
             var recent = new RecentFiles(Path.Combine(folder, "recent.txt"));
             check("recent: none at first", recent.Load().Count, 0);
 
-            recent.Add("a.xlrs");
-            recent.Add("b.xlrs");
-            check("recent: newest first", string.Join(",", recent.Load()), "b.xlrs,a.xlrs");
+            recent.Add("a.clrs");
+            recent.Add("b.clrs");
+            check("recent: newest first", string.Join(",", recent.Load()), "b.clrs,a.clrs");
 
-            recent.Add("A.XLRS");
-            check("recent: listed once, whatever the case", string.Join(",", recent.Load()), "A.XLRS,b.xlrs");
+            recent.Add("A.CLRS");
+            check("recent: listed once, whatever the case", string.Join(",", recent.Load()), "A.CLRS,b.clrs");
 
-            recent.Remove("a.xlrs");
-            check("recent: removed", string.Join(",", recent.Load()), "b.xlrs");
+            recent.Remove("a.clrs");
+            check("recent: removed", string.Join(",", recent.Load()), "b.clrs");
 
-            for (int i = 0; i < 12; i++) recent.Add($"{i}.xlrs");
+            for (int i = 0; i < 12; i++) recent.Add($"{i}.clrs");
             check("recent: capped", recent.Load().Count, RecentFiles.Capacity);
-            check("recent: oldest dropped", recent.Load()[^1], "3.xlrs");
+            check("recent: oldest dropped", recent.Load()[^1], "3.clrs");
 
             recent.Clear();
             check("recent: cleared", recent.Load().Count, 0);

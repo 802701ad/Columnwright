@@ -479,7 +479,7 @@ public sealed partial class GridEditor : Control
     }
 
     /// <summary>
-    /// Deletes the selected rows, as one undoable step. A table keeps one row, cleared, because the Text view and .xlrz
+    /// Deletes the selected rows, as one undoable step. A table keeps one row, cleared, because the Text view and .clrz
     /// files record columns through rows.
     /// </summary>
     public void DeleteRows()

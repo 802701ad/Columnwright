@@ -198,15 +198,15 @@ internal static class ValueTests
         Directory.CreateDirectory(dir);
         try
         {
-            foreach (string name in new[] { "v.xlrs", "v.xlrz" })
+            foreach (string name in new[] { "v.clrs", "v.clrz" })
             {
                 string path = Path.Combine(dir, name);
                 var tables = new[] { new TableEntry("Sales", m) };
-                if (name.EndsWith("xlrs"))
+                if (name.EndsWith("clrs"))
                     SqliteTableStore.Save(path, tables, overwriteTarget: true);
                 else
                     TomlArchiveStore.Save(path, tables);
-                var loaded = (name.EndsWith("xlrs") ? SqliteTableStore.Load(path) : TomlArchiveStore.Load(path))[0].Model;
+                var loaded = (name.EndsWith("clrs") ? SqliteTableStore.Load(path) : TomlArchiveStore.Load(path))[0].Model;
                 Check($"save: {name} values", loaded.ValueDefinitions.SequenceEqual(m.ValueDefinitions), true);
                 Check($"save: {name} cells use them", Column(loaded, 1), "0.25|0.75");
             }

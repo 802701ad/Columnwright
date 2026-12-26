@@ -160,7 +160,7 @@ internal static class ValidationGuessTests
         Check("no: read from the text", GridTomlSerializer.Deserialize(text, null).Columns[1].Declined, GridModel.NotNegativeKind);
 
         m.SetColumnFormat(1, ColumnFormat.Currency("$"));
-        string path = Path.Combine(Path.GetTempPath(), $"columnwright-declined-{Guid.NewGuid():N}.xlrs");
+        string path = Path.Combine(Path.GetTempPath(), $"columnwright-declined-{Guid.NewGuid():N}.clrs");
         try
         {
             SqliteTableStore.Save(path, new[] { new TableEntry("T", m) }, true);

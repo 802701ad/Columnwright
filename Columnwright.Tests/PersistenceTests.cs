@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Columnwright;
 
-/// <summary>Tests for .xlrs (SQLite) and .xlrz (TOML zip archive) persistence.</summary>
+/// <summary>Tests for .clrs (SQLite) and .clrz (TOML zip archive) persistence.</summary>
 internal static class PersistenceTests
 {
     private static Action<string, object?, object?> Check = null!;
@@ -11,13 +11,22 @@ internal static class PersistenceTests
     public static void Run(Action<string, object?, object?> check)
     {
         Check = check;
-        XlrsRoundTrip();
-        XlrsTableOrder();
-        XlrsClosedTables();
-        XlrzInMemoryRoundTrip();
-        XlrzRoundTripAndZipLayout();
-        XlrzEdgeCases();
+        ClrsRoundTrip();
+        ClrsTableOrder();
+        ClrsClosedTables();
+        ClrzInMemoryRoundTrip();
+        ClrzRoundTripAndZipLayout();
+        ClrzEdgeCases();
         ColumnwrightFileMark();
+        NamesToOffer();
+    }
+
+    private static void NamesToOffer()
+    {
+        Check("name to offer: an old database", FileTypes.NameToOffer("my.budget.xlrs"), "my.budget.clrs");
+        Check("name to offer: an old archive", FileTypes.NameToOffer("budget.XLRZ"), "budget.clrz");
+        Check("name to offer: a new one stays", FileTypes.NameToOffer("budget.clrz"), "budget.clrz");
+        Check("name to offer: another program's stays", FileTypes.NameToOffer("budget.db"), "budget.db");
     }
 
     // Columnwright warns before saving over a database it didn't create, so it has to know its own.
@@ -49,9 +58,12 @@ internal static class PersistenceTests
             SqliteTableStore.Save(other, tables, overwriteTarget: false);
             Check("own: saving over it doesn't claim it", SqliteTableStore.IsColumnwrightFile(other), false);
 
-            string older = Path.Combine(dir, "older.xlrs");
-            File.Copy(other, older);
-            Check("own: an unmarked .xlrs", SqliteTableStore.IsColumnwrightFile(older), true);
+            foreach (string extension in new[] { "clrs", "clrz", "xlrs", "xlrz", "XLRS" })
+            {
+                string unmarked = Path.Combine(dir, $"unmarked-{extension}.{extension}");
+                File.Copy(other, unmarked, overwrite: true); // xlrs and XLRS are one file on Windows
+                Check($"own: an unmarked .{extension}", SqliteTableStore.IsColumnwrightFile(unmarked), true);
+            }
         }
         finally
         {
@@ -59,22 +71,22 @@ internal static class PersistenceTests
         }
     }
 
-    private static void XlrsRoundTrip()
+    private static void ClrsRoundTrip()
     {
         string dir = CreateTempDir();
         try
         {
-            string path = Path.Combine(dir, "sample.xlrs");
+            string path = Path.Combine(dir, "sample.clrs");
             var original = SampleTables.Create();
             SqliteTableStore.Save(path, original, overwriteTarget: true);
 
             var loaded = SqliteTableStore.Load(path);
-            Check("xlrs: table count", loaded.Count, original.Count);
+            Check("clrs: table count", loaded.Count, original.Count);
             for (int i = 0; i < original.Count; i++)
             {
-                Check($"xlrs: table[{i}] name", loaded[i].Name, original[i].Name);
-                Check($"xlrs: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
-                Check($"xlrs: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
+                Check($"clrs: table[{i}] name", loaded[i].Name, original[i].Name);
+                Check($"clrs: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
+                Check($"clrs: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
             }
         }
         finally
@@ -84,7 +96,7 @@ internal static class PersistenceTests
     }
 
     // Updating a file in place keeps each table where it was, so a changed tab order is stored beside them.
-    private static void XlrsTableOrder()
+    private static void ClrsTableOrder()
     {
         string dir = CreateTempDir();
         try
@@ -98,18 +110,18 @@ internal static class PersistenceTests
             }
             static string Names(string file) => string.Join(",", SqliteTableStore.Load(file).Select(t => t.Name));
 
-            string path = Path.Combine(dir, "order.xlrs");
+            string path = Path.Combine(dir, "order.clrs");
             TableEntry one = Table("One"), two = Table("Two"), three = Table("Three");
 
             SqliteTableStore.Save(path, new[] { one, two, three }, overwriteTarget: true);
             SqliteTableStore.Save(path, new[] { three, one, two }, overwriteTarget: false);
-            Check("xlrs order: reordered in place", Names(path), "Three,One,Two");
+            Check("clrs order: reordered in place", Names(path), "Three,One,Two");
 
             SqliteTableStore.Save(path, new[] { one, two, three }, overwriteTarget: false);
-            Check("xlrs order: moved back", Names(path), "One,Two,Three");
+            Check("clrs order: moved back", Names(path), "One,Two,Three");
 
             SqliteTableStore.Save(path, new[] { two, three, one }, overwriteTarget: true);
-            Check("xlrs order: new file", Names(path), "Two,Three,One");
+            Check("clrs order: new file", Names(path), "Two,Three,One");
         }
         finally
         {
@@ -118,7 +130,7 @@ internal static class PersistenceTests
     }
 
     // Saving over a file leaves in it the tables that are open, and those another program has added since.
-    private static void XlrsClosedTables()
+    private static void ClrsClosedTables()
     {
         string dir = CreateTempDir();
         try
@@ -140,42 +152,42 @@ internal static class PersistenceTests
                 return command.ExecuteScalar();
             }
 
-            string path = Path.Combine(dir, "closed.xlrs");
+            string path = Path.Combine(dir, "closed.clrs");
             TableEntry one = Table("One"), two = Table("Two"), three = Table("Three");
             SqliteTableStore.Save(path, new[] { one, two, three }, overwriteTarget: true);
 
             SqliteTableStore.Save(path, new[] { one, three }, overwriteTarget: false, new[] { "One", "Two", "Three" });
-            Check("xlrs closed: deleted", Names(path), "One,Three");
-            Check("xlrs closed: its settings too", Ask(path, "SELECT COUNT(*) FROM table_meta WHERE table_name = 'Two'"), 0L);
+            Check("clrs closed: deleted", Names(path), "One,Three");
+            Check("clrs closed: its settings too", Ask(path, "SELECT COUNT(*) FROM table_meta WHERE table_name = 'Two'"), 0L);
 
             var renamed = new TableEntry("Uno", one.Model);
             SqliteTableStore.Save(path, new[] { renamed, three }, overwriteTarget: false, new[] { "One", "Three" });
-            Check("xlrs closed: renamed, in its place", Names(path), "Uno,Three");
-            Check("xlrs closed: renamed, with its settings", SqliteTableStore.Load(path)[0].Model.ValueDefinitions.Count, 1);
+            Check("clrs closed: renamed, in its place", Names(path), "Uno,Three");
+            Check("clrs closed: renamed, with its settings", SqliteTableStore.Load(path)[0].Model.ValueDefinitions.Count, 1);
 
             var capitals = new TableEntry("UNO", one.Model);
             SqliteTableStore.Save(path, new[] { capitals, three }, overwriteTarget: false, new[] { "Uno", "Three" });
-            Check("xlrs closed: renamed in capitals only", Names(path), "UNO,Three");
-            Check("xlrs closed: capitals, with its rows", SqliteTableStore.Load(path)[0].Model.GetSource(0, 0), "One");
-            Check("xlrs closed: capitals, with its settings", SqliteTableStore.Load(path)[0].Model.ValueDefinitions.Count, 1);
+            Check("clrs closed: renamed in capitals only", Names(path), "UNO,Three");
+            Check("clrs closed: capitals, with its rows", SqliteTableStore.Load(path)[0].Model.GetSource(0, 0), "One");
+            Check("clrs closed: capitals, with its settings", SqliteTableStore.Load(path)[0].Model.ValueDefinitions.Count, 1);
 
             // Two tables that swapped names are both still open.
             SqliteTableStore.Save(path, new[] { new TableEntry("Three", one.Model), new TableEntry("UNO", three.Model) },
                 overwriteTarget: false, new[] { "UNO", "Three" });
-            Check("xlrs closed: swapped", string.Join(",", SqliteTableStore.Load(path).Select(t => t.Name + "=" + t.Model.GetSource(0, 0))),
+            Check("clrs closed: swapped", string.Join(",", SqliteTableStore.Load(path).Select(t => t.Name + "=" + t.Model.GetSource(0, 0))),
                 "Three=One,UNO=Three");
 
             Ask(path, "CREATE TABLE Theirs (X TEXT)");
             SqliteTableStore.Save(path, new[] { new TableEntry("Three", one.Model) }, overwriteTarget: false, new[] { "UNO", "Three" });
-            Check("xlrs closed: another program's table stays", Names(path), "Three,Theirs");
+            Check("clrs closed: another program's table stays", Names(path), "Three,Theirs");
 
             using (var snapshot = SqliteTableStore.CreateSavedSnapshot(path, new[] { new TableEntry("New", one.Model) }, new[] { "Three" }))
             using (var command = snapshot.CreateCommand())
             {
                 command.CommandText = "SELECT group_concat(name) FROM (SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'table_meta' ORDER BY name)";
-                Check("xlrs closed: not there to query either", command.ExecuteScalar(), "New,Theirs");
+                Check("clrs closed: not there to query either", command.ExecuteScalar(), "New,Theirs");
             }
-            Check("xlrs closed: querying leaves the file alone", Names(path), "Three,Theirs");
+            Check("clrs closed: querying leaves the file alone", Names(path), "Three,Theirs");
         }
         finally
         {
@@ -183,56 +195,56 @@ internal static class PersistenceTests
         }
     }
 
-    private static void XlrzInMemoryRoundTrip()
+    private static void ClrzInMemoryRoundTrip()
     {
         var original = SampleTables.Create();
         byte[] bytes = TomlArchiveStore.SaveToBytes(original);
         var loaded = TomlArchiveStore.Load(bytes);
-        Check("xlrz memory: table count", loaded.Count, original.Count);
+        Check("clrz memory: table count", loaded.Count, original.Count);
         for (int i = 0; i < original.Count; i++)
-            Check($"xlrz memory: table[{i}] name", loaded[i].Name, original[i].Name);
+            Check($"clrz memory: table[{i}] name", loaded[i].Name, original[i].Name);
     }
 
-    private static void XlrzRoundTripAndZipLayout()
+    private static void ClrzRoundTripAndZipLayout()
     {
         string dir = CreateTempDir();
         try
         {
-            string path = Path.Combine(dir, "sample.xlrz");
+            string path = Path.Combine(dir, "sample.clrz");
             var original = SampleTables.Create();
             TomlArchiveStore.Save(path, original);
 
             // Inspect the zip archive directly: one global.toml + one local .toml per table.
             using (var zip = ZipFile.OpenRead(path))
             {
-                Check("xlrz: entry count", zip.Entries.Count, original.Count + 1);
-                Check("xlrz: has global.toml", zip.GetEntry(TomlArchiveStore.GlobalEntryName) != null, true);
+                Check("clrz: entry count", zip.Entries.Count, original.Count + 1);
+                Check("clrz: has global.toml", zip.GetEntry(TomlArchiveStore.GlobalEntryName) != null, true);
 
                 var tableEntries = zip.Entries
                     .Where(e => !string.Equals(e.FullName, TomlArchiveStore.GlobalEntryName, StringComparison.OrdinalIgnoreCase))
                     .ToList();
-                Check("xlrz: local table file count", tableEntries.Count, original.Count);
+                Check("clrz: local table file count", tableEntries.Count, original.Count);
 
                 for (int i = 0; i < original.Count; i++)
                 {
                     using var reader = new StreamReader(tableEntries[i].Open(), Encoding.UTF8);
                     string actualToml = reader.ReadToEnd();
                     string expectedToml = GridTomlSerializer.Serialize(original[i].Model);
-                    Check($"xlrz: local toml matches text view ({original[i].Name})", actualToml, expectedToml);
+                    Check($"clrz: local toml matches text view ({original[i].Name})", actualToml, expectedToml);
                 }
             }
 
             var loaded = TomlArchiveStore.Load(path);
             FunctionLibrary.Apply(loaded);
 
-            Check("xlrz: loaded table count", loaded.Count, original.Count);
+            Check("clrz: loaded table count", loaded.Count, original.Count);
             for (int i = 0; i < original.Count; i++)
             {
-                Check($"xlrz: table[{i}] name", loaded[i].Name, original[i].Name);
-                Check($"xlrz: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
-                Check($"xlrz: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
-                Check($"xlrz: table[{i}] functions", loaded[i].Model.FunctionDefinitions.Count, original[i].Model.FunctionDefinitions.Count);
-                Check($"xlrz: table[{i}] validations", loaded[i].Model.ValidationDefinitions.Count, original[i].Model.ValidationDefinitions.Count);
+                Check($"clrz: table[{i}] name", loaded[i].Name, original[i].Name);
+                Check($"clrz: table[{i}] rows", loaded[i].Model.RowCount, original[i].Model.RowCount);
+                Check($"clrz: table[{i}] cols", loaded[i].Model.ColumnCount, original[i].Model.ColumnCount);
+                Check($"clrz: table[{i}] functions", loaded[i].Model.FunctionDefinitions.Count, original[i].Model.FunctionDefinitions.Count);
+                Check($"clrz: table[{i}] validations", loaded[i].Model.ValidationDefinitions.Count, original[i].Model.ValidationDefinitions.Count);
 
                 for (int r = 0; r < original[i].Model.RowCount; r++)
                 {
@@ -242,12 +254,12 @@ internal static class PersistenceTests
                         string actualSource = loaded[i].Model.GetSource(r, c);
                         if (!string.Equals(actualSource, expectedSource, StringComparison.Ordinal))
                         {
-                            Check($"xlrz: {original[i].Name}[{r},{c}] source", actualSource, expectedSource);
+                            Check($"clrz: {original[i].Name}[{r},{c}] source", actualSource, expectedSource);
                             goto NextTable;
                         }
                     }
                 }
-                Check($"xlrz: {original[i].Name} all cells match", true, true);
+                Check($"clrz: {original[i].Name} all cells match", true, true);
                 NextTable:;
             }
         }
@@ -257,7 +269,7 @@ internal static class PersistenceTests
         }
     }
 
-    private static void XlrzEdgeCases()
+    private static void ClrzEdgeCases()
     {
         string dir = CreateTempDir();
         try
@@ -285,22 +297,22 @@ internal static class PersistenceTests
                 new TableEntry("EmptySheet", empty)
             };
 
-            string path = Path.Combine(dir, "edges.xlrz");
+            string path = Path.Combine(dir, "edges.clrz");
             TomlArchiveStore.Save(path, tables);
             var loaded = TomlArchiveStore.Load(path);
 
-            Check("xlrz edges: count", loaded.Count, 4);
-            Check("xlrz edges: global table name", loaded[0].Name, "global");
-            Check("xlrz edges: escaped literal", loaded[0].Model.GetSource(0, 0), "==literal");
-            Check("xlrz edges: slash table name", loaded[1].Name, "Sales / Q1");
-            Check("xlrz edges: formula cell", loaded[1].Model.GetCell(0, 0), "3");
-            Check("xlrz edges: collision table name", loaded[2].Name, "sales _ Q1");
-            Check("xlrz edges: collision table value", loaded[2].Model.GetSource(0, 0), "three");
-            Check("xlrz edges: empty table name", loaded[3].Name, "EmptySheet");
-            Check("xlrz edges: empty table rows", loaded[3].Model.RowCount, 0);
+            Check("clrz edges: count", loaded.Count, 4);
+            Check("clrz edges: global table name", loaded[0].Name, "global");
+            Check("clrz edges: escaped literal", loaded[0].Model.GetSource(0, 0), "==literal");
+            Check("clrz edges: slash table name", loaded[1].Name, "Sales / Q1");
+            Check("clrz edges: formula cell", loaded[1].Model.GetCell(0, 0), "3");
+            Check("clrz edges: collision table name", loaded[2].Name, "sales _ Q1");
+            Check("clrz edges: collision table value", loaded[2].Model.GetSource(0, 0), "three");
+            Check("clrz edges: empty table name", loaded[3].Name, "EmptySheet");
+            Check("clrz edges: empty table rows", loaded[3].Model.RowCount, 0);
 
             // Missing global.toml should throw InvalidDataException.
-            string badPath = Path.Combine(dir, "bad.xlrz");
+            string badPath = Path.Combine(dir, "bad.clrz");
             using (var zip = ZipFile.Open(badPath, ZipArchiveMode.Create))
             {
                 var entry = zip.CreateEntry("tables/only.toml");
@@ -311,7 +323,7 @@ internal static class PersistenceTests
             bool threw = false;
             try { TomlArchiveStore.Load(badPath); }
             catch (InvalidDataException) { threw = true; }
-            Check("xlrz edges: missing global.toml throws", threw, true);
+            Check("clrz edges: missing global.toml throws", threw, true);
         }
         finally
         {

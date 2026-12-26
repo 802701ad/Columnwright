@@ -423,7 +423,7 @@ internal static class ExternalTests
         Check("a misspelt setting is reported",
             Fails(() => GridTomlSerializer.Deserialize("[external]\nsource = \"a\"\nkye = \"b\"\n")), "refused");
 
-        string path = Path.Combine(Path.GetTempPath(), $"columnwright-external-{Guid.NewGuid():N}.xlrs");
+        string path = Path.Combine(Path.GetTempPath(), $"columnwright-external-{Guid.NewGuid():N}.clrs");
         try
         {
             SqliteTableStore.Save(path, Doc(model), overwriteTarget: true);

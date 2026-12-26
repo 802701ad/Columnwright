@@ -29,7 +29,7 @@ This guide is organised by task. If you just want to see what it can do, start w
 
 ## 1. Quick start
 
-Columnwright works like any other document program. It starts with a new, empty, untitled file; **Open** opens an existing one, and a file named on the command line (`Columnwright.exe budget.xlrs`, or a file dropped on the program's icon) is opened at start.
+Columnwright works like any other document program. It starts with a new, empty, untitled file; **Open** opens an existing one, and a file named on the command line (`Columnwright.exe budget.clrs`, or a file dropped on the program's icon) is opened at start.
 
 For a tour, choose **File → New from Samples**. It makes a new, unsaved file with fourteen example tables, shown as tabs along the bottom of the window:
 
@@ -98,7 +98,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 
 ## 3. Files
 
-A Columnwright "file" is a SQLite database. Each **table** in the database is one sheet, shown as a tab. Every column is stored as text.
+A Columnwright "file" is a SQLite database. Each **table** in the database is one sheet, shown as a tab. Every column is stored as text. Its extension is `.clrs`, or `.clrz` for a zip archive of text files. They used to be `.xlrs` and `.xlrz`: those files still open, and **Save** keeps their names. To change one to the new extension, use **Save As**.
 
 ### Databases made by other programs
 
@@ -106,7 +106,7 @@ A Columnwright "file" is a SQLite database. Each **table** in the database is on
 
 So when you open a file that Columnwright didn't create, it tells you and offers **Save a Copy...**, which leaves the original as it is. If you carry on without copying, **Save** asks again: **Save a Copy...**, **Overwrite Original** or **Cancel**.
 
-Columnwright knows its own files by the `.xlrs` or `.xlrz` extension, or by a mark it puts in new files. A file saved as `.db` or `.sqlite` by an earlier version has no mark and is treated as another program's; save a copy once and the copy is recognised.
+Columnwright knows its own files by their extension, old or new, or by a mark it puts in new files. A file saved as `.db` or `.sqlite` by an earlier version has no mark and is treated as another program's; save a copy once and the copy is recognised.
 
 | To do this | Use | Shortcut |
 |---|---|---|
@@ -487,7 +487,7 @@ When you set up a link, **Also list them on ...** (ticked by default) adds a col
 
 For a link within one table that reads the same in both directions, such as friends or colleagues, tick **Same at both ends**. Adding Bob to Ann's friends shows Ann in Bob's, and removing it from either removes it from both. Nobody can be listed as their own friend.
 
-The friendship is recorded on one of the two rows. So the Text view, the row text editor (Shift+F2) and a saved .xlrz file show it once, while formulas and the grid see it on both.
+The friendship is recorded on one of the two rows. So the Text view, the row text editor (Shift+F2) and a saved .clrz file show it once, while formulas and the grid see it on both.
 
 #### Keeping links intact
 

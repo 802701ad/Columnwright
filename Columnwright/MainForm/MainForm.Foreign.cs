@@ -70,11 +70,11 @@ namespace Columnwright
             {
                 Title = "Save a copy",
                 Filter = SaveFileFilter,
-                DefaultExt = "xlrs",
+                DefaultExt = FileTypes.Database,
                 AddExtension = true,
                 OverwritePrompt = true,
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = Path.GetFileNameWithoutExtension(_document.Name) + " (copy).xlrs"
+                FileName = Path.GetFileNameWithoutExtension(_document.Name) + " (copy)" + FileTypes.Database
             };
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;

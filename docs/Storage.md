@@ -1,4 +1,4 @@
-﻿# Storage
+# Storage
 
 Part of the [Columnwright Code Guide](../CodeGuide.md), whose section numbers go on here. Paths that start with `Model/` or `Data/` are in `Columnwright.Core/`; others are in `Columnwright/`.
 
@@ -23,7 +23,7 @@ Part of the [Columnwright Code Guide](../CodeGuide.md), whose section numbers go
 
   The sections are `columns` (key = column name, value = the inline table used in the Text view), `functions`, `values` and `validations` (key = name, value = formula text). Section `row_order` (key = `config`) holds the declared order of the rows as its `[order]` text. Section `order` (key = `position`) holds the tab order, written only when it differs from the order of the tables in the database, which updating a file in place can't change. It is created **only when there is one of these to store**, so ordinary files stay clean. `GetMetaTableState` classifies an existing table of that name as *Missing / Ours / Foreign* by checking its column names; a foreign table with the same name is treated as an ordinary sheet and never touched (and saving custom functions then fails with an explanatory `InvalidOperationException`, which `MainForm` shows). Saving rewrites only the written tables' rows and removes rows of tables that no longer exist.
 * The metadata table is hidden from the sheet list on load, but only when it is "ours".
-* **Other programs' databases.** A file written from scratch gets `PRAGMA application_id` `0x584C5253`. `IsColumnwrightFile` accepts that mark or the `.xlrs` / `.xlrz` extension; for anything else `MainForm.Foreign.cs` warns on open and asks before saving in place. Saving in place never adds the mark.
+* **Other programs' databases.** A file written from scratch gets `PRAGMA application_id` `0x584C5253`. `IsColumnwrightFile` accepts that mark (`XLRS`, from the old extension) or one of the extensions in `FileTypes`: `.clrs` / `.clrz`, or the older `.xlrs` / `.xlrz`; for anything else `MainForm.Foreign.cs` warns on open and asks before saving in place. Saving in place never adds the mark.
 * Loading is **lenient**: a broken function definition is kept as written and never prevents the file from opening.
 * **ID column** (`Model/RowIds.cs`): `RowIds.Ensure` adds a last column `ID` if there is none and fills blank cells with random version 4 GUIDs from `RandomNumberGenerator`. `MainForm` calls it before a save and after applying edited text (`RefreshTextViewInPlace` then shows the new IDs without moving the caret from its row); loading, opening the Text view and SQL snapshots don't. When the appended ID column is all the stored table lacks, `Save` uses `ALTER TABLE ... ADD COLUMN` rather than recreating the table.
 
@@ -45,7 +45,7 @@ Part of the [Columnwright Code Guide](../CodeGuide.md), whose section numbers go
 
 ### The archive: `Data/Storage/TomlArchiveStore.cs`
 
-An `.xlrz` file is a zip archive of text, for people who want to read or compare their files. It holds:
+A `.clrz` file is a zip archive of text, for people who want to read or compare their files. It holds:
 
 * `global.toml`: a version number and one `[[tables]]` entry (`name`, `file`) per table, in the order of the tabs;
 * `tables/<name>.toml` for each table: exactly its Text view (`GridTomlSerializer.Serialize`), so there is no second format to keep up. Characters that a file name can't have become `_`, and a number is added if two names then agree.

@@ -334,7 +334,7 @@ internal static class OrderTests
             var plain = Sheet("K", "b", "a");
             var tables = new[] { new TableEntry("T", m), new TableEntry("Plain", plain) };
 
-            string path = Path.Combine(dir, "a.xlrs");
+            string path = Path.Combine(dir, "a.clrs");
             SqliteTableStore.Save(path, tables, overwriteTarget: true);
             var loaded = SqliteTableStore.Load(path);
             Check("file: the order comes back", loaded[0].Model.RowOrder, m.RowOrder);
@@ -355,7 +355,7 @@ internal static class OrderTests
             Check("file: taken back", SqliteTableStore.Load(path)[0].Model.RowOrder, null);
 
             m.SetRowOrder(TableOrder.Of("Period"));
-            string archive = Path.Combine(dir, "a.xlrz");
+            string archive = Path.Combine(dir, "a.clrz");
             TomlArchiveStore.Save(archive, tables);
             Check("archive: the order comes back", TomlArchiveStore.Load(archive)[0].Model.RowOrder, m.RowOrder);
 

@@ -212,7 +212,7 @@ internal static class LinkTests
         Check("link toml: names the table", text.Contains("table = \"Customers\""), true);
         Check("link toml: round trip", GridTomlSerializer.Deserialize(text).Columns[0].Format, ColumnFormat.Link("Customers"));
 
-        string path = Path.Combine(Path.GetTempPath(), $"columnwright-links-{Guid.NewGuid():N}.xlrs");
+        string path = Path.Combine(Path.GetTempPath(), $"columnwright-links-{Guid.NewGuid():N}.clrs");
         try
         {
             SqliteTableStore.Save(path, tables, overwriteTarget: true);

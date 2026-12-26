@@ -9,7 +9,7 @@ using CsToml.Values;
 namespace Columnwright;
 
 /// <summary>
-/// Reads and writes a set of <see cref="TableEntry"/> as a <c>.xlrz</c> zip archive containing
+/// Reads and writes a set of <see cref="TableEntry"/> as a <c>.clrz</c> zip archive containing
 /// one global manifest (<c>global.toml</c>) and one local TOML file per table.
 /// </summary>
 internal static class TomlArchiveStore
@@ -228,7 +228,7 @@ internal static class TomlArchiveStore
             if (versionNode.HasValue)
             {
                 if (!versionNode.TryGetInt64(out long version) || version != CurrentVersion)
-                    throw new FormatException($"Unsupported .xlrz format version.");
+                    throw new FormatException("Unsupported .clrz format version.");
             }
 
             var manifest = new GlobalManifest();

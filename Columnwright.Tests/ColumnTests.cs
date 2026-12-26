@@ -138,7 +138,7 @@ internal static class ColumnTests
 
     private static void SqliteRoundTrip()
     {
-        string path = Path.Combine(Path.GetTempPath(), $"columnwright-columns-{Guid.NewGuid():N}.xlrs");
+        string path = Path.Combine(Path.GetTempPath(), $"columnwright-columns-{Guid.NewGuid():N}.clrs");
         try
         {
             var model = Sample();
@@ -268,7 +268,7 @@ internal static class ColumnTests
         var quoted = GridTomlSerializer.ParseColumnSettings(GridTomlSerializer.SerializeColumnSettings(model.Columns[3]));
         Check("rules toml: both kinds of quote", quoted?.Formula, model.Columns[3].Formula);
 
-        string path = Path.Combine(Path.GetTempPath(), $"columnwright-rules-{Guid.NewGuid():N}.xlrs");
+        string path = Path.Combine(Path.GetTempPath(), $"columnwright-rules-{Guid.NewGuid():N}.clrs");
         try
         {
             SqliteTableStore.Save(path, new[] { new TableEntry("T", Orders()) }, overwriteTarget: true);

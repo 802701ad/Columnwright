@@ -46,7 +46,7 @@ internal sealed class Document
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"The file \"{fullPath}\" does not exist.");
 
-        var tables = IsArchivePath(fullPath) ? TomlArchiveStore.Load(fullPath) : SqliteTableStore.Load(fullPath);
+        var tables = FileTypes.IsArchive(fullPath) ? TomlArchiveStore.Load(fullPath) : SqliteTableStore.Load(fullPath);
         return new Document(tables)
         {
             FilePath = fullPath,
@@ -75,7 +75,7 @@ internal sealed class Document
     public string? Folder => FilePath == null ? null : Path.GetDirectoryName(Path.GetFullPath(FilePath));
 
     /// <summary>True if the file is an archive of TOML files, not a database.</summary>
-    public bool IsArchive => IsArchivePath(FilePath);
+    public bool IsArchive => FileTypes.IsArchive(FilePath);
 
     /// <summary>True if another program made the file, and it hasn't been saved over yet.</summary>
     public bool IsForeign { get; private set; }
@@ -104,7 +104,7 @@ internal sealed class Document
     /// </summary>
     public void Save(string path)
     {
-        if (IsArchivePath(path)) TomlArchiveStore.Save(path, _tables);
+        if (FileTypes.IsArchive(path)) TomlArchiveStore.Save(path, _tables);
         else SqliteTableStore.Save(path, _tables, overwriteTarget: !IsFile(path), _tablesInFile);
 
         FilePath = path;
@@ -117,9 +117,6 @@ internal sealed class Document
     /// <summary>A throwaway copy in memory of what the tables show, to run SQL against.</summary>
     public SQLiteConnection CreateSqlSnapshot() =>
         SqliteTableStore.CreateSavedSnapshot(IsArchive ? null : FilePath, _tables, _tablesInFile);
-
-    private static bool IsArchivePath(string? path) =>
-        string.Equals(Path.GetExtension(path), ".xlrz", StringComparison.OrdinalIgnoreCase);
 
     // ── the tables ──────────────────────────────────────────────────────
 

@@ -10,14 +10,15 @@ namespace Columnwright
         private const string DefaultHint = "Type or F2: edit   =: formula";
         private const string EditingHint = "Enter: done   Esc: cancel   Ctrl+F2: in a window";
         private const string TextHint = "Edit the table as text; switch to Grid or save to apply the changes";
-        private const string OpenFileFilter =
-            "Columnwright files (*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3|" +
-            "Columnwright SQLite (*.xlrs;*.sqlite;*.db;*.sqlite3)|*.xlrs;*.sqlite;*.db;*.sqlite3|" +
-            "Columnwright TOML archive (*.xlrz)|*.xlrz|" +
+        private const string OpenFileFilter = // which also shows files with the old extensions, .xlrs and .xlrz
+            "Columnwright files (*.clrs;*.clrz;*.sqlite;*.db;*.sqlite3)|" +
+            "*.clrs;*.clrz;*.xlrs;*.xlrz;*.sqlite;*.db;*.sqlite3|" +
+            "Columnwright SQLite (*.clrs;*.sqlite;*.db;*.sqlite3)|*.clrs;*.xlrs;*.sqlite;*.db;*.sqlite3|" +
+            "Columnwright TOML archive (*.clrz)|*.clrz;*.xlrz|" +
             "All files (*.*)|*.*";
         private const string SaveFileFilter =
-            "Columnwright SQLite (*.xlrs)|*.xlrs|" +
-            "Columnwright TOML archive (*.xlrz)|*.xlrz|" +
+            "Columnwright SQLite (*.clrs)|*.clrs|" +
+            "Columnwright TOML archive (*.clrz)|*.clrz|" +
             "SQLite databases (*.sqlite;*.db;*.sqlite3)|*.sqlite;*.db;*.sqlite3|" +
             "All files (*.*)|*.*";
 
@@ -370,7 +371,7 @@ namespace Columnwright
             {
                 Title = "Open file",
                 Filter = OpenFileFilter,
-                DefaultExt = "xlrs",
+                DefaultExt = FileTypes.Database,
                 CheckFileExists = true,
                 InitialDirectory = GetInitialDialogDirectory()
             };
@@ -420,11 +421,11 @@ namespace Columnwright
                 Title = "Save file",
                 Filter = SaveFileFilter,
                 FilterIndex = _document.IsArchive ? 2 : 1,
-                DefaultExt = _document.IsArchive ? "xlrz" : "xlrs",
+                DefaultExt = _document.IsArchive ? FileTypes.Archive : FileTypes.Database,
                 AddExtension = true,
                 OverwritePrompt = true,
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = _document.FilePath != null ? _document.Name : "Untitled.xlrs"
+                FileName = FileTypes.NameToOffer(_document.FilePath != null ? _document.Name : "Untitled" + FileTypes.Database)
             };
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;

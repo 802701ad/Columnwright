@@ -1,4 +1,4 @@
-﻿# Columnwright Code Guide
+# Columnwright Code Guide
 
 A map of the code for someone who is about to change it. It explains how the pieces fit together, where each responsibility lives, why a few non-obvious decisions were made, and how to extend the program. For what the program does from a user's point of view, see the *User Guide*.
 
@@ -196,9 +196,10 @@ Data/                              reading and writing
     SampleTables.cs                the example tables, and the sample library
   Storage/                         files
     SqliteTableStore.cs            a set of tables as a SQLite file, and snapshots for SQL
-    TomlArchiveStore.cs            a set of tables as an .xlrz archive
+    TomlArchiveStore.cs            a set of tables as a .clrz archive
     GridTomlSerializer.cs          Text view <-> GridModel, using CsToml
     AppFolder.cs                   where the program keeps its own files, moved from the folder of its old name
+    FileTypes.cs                   the extensions of our own files, and the ones they used to have
     RecentFiles.cs                 the list of recently used files
   Sql/                             queries over calculated values
     ValueDatabase.cs               writes what the tables show into a database
@@ -258,7 +259,7 @@ Data/                              reading and writing
 
 | Concept | Meaning |
 |---|---|
-| **Document** | One file: a SQLite database, or an `.xlrz` archive of TOML files. A `Document` (`Data/Workbook/Document.cs`) holds its tables, path, dirty flag and undo history. `MainForm._document` is the one in the window; opening, creating or closing replaces it. |
+| **Document** | One file: a SQLite database, or a `.clrz` archive of TOML files. A `Document` (`Data/Workbook/Document.cs`) holds its tables, path, dirty flag and undo history. `MainForm._document` is the one in the window; opening, creating or closing replaces it. |
 | **Table / sheet** | One table in the database, one tab at the bottom, one `GridModel`. `Document.Tables` lists them; each is also the `Tag` of its tab, so that the window can tell which is which. |
 | **Source** | The text a cell holds, exactly as typed. `GridModel.GetSource` / `SetCell`. This is what is saved. |
 | **Display** | What the cell shows: the source of a literal (minus the escaping `=` of `==`), or a formula's result. `GridModel.GetCell`. |
@@ -314,7 +315,7 @@ paint                             GridEditor.OnPaint → GridModel.GetCell → (
 
 * **Save As to a new name**, or a file that doesn't exist yet: write a complete new database to a temporary file in the same folder, then move it over the target. A failed save never leaves a half-written file.
 * **Save to the current file**: rewrite each open table in place, in one transaction. Tables that were deleted or renamed are dropped first. `Document._tablesInFile` holds the names last read from or saved to the file, so a table that another program has added since is left alone. A rename that only changes capitals is done with `ALTER TABLE`, as SQLite sees the same name. `CreateSavedSnapshot` applies the same rule.
-* **An `.xlrz` archive** is always written whole, by `TomlArchiveStore.Save`, through a temporary file in the same folder. `Document.IsArchive` goes by the extension.
+* **A `.clrz` archive** is always written whole, by `TomlArchiveStore.Save`, through a temporary file in the same folder. `Document.IsArchive` goes by the extension, which `FileTypes` knows, old and new.
 
 ### The Text view
 

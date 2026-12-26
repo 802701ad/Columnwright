@@ -20,7 +20,8 @@ namespace Columnwright;
 /// </remarks>
 internal static class SqliteTableStore
 {
-    // "XLRS", kept in the database header (PRAGMA application_id) of every file written from scratch.
+    // "XLRS", kept in the database header (PRAGMA application_id) of every file written from scratch. It is the
+    // extension the files used to have, and stays as it is so that they are all recognised.
     private const int ApplicationId = 0x584C5253;
     private const string MetaTableName = "table_meta";
     private const string FunctionsSection = "functions";
@@ -42,10 +43,7 @@ internal static class SqliteTableStore
     /// </summary>
     public static bool IsColumnwrightFile(string path)
     {
-        string extension = Path.GetExtension(path);
-        if (extension.Equals(".xlrs", StringComparison.OrdinalIgnoreCase) ||
-            extension.Equals(".xlrz", StringComparison.OrdinalIgnoreCase))
-            return true;
+        if (FileTypes.IsOwn(path)) return true;
 
         using var connection = OpenConnection(path, readOnly: true);
         using var command = connection.CreateCommand();

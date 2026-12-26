@@ -22,7 +22,9 @@ internal static class DocumentTests
         Directory.CreateDirectory(dir);
         try
         {
-            SaveAndOpen(dir, "xlrs");
+            SaveAndOpen(dir, "clrs");
+            SaveAndOpen(dir, "clrz");
+            SaveAndOpen(dir, "xlrs"); // the extensions they used to have
             SaveAndOpen(dir, "xlrz");
             TablesInFile(dir);
             OtherPrograms(dir);
@@ -193,7 +195,7 @@ internal static class DocumentTests
 
     private static void UndoAndSaving()
     {
-        string path = Path.Combine(Path.GetTempPath(), $"ColumnwrightTests_{Guid.NewGuid():N}.xlrs");
+        string path = Path.Combine(Path.GetTempPath(), $"ColumnwrightTests_{Guid.NewGuid():N}.clrs");
         try
         {
             var document = With(("T", One("1")));
@@ -246,7 +248,7 @@ internal static class DocumentTests
         var document = With(("T", One("1")), ("U", One("2")));
         document.MarkDirty();
         document.Save(path);
-        Check($"document, {extension}: saved", $"{document.Name} {document.IsDirty} {document.IsArchive}", $"book.{extension} False {extension == "xlrz"}");
+        Check($"document, {extension}: saved", $"{document.Name} {document.IsDirty} {document.IsArchive}", $"book.{extension} False {extension is "clrz" or "xlrz"}");
         Check($"document, {extension}: its folder", document.Folder, dir);
         Check($"document, {extension}: its file", $"{document.IsFile(path.ToUpperInvariant())} {document.IsFile(copy)}", "True False");
 
@@ -273,7 +275,7 @@ internal static class DocumentTests
     // Saving in place drops the tables that were deleted here, not those that another program has added.
     private static void TablesInFile(string dir)
     {
-        string path = Path.Combine(dir, "shared.xlrs");
+        string path = Path.Combine(dir, "shared.clrs");
         var document = With(("T", One("1")), ("U", One("2")));
         document.Save(path);
         Execute(path, "CREATE TABLE Theirs (A)");
@@ -296,7 +298,7 @@ internal static class DocumentTests
         Execute(path, "CREATE TABLE T (A INTEGER); INSERT INTO T VALUES (1)");
         var document = Document.Open(path);
         Check("document: another program's", document.IsForeign, true);
-        document.Save(Path.Combine(dir, "mine.xlrs"));
+        document.Save(Path.Combine(dir, "mine.clrs"));
         Check("document: a copy is Columnwright's own", document.IsForeign, false);
 
         document = Document.Open(path);
@@ -307,28 +309,28 @@ internal static class DocumentTests
 
     private static void FailedSave(string dir)
     {
-        string path = Path.Combine(dir, "good.xlrs"), notAFolder = Path.Combine(dir, "file.txt");
+        string path = Path.Combine(dir, "good.clrs"), notAFolder = Path.Combine(dir, "file.txt");
         File.WriteAllText(notAFolder, "");
         var document = With(("T", One("1")));
         document.Save(path);
         document.Tables[0].Model.SetCell(0, 0, "2");
-        foreach (string extension in new[] { "xlrs", "xlrz" })
+        foreach (string extension in new[] { "clrs", "clrz" })
         {
             bool threw = false;
             try { document.Save(Path.Combine(notAFolder, "book." + extension)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SQLiteException) { threw = true; }
-            Check($"document: a failed save changes nothing, {extension}", $"{threw} {document.Name} {document.IsDirty}", "True good.xlrs True");
+            Check($"document: a failed save changes nothing, {extension}", $"{threw} {document.Name} {document.IsDirty}", "True good.clrs True");
         }
 
         bool missing = false;
-        try { Document.Open(Path.Combine(dir, "missing.xlrs")); }
+        try { Document.Open(Path.Combine(dir, "missing.clrs")); }
         catch (FileNotFoundException) { missing = true; }
-        Check("document: a missing file", $"{missing} {File.Exists(Path.Combine(dir, "missing.xlrs"))}", "True False");
+        Check("document: a missing file", $"{missing} {File.Exists(Path.Combine(dir, "missing.clrs"))}", "True False");
     }
 
     private static void Snapshot(string dir)
     {
-        foreach (string extension in new[] { "xlrs", "xlrz" })
+        foreach (string extension in new[] { "clrs", "clrz" })
         {
             var document = With(("T", Sheet(new[] { "A", "B" }, new[] { "2", "=A * 2" })));
             document.Save(Path.Combine(dir, "snapshot." + extension));
