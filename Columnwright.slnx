@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Columnwright/Columnwright.csproj" />
+  <Project Path="Columnwright.Core/Columnwright.Core.csproj" />
+  <Project Path="Columnwright.Tests/Columnwright.Tests.csproj" />
+</Solution>

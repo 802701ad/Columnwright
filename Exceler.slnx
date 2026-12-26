@@ -1,5 +1,0 @@
-<Solution>
-  <Project Path="Exceler/Exceler.csproj" />
-  <Project Path="Exceler.Core/Exceler.Core.csproj" />
-  <Project Path="Exceler.Tests/Exceler.Tests.csproj" />
-</Solution>

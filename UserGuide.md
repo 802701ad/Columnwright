@@ -1,6 +1,6 @@
-# Exceler User Guide
+# Columnwright User Guide
 
-Exceler is a table editor with spreadsheet-style formulas: Excel, and then some. Its files are SQLite databases, but it is [not a general database editor](#databases-made-by-other-programs). You open a file, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the sample tables, built entirely from the program's core functions.
+Columnwright is a table editor with spreadsheet-style formulas: Excel, and then some. Its files are SQLite databases, but it is [not a general database editor](#databases-made-by-other-programs). You open a file, edit its tables in a grid, and save them back. A column can mix plain values and formulas, formulas can look at other rows (running totals, previous value, ranking), and you can define your own functions, which can even take whole columns as arguments (`SumIf`, `PctOfTotal`). A shared **library** of 71 such functions comes with the sample tables, built entirely from the program's core functions.
 
 This guide is organised by task. If you just want to see what it can do, start with [Quick start](#1-quick-start) and read the example sheets.
 
@@ -29,7 +29,7 @@ This guide is organised by task. If you just want to see what it can do, start w
 
 ## 1. Quick start
 
-Exceler works like any other document program. It starts with a new, empty, untitled file; **Open** opens an existing one, and a file named on the command line (`Exceler.exe budget.xlrs`, or a file dropped on the program's icon) is opened at start.
+Columnwright works like any other document program. It starts with a new, empty, untitled file; **Open** opens an existing one, and a file named on the command line (`Columnwright.exe budget.xlrs`, or a file dropped on the program's icon) is opened at start.
 
 For a tour, choose **File → New from Samples**. It makes a new, unsaved file with fourteen example tables, shown as tabs along the bottom of the window:
 
@@ -89,7 +89,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 - **Order bar (above the grid).** Shows the columns that decide which row of the table comes first, or asks. Rest the pointer on it for a whole sentence. See [The order of the rows](#the-order-of-the-rows).
 - **Formula bar (right above the grid).** The current cell's column and what the cell holds: the formula, where the cell shows its result. Click in it to edit. See [Editing in the formula bar](#editing-in-the-formula-bar).
 - **Table tabs (bottom).** One tab per table in the file. See [Tables](#4-tables-the-tabs-at-the-bottom).
-- **Window title.** The name of the open file, then "Exceler". An asterisk (`*`) after the name means there are unsaved changes.
+- **Window title.** The name of the open file, then "Columnwright". An asterisk (`*`) after the name means there are unsaved changes.
 - **Status bar.** On the left, where you are (`Row 3, Net`). On the right, a hint; if it is too long for the window, rest the pointer on it to see all of it. When the selected cell shows an error, the hint explains it. With several cells selected, it shows their sum, average and count. While you type a formula, it shows how to call the function you're in (see [Seeing and understanding formulas](#seeing-and-understanding-formulas)).
 - **Formulas panel (right).** The narrow strip opens four tabs: the table's totals and other [values](#14-values-totals-and-other-table-wide-results), your [functions](#11-custom-functions-and-the-library), its [validations](#13-validations), and its [external source](#external-tables-pulling-from-a-file-or-a-url), with **Pull** (**F4**).
 - **Blue ƒ in a column header.** That column contains at least one formula.
@@ -98,15 +98,15 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 
 ## 3. Files
 
-An Exceler "file" is a SQLite database. Each **table** in the database is one sheet, shown as a tab. Every column is stored as text.
+A Columnwright "file" is a SQLite database. Each **table** in the database is one sheet, shown as a tab. Every column is stored as text.
 
 ### Databases made by other programs
 
-**Exceler is not a database editor.** It can open another program's SQLite database, but saving over it can change the data: empty (NULL) values become blank text, binary data becomes text, and every table gets an [ID column](#the-id-column). A table whose columns you change is rebuilt, losing its column types, indexes and constraints.
+**Columnwright is not a database editor.** It can open another program's SQLite database, but saving over it can change the data: empty (NULL) values become blank text, binary data becomes text, and every table gets an [ID column](#the-id-column). A table whose columns you change is rebuilt, losing its column types, indexes and constraints.
 
-So when you open a file that Exceler didn't create, it tells you and offers **Save a Copy...**, which leaves the original as it is. If you carry on without copying, **Save** asks again: **Save a Copy...**, **Overwrite Original** or **Cancel**.
+So when you open a file that Columnwright didn't create, it tells you and offers **Save a Copy...**, which leaves the original as it is. If you carry on without copying, **Save** asks again: **Save a Copy...**, **Overwrite Original** or **Cancel**.
 
-Exceler knows its own files by the `.xlrs` or `.xlrz` extension, or by a mark it puts in new files. A file saved as `.db` or `.sqlite` by an earlier version has no mark and is treated as another program's; save a copy once and the copy is recognised.
+Columnwright knows its own files by the `.xlrs` or `.xlrz` extension, or by a mark it puts in new files. A file saved as `.db` or `.sqlite` by an earlier version has no mark and is treated as another program's; save a copy once and the copy is recognised.
 
 | To do this | Use | Shortcut |
 |---|---|---|
@@ -118,7 +118,7 @@ Exceler knows its own files by the `.xlrs` or `.xlrz` extension, or by a mark it
 | Close the file | **Close** | Ctrl+W |
 
 - **New** creates one table called `Sheet1` with 10 empty columns (A to J) and 100 empty rows. It is not saved anywhere until you save it; the title shows `Untitled`.
-- If you try to close, open another file, or quit with unsaved changes, Exceler asks whether to save them.
+- If you try to close, open another file, or quit with unsaved changes, Columnwright asks whether to save them.
 - **Save** makes the file match what you have open; tables you deleted or renamed are gone from it too. A table that another program added to the file since you opened it is left alone. **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
 - Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
 - Column widths and row heights are not saved; they reset when you reopen the file.
@@ -142,7 +142,7 @@ Those three windows share one layout: a request box (**Enter** asks), **Ask AI**
 
 **The built-in service** is the free models of [Kilo Gateway](https://kilo.ai/docs/gateway), which need no account or key. **They may log what you send and use it to improve their services, so don't use Ask AI with personal or confidential data.** By using them you agree to [Kilo's terms](https://kilo.ai/terms), which require you to be at least 18, or the age of majority where you live if that is higher. Use without an account is tightly limited and may be refused for days; the message says how long. It may change or stop; Copy Prompt always works.
 
-**Another service:** create `%APPDATA%\Exceler\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. It applies to every Ask AI button. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
+**Another service:** create `%APPDATA%\Columnwright\ai.json` containing `{"url": "...", "model": "..."}` for any OpenAI-compatible service that needs no key. It applies to every Ask AI button. The address must be `https`, or `http` for a model running on your own computer. Reopen the window after changing the file.
 
 **The whole file** can be given to either one, to make changes you then look over and apply. Choose **Data → Ask AI...**; a window takes you through three steps.
 
@@ -210,12 +210,12 @@ Every table has an order that **you** choose: by Date, say, or by Year and then 
 | Choice | Meaning |
 |---|---|
 | **Rows go by / then by** | The columns that decide. If one has the same value in several rows, add another: Year, then Month. Names of months and weekdays go in calendar order. |
-| **The order I enter them in** | For a list whose columns say nothing about the order. It adds a column called **Row**, which Exceler fills with 1, 2, 3... as you go. A row you insert between 3 and 4 gets 3.5; change a number to move its row. |
+| **The order I enter them in** | For a list whose columns say nothing about the order. It adds a column called **Row**, which Columnwright fills with 1, 2, 3... as you go. A row you insert between 3 and 4 gets 3.5; change a number to move its row. |
 | **The year starts in** | For a column of month names, when your year starts in another month. |
 | **What is the row before 2025 January?** | Whether the rows go straight on, or start over for each year, account and so on. When they start over, `LAG` finds nothing before the first row of each, and running totals begin again. |
 | **Show the last rows first** | Puts the newest on top. Formulas still count from the oldest. |
 
-Exceler asks for the order when you enter a formula that needs it, such as `=LAG(Amount)`, and at the latest when you save: one window lists every table that has none, each with a suggestion. The Library and Reports tables don't need one.
+Columnwright asks for the order when you enter a formula that needs it, such as `=LAG(Amount)`, and at the latest when you save: one window lists every table that has none, each with a suggestion. The Library and Reports tables don't need one.
 
 **Keeping it.** Fill in rows wherever you like. When you leave a row, it goes to its place, and the status bar says where; **Ctrl+Z** puts it back. Rows you paste, pull or edit as text go to their places too. The bar tells you when
 
@@ -307,7 +307,7 @@ The formula bar has room for a formula that is longer than its cell. **Click** i
 
 **Ctrl+F2**, **Edit → Edit Cell in Window...**, or the same command on the cell's right-click menu opens the cell in a window with room for paragraphs. It works before you start typing or in the middle: what you have typed so far comes along.
 
-- **Enter** starts a new line there, and long lines wrap. Make the window as large as you like; it stays that size until you close Exceler.
+- **Enter** starts a new line there, and long lines wrap. Make the window as large as you like; it stays that size until you close Columnwright.
 - **Ctrl+Enter** or **OK** puts the text in the cell. One **Ctrl+Z** takes it back.
 - **Esc** or **Cancel** leaves the cell as it was. If you were typing in it, you go on from there.
 - Formulas can be spread over lines too, which suits a long [`CASE`](#choosing-with-case). The bottom of the window shows how to call the function you are in.
@@ -317,7 +317,7 @@ The formula bar has room for a formula that is longer than its cell. **Click** i
 Ctrl+C, Ctrl+X and Ctrl+V work on the selected cells (or on selected text while editing).
 
 - Pasting into another program gives the **displayed** values (for a formula, its result), as a block that a spreadsheet understands.
-- Pasting into another cell **of Exceler** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too.
+- Pasting into another cell **of Columnwright** gives the cell's **formula or text as typed**. A formula copied to another row is still a formula, and because formulas refer to columns by name it works on that row too.
 - **Pasting one cell into several** selected ones puts it in all of them.
 - **Pasting a block** copied here or from a spreadsheet fills cells to the right and below the current one, adding rows and columns as needed. Each cell is read as if typed, so names in link columns are matched and dates in date columns converted. The `ID` column and "rows that link here" columns are left alone. One **Ctrl+Z** undoes the whole paste.
 
@@ -337,7 +337,7 @@ A formula refers to columns by name, so each copy works on its own row. Filling 
 
 **Ctrl+Z** takes back your latest change, whatever it was and whichever table it was in, then the one before it, and so on. **Ctrl+Y** does them again. Cells, rows, columns, tables, values, functions, validations, imports, pulls and AI edits are all covered, and saving does not clear the list.
 
-If the change was in another table, Exceler goes there to show you. Changes to columns, tables and formulas in the panel are kept for the last 20; cell edits before those go with them. In the [Text view](#7-the-text-view), Ctrl+Z works on the text; back in the grid, all you changed there is one step. Column widths, row heights, sorting and filtering are not steps of their own.
+If the change was in another table, Columnwright goes there to show you. Changes to columns, tables and formulas in the panel are kept for the last 20; cell edits before those go with them. In the [Text view](#7-the-text-view), Ctrl+Z works on the text; back in the grid, all you changed there is one step. Column widths, row heights, sorting and filtering are not steps of their own.
 
 ### Sizes
 
@@ -584,7 +584,7 @@ Formulas use the names of columns, not addresses of cells. There is no `A1` or `
 
 ### Picking cells instead of typing names
 
-While you type a formula, **click a cell** and Exceler writes what that cell is called. It works wherever a name can go: after `=`, an operator, `(` or a comma. The pointer turns into a cross, and the picked cell gets a dashed outline. Typing in row 5:
+While you type a formula, **click a cell** and Columnwright writes what that cell is called. It works wherever a name can go: after `=`, an operator, `(` or a comma. The pointer turns into a cross, and the picked cell gets a dashed outline. Typing in row 5:
 
 | You click | It writes |
 |---|---|
@@ -747,13 +747,13 @@ An error in one cell **spreads** to every formula that uses it, so look for the 
 ### Good to know
 
 - Formulas calculate **within a row**. To look at *other* rows, use the [analytic functions](#10-analytic-functions-looking-at-other-rows). For a total or constant that belongs to the whole table, use a [value](#14-values-totals-and-other-table-wide-results).
-- A cell's text is a formula only if it **starts** with `=`. A leading space makes it plain text. If you open a file that already contains text beginning with `=`, Exceler will treat it as a formula (nothing is changed until you edit and save). To keep such text as text, put a second `=` in front of it.
+- A cell's text is a formula only if it **starts** with `=`. A leading space makes it plain text. If you open a file that already contains text beginning with `=`, Columnwright will treat it as a formula (nothing is changed until you edit and save). To keep such text as text, put a second `=` in front of it.
 
 ---
 
 ## 9. Function reference
 
-Exceler has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the sample tables. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
+Columnwright has **86 built-in functions**: 64 ordinary ones and 22 analytic ones. They are deliberately only the functions that cannot be written in terms of others (`TEXT`, `FIND`, `DATE`, `IFS`, `ROUNDUP`, `MEDIAN`, `RUNNING_SUM`...). The rest of what you would expect from a spreadsheet, such as `Clamp`, `Contains`, `EoMonth`, `Pmt` or `SumIf`, is in the shared [library](#11-custom-functions-and-the-library). Everything below is also listed, with live examples, in the **Function reference** table of the sample tables. In the usage lines, `[ ... ]` marks an optional part and `...` means "as many as you like". Function names are not case-sensitive.
 
 ### Logic
 
@@ -901,7 +901,7 @@ Rows belong to the same group when their keys are equal (numbers by value, text 
 
 ### Which row is "the previous one"
 
-"The previous row" and "so far" go by the [order you chose for the table](#the-order-of-the-rows). You say it once, for the table, and the formulas don't mention it. If you haven't, Exceler asks when you enter the first formula that depends on it. If the order starts over for each account, say, then so do these functions, unless the formula has a `BY` of its own.
+"The previous row" and "so far" go by the [order you chose for the table](#the-order-of-the-rows). You say it once, for the table, and the formulas don't mention it. If you haven't, Columnwright asks when you enter the first formula that depends on it. If the order starts over for each account, say, then so do these functions, unless the formula has a `BY` of its own.
 
 To see which row it is, select the cell: the row it reads is [outlined](#seeing-and-understanding-formulas). If you sort the grid by something else, or show the last rows first, that need not be the row above.
 
@@ -964,7 +964,7 @@ Here the table **must** have an order. Until you choose it, every such cell show
 
 ## 11. Custom functions and the library
 
-Exceler's built-in functions are deliberately few: only those that can't be written in terms of others. Everything else (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `PctOfTotal`...) is an ordinary **custom function** that you can read, change and add to. Functions can live in two places.
+Columnwright's built-in functions are deliberately few: only those that can't be written in terms of others. Everything else (`Clamp`, `Contains`, `EoMonth`, `Pmt`, `SumIf`, `PctOfTotal`...) is an ordinary **custom function** that you can read, change and add to. Functions can live in two places.
 
 ### Adding and changing functions in the panel
 
@@ -1008,7 +1008,7 @@ WithVat = "price => ROUND(price * 1.23, 2)"
 Tier    = 'margin => CASE WHEN margin >= 0.4 THEN "high" WHEN margin >= 0.25 THEN "medium" ELSE "low" END'
 ```
 
-A definition that contains double quotes is written in *single* quotes, as `Tier` is above, so nothing needs escaping. That is how Exceler writes it too. The **Custom functions** example table does exactly this. If a table defines a function with the same name as a library function, **the table's own wins** in that table.
+A definition that contains double quotes is written in *single* quotes, as `Tier` is above, so nothing needs escaping. That is how Columnwright writes it too. The **Custom functions** example table does exactly this. If a table defines a function with the same name as a library function, **the table's own wins** in that table.
 
 ### Writing a function
 
@@ -1049,7 +1049,7 @@ What follows from that:
 ### Where they are saved
 
 - **The library** is an ordinary table: it is saved with the file like any other, and appears in the Text view as rows.
-- **A table's own functions** are stored in a small table named `table_meta`, created only when some table has its own functions or validations. Exceler doesn't show it as a sheet. If your file already has an unrelated table with that name and a different layout, Exceler leaves it alone, and saving a table that has its own functions then stops with an explanation.
+- **A table's own functions** are stored in a small table named `table_meta`, created only when some table has its own functions or validations. Columnwright doesn't show it as a sheet. If your file already has an unrelated table with that name and a different layout, Columnwright leaves it alone, and saving a table that has its own functions then stops with an explanation.
 - Library functions are **not** part of any other table's Text view or `[functions]` section.
 
 ---
@@ -1135,7 +1135,7 @@ The sample tables (**File → New from Samples**) include two reports.
 
 ### Other report writers: Export for Reporting
 
-A saved Exceler file holds your **formulas**, not their results, so a report writer such as Crystal Reports can't usefully read it. **Data → Export for Reporting...** writes a separate SQLite database that it can:
+A saved Columnwright file holds your **formulas**, not their results, so a report writer such as Crystal Reports can't usefully read it. **Data → Export for Reporting...** writes a separate SQLite database that it can:
 
 - every table, with formulas and `SQL()` already calculated;
 - whole-number columns as `INTEGER`, other all-number columns as `REAL`, everything else as `TEXT` (dates are `yyyy-mm-dd` text);
@@ -1180,14 +1180,14 @@ mode = "upsert"
 | Setting | Meaning |
 |---|---|
 | `source` | A URL (a plain GET) or a file path. A relative path starts from the file's folder. Starting with `=`, it is a formula using built-in and Library functions, such as `="feeds/" \|\| Symbol() \|\| ".json"`; `URLENCODE` makes a value safe for a URL. |
-| `format` | `json`, `xml`, `toml` (the `[[rows]]` of an Exceler Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). |
+| `format` | `json`, `xml`, `toml` (the `[[rows]]` of a Columnwright Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). |
 | `transform` | The query that makes the rows; its column names become the table's columns. Required for `json` and `xml`. |
 | `key` | The columns that identify a row. |
 | `order` | Columns to sort the table by after the pull: numbers by value, then text (`Year 2` before `Year 10`). |
 | `mode` | `upsert`: update rows with the same key, add the rest (needs a key). `add`: add only new keys (without a key, every row). `purge`: replace the rows; where the key matches, the ID and your own columns are kept. |
-| `fields` | Written by Exceler: what the last pull supplied. A pull that lacks one of these is refused. |
+| `fields` | Written by Columnwright: what the last pull supplied. A pull that lacks one of these is refused. |
 
-**Example: CPI from FRED.** Use FRED's API (it needs a [free key](https://fred.stlouisfed.org/docs/api/api_key.html)); the website's download links don't answer Exceler.
+**Example: CPI from FRED.** Use FRED's API (it needs a [free key](https://fred.stlouisfed.org/docs/api/api_key.html)); the website's download links don't answer Columnwright.
 
 ```toml
 [external]
@@ -1223,7 +1223,7 @@ A **validation** is something that has to be true of a table, such as `Qty > 0`.
 
 Add, change and delete validations on the **Validations** tab of the panel on the right (**F4**), or with **Table → Add Validation...**. The tab shows whether each validation is met, and if not, on which rows.
 
-**Validations that Exceler asks about**
+**Validations that Columnwright asks about**
 
 Once a table has an [order](#the-order-of-the-rows) and at least 20 filled rows, the bar above the grid may ask about something the table already seems to follow:
 

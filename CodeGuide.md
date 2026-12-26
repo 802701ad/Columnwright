@@ -1,4 +1,4 @@
-﻿# Exceler Code Guide
+﻿# Columnwright Code Guide
 
 A map of the code for someone who is about to change it. It explains how the pieces fit together, where each responsibility lives, why a few non-obvious decisions were made, and how to extend the program. For what the program does from a user's point of view, see the *User Guide*.
 
@@ -30,10 +30,10 @@ A map of the code for someone who is about to change it. It explains how the pie
 |---|---|
 | **What it is** | A Windows desktop editor for SQLite databases, with spreadsheet-style formulas |
 | **Language / UI** | C#, Windows Forms, owner-drawn grid |
-| **Projects** | `Exceler` (the window, `net10.0-windows`), `Exceler.Core` (model, formulas and data, plain `net10.0`), and the tests |
+| **Projects** | `Columnwright` (the window, `net10.0-windows`), `Columnwright.Core` (model, formulas and data, plain `net10.0`), and the tests |
 | **Settings** | Nullable reference types on, implicit usings on |
 | **NuGet packages** | `CsToml` 1.8.6 (TOML parsing), `System.Data.SQLite.Core` 1.0.119 (SQLite) |
-| **Namespace** | `Exceler` for every file |
+| **Namespace** | `Columnwright` for every file |
 | **Entry point** | `Program.cs` → `new MainForm()` |
 
 Three ideas explain most of the design:
@@ -46,9 +46,9 @@ Three ideas explain most of the design:
 
 ## 2. Repository layout
 
-In the text of this guide, paths that start with `Model/` or `Data/` are in `Exceler.Core/`; other paths are in `Exceler/`. Every source file is listed here, which a test checks.
+In the text of this guide, paths that start with `Model/` or `Data/` are in `Columnwright.Core/`; other paths are in `Columnwright/`. Every source file is listed here, which a test checks.
 
-### `Exceler/`: the application, everything with a user interface
+### `Columnwright/`: the application, everything with a user interface
 
 ```
 Program.cs                         entry point
@@ -57,7 +57,7 @@ MainForm/                          the window; one class in many files
   MainForm.cs                      construction, shortcuts, tabs and views, asking about files, status bar
   MainForm.Menu.cs                 the menu bar
   MainForm.Recent.cs               File > Open Recent
-  MainForm.Foreign.cs              warnings about databases that Exceler didn't create
+  MainForm.Foreign.cs              warnings about databases that Columnwright didn't create
   MainForm.Undo.cs                 undo of whatever the grid can't take back: columns, tables, formulas
   MainForm.Rows.cs                 adding rows, a row as text, a cell in a window
   MainForm.View.cs                 sorting and filtering
@@ -118,7 +118,7 @@ Dialogs/                           they ask, and the caller applies the answer
   UserGuideDialog.cs               shows the embedded UserGuide.md
 ```
 
-### `Exceler.Core/`: the library, without Windows Forms, so that the tests can use it
+### `Columnwright.Core/`: the library, without Windows Forms, so that the tests can use it
 
 ```
 Model/                             no UI, no storage
@@ -198,6 +198,7 @@ Data/                              reading and writing
     SqliteTableStore.cs            a set of tables as a SQLite file, and snapshots for SQL
     TomlArchiveStore.cs            a set of tables as an .xlrz archive
     GridTomlSerializer.cs          Text view <-> GridModel, using CsToml
+    AppFolder.cs                   where the program keeps its own files, moved from the folder of its old name
     RecentFiles.cs                 the list of recently used files
   Sql/                             queries over calculated values
     ValueDatabase.cs               writes what the tables show into a database
@@ -220,7 +221,7 @@ Data/                              reading and writing
     AiEdits.cs                     reads a reply's edits, and applies them to a copy
 ```
 
-### `Exceler.Tests/`: the tests
+### `Columnwright.Tests/`: the tests
 
 `FormulaTests.cs` has `Main`, which runs every test class, and the tests of the engine and the model. The others have one class per area, such as `SqlTests` and `PersistenceTests`.
 
@@ -249,7 +250,7 @@ Data/                              reading and writing
                          └───────────────────────┘
 ```
 
-**Dependencies point downwards.** The model knows nothing about Windows Forms, SQLite or TOML. The persistence classes know the model. The UI knows everything. The compiler enforces the line between the UI and the rest: the model and persistence layers are the `Exceler.Core` project, which has no Windows Forms and can't refer to the app. The line between model and persistence is a convention, as both are in that project. This is why everything below the UI can be tested in a plain console project.
+**Dependencies point downwards.** The model knows nothing about Windows Forms, SQLite or TOML. The persistence classes know the model. The UI knows everything. The compiler enforces the line between the UI and the rest: the model and persistence layers are the `Columnwright.Core` project, which has no Windows Forms and can't refer to the app. The line between model and persistence is a convention, as both are in that project. This is why everything below the UI can be tested in a plain console project.
 
 ---
 
@@ -280,7 +281,7 @@ Data/                              reading and writing
 
 ### Startup
 
-`Program.Main` passes the first command-line argument to the `MainForm` constructor, which builds the menu, tabs and status bar. With a path, `TryOpenFile` → `Document.Open` → `SqliteTableStore.Load` (or `TomlArchiveStore.Load`), then `ShowDocument`, which creates the tabs. Each file opened or saved is noted by `RecentFiles` (`%APPDATA%\Exceler\recent.txt`), which fills **File → Open Recent** (`MainForm.Recent.cs`). With no path, or if that file cannot be opened, `NewDocument` shows a blank untitled file.
+`Program.Main` passes the first command-line argument to the `MainForm` constructor, which builds the menu, tabs and status bar. With a path, `TryOpenFile` → `Document.Open` → `SqliteTableStore.Load` (or `TomlArchiveStore.Load`), then `ShowDocument`, which creates the tabs. Each file opened or saved is noted by `RecentFiles` (`%APPDATA%\Columnwright\recent.txt`), which fills **File → Open Recent** (`MainForm.Recent.cs`). With no path, or if that file cannot be opened, `NewDocument` shows a blank untitled file.
 
 ### Editing a cell
 
@@ -325,7 +326,7 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 **AI in the windows.** `UI/AiRequestBar.cs` is the one request box, **Ask AI**, **Copy Prompt**, sample-values box, notice and status that Query with SQL, External Source and Suggest validations all use. A new AI feature should use it, call the built-in service *AI* and the pasted route *your own assistant*, and leave sample values off unless asked.
 
-**The service** (`Data/Ai/AiClient.cs`) is an OpenAI-compatible endpoint that needs no key. `AiClient.ChatAsync` sends a conversation and gives the reply or the reason there is none; what to say is up to the assistants that call it. The address and model come from `AiSettings` (defaults, or `%APPDATA%\Exceler\ai.json`), never from the open database, so that someone else's file can't redirect the data.
+**The service** (`Data/Ai/AiClient.cs`) is an OpenAI-compatible endpoint that needs no key. `AiClient.ChatAsync` sends a conversation and gives the reply or the reason there is none; what to say is up to the assistants that call it. The address and model come from `AiSettings` (defaults, or `%APPDATA%\Columnwright\ai.json`), never from the open database, so that someone else's file can't redirect the data.
 
 **Ask AI in Query with SQL** (`Data/Ai/SqlAssistant.cs`) sends `DataDictionary.Build` and the question, and puts the reply in the editor unrun. Sample values are left out unless the box is checked.
 
@@ -511,7 +512,7 @@ Add an `Item` to the right menu in `CreateMenu` (`MainForm.Menu.cs`), passing an
 
 ## 15. Tests
 
-`Exceler.Tests/` is a console project (no test framework needed) that refers to `Exceler.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once `FormulaTests.Main` calls it. `GuideTests` fails when a source file is missing from the [layout](#2-repository-layout) in this guide, or is listed there but gone. From the `Exceler.Tests` folder:
+`Columnwright.Tests/` is a console project (no test framework needed) that refers to `Columnwright.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once `FormulaTests.Main` calls it. `GuideTests` fails when a source file is missing from the [layout](#2-repository-layout) in this guide, or is listed there but gone. From the `Columnwright.Tests` folder:
 
 ```
 dotnet run
@@ -539,14 +540,14 @@ It prints failures with expected/actual values and a total (and exit code 1 if a
 | Table order | arranging, numbering, formulas following it (400 random tables give the same results however they are stored), guessing, the bar's texts, saving, pulls and AI edits |
 | Library | every sample library entry is valid, every example gives its stated result, and sharing: borrow, override, edit, add, break, remove |
 
-**Not covered by the repository's tests:** the Windows Forms code in `Exceler`. Logic that is worth testing belongs in `Exceler.Core`.
+**Not covered by the repository's tests:** the Windows Forms code in `Columnwright`. Logic that is worth testing belongs in `Columnwright.Core`.
 
 ---
 
 ## 16. Conventions and gotchas
 
 * **Line endings** are CRLF in every checkout (`.gitattributes`, `.editorconfig`). Some files start with a BOM and some don't; it makes no difference.
-* **Everything is in namespace `Exceler`**, whatever its folder; most formula types are `internal`, the UI and `GridModel` are `public`. Visual Studio may suggest a namespace named for the folder in a new file: change it. (In the folders `MainForm` and `GridModel` it would clash with the class.)
+* **Everything is in namespace `Columnwright`**, whatever its folder; most formula types are `internal`, the UI and `GridModel` are `public`. Visual Studio may suggest a namespace named for the folder in a new file: change it. (In the folders `MainForm` and `GridModel` it would clash with the class.)
 * **The model is not thread-safe**, as it reuses a scope object for row evaluation (`_evalScope`). The open tables are used on the UI thread only. Work in the background, such as a pull, gets a copy of the workbook.
 * **Source vs display.** Anything that edits, undoes, copies between cells, or saves must use `GetSource`; anything that draws, measures or exports values uses `GetCell`. Mixing them up is the easiest way to break formulas.
 * **Don't evaluate in loops that hold stale assumptions.** `GetCell` may evaluate a row (and, if needed, compute analytic vectors). Calling it for every cell right after every edit is fine; calling `SetCell` while iterating over results is not.

@@ -1,6 +1,6 @@
 ﻿# Formulas
 
-Part of the [Exceler Code Guide](../CodeGuide.md), whose section numbers go on here. Paths that start with `Model/` or `Data/` are in `Exceler.Core/`; others are in `Exceler/`.
+Part of the [Columnwright Code Guide](../CodeGuide.md), whose section numbers go on here. Paths that start with `Model/` or `Data/` are in `Columnwright.Core/`; others are in `Columnwright/`.
 
 ## 7. The formula engine
 

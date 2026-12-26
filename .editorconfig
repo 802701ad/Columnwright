@@ -7,7 +7,7 @@ trim_trailing_whitespace = true
 
 [*.cs]
 indent_size = 4
-# Every file is in the namespace Exceler, whatever its folder.
+# Every file is in the namespace Columnwright, whatever its folder.
 dotnet_style_namespace_match_folder = false
 
 [*.csproj]

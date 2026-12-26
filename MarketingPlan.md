@@ -1,4 +1,4 @@
-# Marketing plan: giving Exceler away
+# Marketing plan: giving Columnwright away
 
 Revised 24 December 2026. Budget: $0. The dates and targets are proposals, not forecasts.
 
@@ -14,7 +14,7 @@ Lead with two things: **pull data into a table from a file or web address**, and
 2. Ask an AI for a change across several tables, without an API key.
 3. Write a running total for each group.
 
-**Go on** if Exceler is clearly easier at 1 and 2. **Stop** if Grist does them comfortably: use it instead.
+**Go on** if Columnwright is clearly easier at 1 and 2. **Stop** if Grist does them comfortably: use it instead.
 
 What has been read about Grist, not tried: it can [import from a URL](https://support.getgrist.com/imports/) and update matching rows, but no saved, repeatable source was found. Its hosted [AI Assistant](https://support.getgrist.com/assistant/) has a limited credit allowance; self-hosted installs need a key or your own model. AI in the desktop app was not checked, and no copy-and-paste round trip was searched for.
 
@@ -44,20 +44,20 @@ Not for: editing an existing application's database, Mac or Linux users, teams e
 - What you paste goes to your assistant, and a workbook prompt includes your data.
 - Large workbooks may be too big for some assistants.
 - The built-in AI service may log what you send, so don't use it for personal or confidential data. It may change or stop.
-- Exceler is not a database editor.
+- Columnwright is not a database editor.
 
 ## 3. Fix these before anyone sees it
 
 | Item | Why it matters | What to do |
 |---|---|---|
-| **The name** | "Exceler" reads as "Excel-er", and Microsoft's [trademark guidelines](https://www.microsoft.com/legal/intellectualproperty/trademarks) say not to use its brand in product names. | Undecided. *Colonnade* is closest to the product but is already used by a [database manager](https://github.com/fmauNeko/colonnade), so it would need a second word. "Calc" is ruled out. Search stores, GitHub, domains and USPTO before choosing. |
+| **The name** | The old name, "Exceler", read as "Excel-er", and Microsoft's [trademark guidelines](https://www.microsoft.com/legal/intellectualproperty/trademarks) say not to use its brand in product names. | Decided on 26 December 2026: **Columnwright**. No identical name was found that day in the USPTO search, in the Microsoft Store or on GitHub. No domain: the budget is $0, and GitHub Pages is free. Search for similar names before a public launch. |
 | **Deleted tables come back** | New users will read it as a bug. | Drop removed tables on Save. |
 | **No licence file** | Without one nobody may legally reuse the code, and free open-source signing is closed to you. | Add `LICENSE`. MIT is the simple choice if you don't mind commercial reuse. |
 | **Built-in AI terms** | It ships as the default, and a launch adds many users at once. | Confirm [Kilo's terms](https://kilo.ai/terms) allow this, including the age requirement. Publish a one-page privacy policy. |
 | **Copy Prompt round trip** | It is now the headline, so it has to work. | Test it in ChatGPT, Claude, Gemini and Copilot, on free plans, with small and large workbooks. |
 | **Pull examples** | An example that needs a key brings back the friction. | Ship two or three that need none, such as the BLS CPI source in the User Guide, a bank CSV and a public JSON feed. Check each still works. |
 
-Already done: Exceler warns when it opens a database it did not create and offers "Save a Copy".
+Already done: Columnwright warns when it opens a database it did not create and offers "Save a Copy".
 
 ## 4. Where to publish it
 
@@ -83,9 +83,9 @@ Already done: Exceler warns when it opens a database it did not create and offer
 
 **Draft Show HN post**
 
-> **Show HN: [Name] – pull data into tables and use any AI to reshape it, no API key (Windows)**
+> **Show HN: Columnwright – pull data into tables and use any AI to reshape it, no API key (Windows)**
 >
-> [Name] is a free Windows app where each table can remember a file or web address to pull from. To turn JSON or XML into rows you need a query: it writes a prompt, you paste it into whatever assistant you use, and paste the answer back. There is also a built-in free model service, which may log requests. Tables are saved in a SQLite file and have spreadsheet-style formulas. It has no charts and no scheduled pulls. I'd like to hear where it confuses you.
+> Columnwright is a free Windows app where each table can remember a file or web address to pull from. To turn JSON or XML into rows you need a query: it writes a prompt, you paste it into whatever assistant you use, and paste the answer back. There is also a built-in free model service, which may log requests. Tables are saved in a SQLite file and have spreadsheet-style formulas. It has no charts and no scheduled pulls. I'd like to hear where it confuses you.
 
 Add a first sentence with your own real reason for building it.
 
@@ -115,6 +115,6 @@ The third matters most. If people mention pulls or Copy Prompt, the message is r
 ## Not checked
 
 - Grist has not been run.
-- Exceler's pull and AI features are described from its User Guide, not tested for this plan.
-- No name has had a trademark search.
+- Columnwright's pull and AI features are described from its User Guide, not tested for this plan.
+- Only identical names have been searched for, not similar-sounding ones.
 - This is not legal advice.
