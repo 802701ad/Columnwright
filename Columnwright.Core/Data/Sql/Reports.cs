@@ -81,9 +81,9 @@ internal static class Reports
     public static GridModel CreateTable()
     {
         var model = new GridModel();
-        model.AddColumn(NameColumn, 200);
-        model.AddColumn(DescriptionColumn, 300);
-        model.AddColumn(SqlColumn, 520);
+        model.AddColumn(NameColumn, 24);
+        model.AddColumn(DescriptionColumn, 36);
+        model.AddColumn(SqlColumn, 64);
         return model;
     }
 

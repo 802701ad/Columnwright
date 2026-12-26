@@ -90,7 +90,7 @@ public sealed partial class GridModel
         try
         {
             if (order.Numbered && ResolveColumn(order.By[^1]) < 0)
-                InsertColumn(0, order.By[^1], 60);
+                InsertColumn(0, order.By[^1]);
             SetRowOrder(order);
             // Going by nothing but the order entered means the order they are in now.
             if (order.Numbered && order.By.Count == 1) NumberRows(Enumerable.Range(0, _rows.Count).Where(HasData).ToList());

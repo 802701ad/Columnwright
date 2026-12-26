@@ -28,12 +28,9 @@ namespace Columnwright;
 /// </remarks>
 public sealed partial class GridModel
 {
-    public const int MinColumnWidth = 20;
-    public const int MinRowHeight = 10;
-
     private readonly List<GridColumn> _columns = new();
     private readonly List<List<string>> _rows = new();       // cell source text
-    private readonly List<int> _rowHeights = new();          // pixels; 0 = automatic (fits the text)
+    private readonly List<int> _rowHeights = new();          // lines of text; 0 = automatic (fits the text)
     private readonly List<int> _rowLines = new();            // most lines in any cell of a row WITHOUT formulas; a row with formulas measures itself when evaluated
     private readonly List<int> _formulaCounts = new();       // formula cells in each row
     private readonly List<int> _columnFormulaCounts = new(); // formula cells in each column
@@ -103,20 +100,26 @@ public sealed partial class GridModel
         StructureChanged?.Invoke(this, new StructureChangedEventArgs(columns, firstRow, columnSchema));
     }
 
-    public int AddColumn(string header, int width = 120)
+    /// <summary>Adds a column at the end. See <see cref="InsertColumn"/>.</summary>
+    public int AddColumn(string header, int startWidth = 0)
     {
-        InsertColumn(_columns.Count, header, width);
+        InsertColumn(_columns.Count, header, startWidth);
         return _columns.Count - 1;
     }
 
-    public void InsertColumn(int index, string header, int width = 120)
+    /// <param name="startWidth">
+    /// How many characters wide to show the column for now, which isn't saved: for one that is empty yet. With 0 it is
+    /// fitted to what it holds when it is first shown.
+    /// </param>
+    public void InsertColumn(int index, string header, int startWidth = 0)
     {
         if (index < 0 || index > _columns.Count)
             throw new ArgumentOutOfRangeException(nameof(index));
         if (string.IsNullOrWhiteSpace(header))
             throw new ArgumentException("Column header cannot be empty.", nameof(header));
 
-        _columns.Insert(index, new GridColumn(header, Math.Max(MinColumnWidth, width)));
+        _columns.Insert(index, new GridColumn(header));
+        _fittedWidths.Insert(index, startWidth);
         _columnFormulaCounts.Insert(index, 0);
         foreach (var row in _rows) row.Insert(index, string.Empty);
         _exactNames = _foldedNames = null;
@@ -135,6 +138,7 @@ public sealed partial class GridModel
 
         _rowOrder = _rowOrder?.Without(_columns[column].Header);
         _columns.RemoveAt(column);
+        _fittedWidths.RemoveAt(column);
         _columnFormulaCounts.RemoveAt(column);
         _exactNames = _foldedNames = null;
 
@@ -223,14 +227,6 @@ public sealed partial class GridModel
         RaiseStructureChanged(false, inMiddle && _formulaCounts.Any(n => n > 0) ? 0 : index);
     }
 
-    public void SetColumnWidth(int column, int width)
-    {
-        int w = Math.Max(MinColumnWidth, width);
-        if (_columns[column].Width == w) return;
-        _columns[column] = _columns[column] with { Width = w };
-        RaiseStructureChanged(true, int.MaxValue);
-    }
-
     /// <summary>Sets how a column is shown, or null for plain text. No cell is changed.</summary>
     public void SetColumnFormat(int column, ColumnFormat? format)
     {
@@ -252,13 +248,13 @@ public sealed partial class GridModel
         RaiseStructureChanged(true, int.MaxValue);
     }
 
-    /// <summary>Pixel height set for a row, or 0 when the row sizes itself to its text.</summary>
+    /// <summary>The height set for a row in lines of text, or 0 when the row sizes itself to its text.</summary>
     public int GetRowHeight(int row) => _rowHeights[row];
 
-    /// <summary>Sets a fixed row height in pixels. Pass 0 (or less) to go back to automatic height.</summary>
-    public void SetRowHeight(int row, int height)
+    /// <summary>Sets a fixed row height in lines of text. Pass 0 (or less) to go back to automatic height.</summary>
+    public void SetRowHeight(int row, int lines)
     {
-        int h = height <= 0 ? 0 : Math.Max(MinRowHeight, height);
+        int h = Math.Max(0, lines);
         if (_rowHeights[row] == h) return;
         _rowHeights[row] = h;
         RaiseStructureChanged(false, row);

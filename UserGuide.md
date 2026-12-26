@@ -123,7 +123,7 @@ Columnwright knows its own files by their extension, old or new, or by a mark it
 - **If the file has changed since you opened it**, because it is open in another window, say, or another program saved it, **Save** tells you first: **Save a Copy...** keeps both versions, **Overwrite** replaces the other changes with yours, and **Cancel** saves nothing.
 - **Save As** to a *different* name writes a brand-new file (and replaces it if it already exists, after asking).
 - Formulas are saved **as you typed them** (for example `=Qty * [Unit price]`). Other programs that open the file will see that text, not the calculated result. See [Running SQL](#12-running-sql) for how to query the results.
-- Column widths and row heights are not saved; they reset when you reopen the file.
+- **Column widths** you choose are saved with the file. They are no reason for Columnwright to ask about unsaved changes, so if a width is all you changed, save before you close. Row heights are not saved.
 
 ### Bringing data in
 
@@ -343,7 +343,8 @@ If the change was in another table, Columnwright goes there to show you. Changes
 
 ### Sizes
 
-- Drag the right edge of a **column header** to resize the column; double-click it to fit the column to its contents.
+- Columns are fitted to their contents when a file opens, up to 40 characters wide.
+- Drag the right edge of a **column header** to choose a width yourself; double-click it to fit all of the column's contents.
 - Drag the bottom edge of a **row header** to set a row's height; double-click it to go back to automatic height.
 
 ### Rows
@@ -528,7 +529,7 @@ Net = "=Qty * [Unit price]"
 
 - Each `[[rows]]` block is one row. Each `name = "value"` line is one cell; the name is the column header. Names with spaces are written in single quotes (`'Unit price'`).
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
-- The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. `declined = "unique"` records a [suggested validation](#13-validations) you said no to; remove it to be asked again. A following cell is written as `""`.
+- The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. `declined = "unique"` records a [suggested validation](#13-validations) you said no to; remove it to be asked again. `width = 24` is a width you chose, in characters; remove it to have the column fitted to its contents. A following cell is written as `""`.
 - The `[order]` section says [what the rows go by](#the-order-of-the-rows): `by = ["Year", "Month"]`, and where needed `separate = ["Account"]` (starting over for each), `first = "April"`, `shown = "last first"` and `numbered = true` (the last column of `by` is numbered as rows are entered). The rows are put in this order when you apply the text, so new ones can be written anywhere.
 - The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validations](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
@@ -1418,7 +1419,7 @@ Total = "Subtotal * (1 + TaxRate)"
 
 - **Rows are deleted one at a time.** To remove many, delete their `[[rows]]` blocks in the [Text view](#7-the-text-view).
 - **All columns are text.** Numbers are stored as text and treated as numbers when a formula or comparison needs them.
-- **Column widths and row heights aren't saved.**
+- **Row heights aren't saved.** Column widths are, if you chose them.
 - **A table with zero columns isn't saved.** Every table needs at least one column.
 - **Links:** see [Names and links](#names-and-links-between-tables). A friendship (same at both ends) is stored on one of its two rows; nothing stops loops such as someone being their own grandparent; and there is no limit on how many rows a list holds.
 - **Undo** goes back at most 20 changes to columns, tables and formulas in the panel, and does not cover column widths, row heights, sorting and filtering ([see Undo and redo](#undo-and-redo)).

@@ -127,6 +127,7 @@ internal static class SqliteTableStore
                 {
                     if (GridTomlSerializer.ParseColumnSettings(text) is not { } settings) continue;
                     model.SetColumnFormat(column, settings.Format);
+                    model.SetColumnWidth(column, settings.Width);
                     if (column != model.IdColumn ||
                         (settings.Formula == null && (settings.Default == null || FormulaSyntax.IsFormula(settings.Default))))
                         model.SetColumnRules(column, settings.Formula, settings.Default);
@@ -263,10 +264,7 @@ internal static class SqliteTableStore
         using var reader = command.ExecuteReader();
         model.BeginUpdate();
         for (int column = 0; column < reader.FieldCount; column++)
-        {
-            string name = reader.GetName(column);
-            model.AddColumn(name, GridColumn.DefaultWidthFor(name));
-        }
+            model.AddColumn(reader.GetName(column));
 
         while (reader.Read())
         {
@@ -431,15 +429,16 @@ internal static class SqliteTableStore
     private static void WriteMeta(SQLiteConnection connection, SQLiteTransaction transaction, IReadOnlyList<TableEntry> tables)
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
-        bool anyEntries = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
-            t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.RowOrder != null || t.Model.Columns.Any(GridTomlSerializer.HasSettings));
+        bool anyRules = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
+            t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.RowOrder != null || t.Model.Columns.Any(GridTomlSerializer.HasRules));
+        bool anyEntries = anyRules || written.Any(t => t.Model.Columns.Any(GridTomlSerializer.HasSettings));
         string meta = QuoteIdentifier(MetaTableName);
         bool reordered = StoredOrderDiffers(connection, transaction, written);
 
         switch (GetMetaTableState(connection, transaction))
         {
             case MetaTableState.Foreign:
-                if (anyEntries)
+                if (anyRules) // widths alone are no reason to refuse
                     throw new InvalidOperationException(
                         $"The column formats, row orders, custom functions, values and validations cannot be saved because the file already has a table named \"{MetaTableName}\" " +
                         "with a different structure. Rename that table and save again.");

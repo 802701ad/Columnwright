@@ -74,10 +74,12 @@ public static class GridTomlSerializer
         // The rows name the columns. Where there are none, this section lists every column; where some are left out, it
         // would name columns that the text doesn't have.
         bool listed = model.RowCount == 0, named = listed || rowCount > 0;
-        if (named && model.Columns.Any(c => listed || HasSettings(c)))
+        // Widths mean nothing to an AI, which is who the notes are for.
+        var columns = note == null ? model.Columns : model.Columns.Select(c => c with { Width = null }).ToList();
+        if (named && columns.Any(c => listed || HasSettings(c)))
         {
             sb.Append("[columns]").Append(NewLine);
-            foreach (var column in model.Columns)
+            foreach (var column in columns)
             {
                 if (!listed && !HasSettings(column)) continue;
                 HeredocToml.AppendKey(sb, column.Header);
@@ -126,20 +128,19 @@ public static class GridTomlSerializer
         return sb.ToString();
     }
 
-    /// <summary>True if the column has anything for [columns]: a format, a formula, a default value or a refusal.</summary>
-    internal static bool HasSettings(GridColumn column) =>
+    /// <summary>True if the column has anything for [columns].</summary>
+    internal static bool HasSettings(GridColumn column) => HasRules(column) || column.Width != null;
+
+    /// <summary>True if the column has settings that matter beyond how wide it is shown: a format, a formula, a default value or a refusal.</summary>
+    internal static bool HasRules(GridColumn column) =>
         column.Format != null || column.Formula != null || column.Default != null || column.Declined != null;
 
     /// <summary>A column's settings as the inline table used in [columns] and in the database.</summary>
     internal static string SerializeColumnSettings(GridColumn column)
     {
         var sb = new StringBuilder("{ ");
-        void Add(string key, string value)
-        {
-            if (sb.Length > 2) sb.Append(", ");
-            sb.Append(key).Append(" = ");
-            HeredocToml.AppendQuoted(sb, value);
-        }
+        StringBuilder Key(string key) => sb.Append(sb.Length > 2 ? ", " : string.Empty).Append(key).Append(" = ");
+        void Add(string key, string value) => HeredocToml.AppendQuoted(Key(key), value);
 
         if (column.Format is { } format)
         {
@@ -156,6 +157,7 @@ public static class GridTomlSerializer
         if (column.Formula is { } formula) Add("formula", formula[1..]);
         if (column.Default is { } value) Add("default", value);
         if (column.Declined is { } declined) Add("declined", declined);
+        if (column.Width is { } width) Key("width").Append(width.ToString(CultureInfo.InvariantCulture));
         return sb.Append(" }").ToString();
     }
 
@@ -304,19 +306,7 @@ public static class GridTomlSerializer
             _columnsBefore = null;
         }
 
-        if (previousModel != null && model.ColumnCount > 0)
-        {
-            var previousWidths = new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (var col in previousModel.Columns)
-                previousWidths.TryAdd(col.Header, col.Width);
-
-            for (int c = 0; c < model.ColumnCount; c++)
-            {
-                if (previousWidths.TryGetValue(model.Columns[c].Header, out int width))
-                    model.SetColumnWidth(c, width);
-            }
-        }
-
+        if (previousModel != null) model.KeepFittedWidths(previousModel);
         return model;
     }
 
@@ -376,36 +366,37 @@ public static class GridTomlSerializer
 
             // Where there are no rows, or a column is given as {}, [columns] is the list of the columns, in their order.
             var columnSettings = rowsOnly ? new() : ReadColumnSettings(rootNode);
-            bool anyBare = columnSettings.Any(c => c is { Format: null, Formula: null, Default: null, Declined: null });
+            bool anyBare = columnSettings.Any(c => !HasSettings(c));
             if (columnSettings.Count > 0 && (anyBare || rowMaps.Count == 0))
             {
                 // The text of a table with rows names only the columns with settings here. Without its rows, the others
                 // would be lost.
-                if (!anyBare && !_lenientDefinitions && _columnsBefore?.Except(columnSettings.Select(c => c.Name)).ToList() is { Count: > 0 } lost)
+                if (!anyBare && !_lenientDefinitions && _columnsBefore?.Except(columnSettings.Select(c => c.Header)).ToList() is { Count: > 0 } lost)
                 {
                     var example = new StringBuilder();
                     HeredocToml.AppendKey(example, lost[0]);
                     throw new FormatException($"A table without rows needs all its columns in [columns], such as: {example} = {{}}\n" +
                                               $"Not there: {string.Join(", ", lost)}");
                 }
-                colList = columnSettings.Select(c => c.Name).Union(colList).ToList();
+                colList = columnSettings.Select(c => c.Header).Union(colList).ToList();
             }
 
             // Second pass: build columns and populate rows aligned to all discovered columns.
             var model = new GridModel();
             model.BeginUpdate();
             foreach (var col in colList)
-                model.AddColumn(col, GridColumn.DefaultWidthFor(col));
+                model.AddColumn(col);
 
             if (!rowsOnly) model.External = ReadExternal(rootNode);
             var order = rowsOnly ? null : ReadOrder(rootNode);
 
-            foreach (var (name, format, formula, start, declined) in columnSettings)
+            foreach (var (name, format, formula, start, declined, width) in columnSettings)
             {
                 int column = colList.IndexOf(name);
                 if (column >= 0)
                 {
                     model.SetColumnFormat(column, format);
+                    model.SetColumnWidth(column, width);
                     bool isId = RowIds.IsIdColumn(name) &&
                                 (formula != null || (start != null && !FormulaSyntax.IsFormula(start)));
                     if (isId && !_lenientDefinitions)
@@ -616,24 +607,26 @@ public static class GridTomlSerializer
         }
 
         /// <summary>Reads the optional [columns] section: each key is a column, each value
-        /// { type = ..., format = ..., formula = ..., default = ..., declined = ... }, or {} for a column with none of them.</summary>
-        private static List<(string Name, ColumnFormat? Format, string? Formula, string? Default, string? Declined)> ReadColumnSettings(
-            TomlDocumentNode rootNode)
+        /// { type = ..., format = ..., formula = ..., default = ..., declined = ..., width = ... }, or {} for a column with none of them.</summary>
+        private static List<GridColumn> ReadColumnSettings(TomlDocumentNode rootNode)
         {
-            var columns = new List<(string, ColumnFormat?, string?, string?, string?)>();
+            var columns = new List<GridColumn>();
             var sectionNode = rootNode["columns"u8];
             if (!sectionNode.HasValue) return columns;
             if (!sectionNode.TryGetObject(out var obj) && !sectionNode.HasNodeOnly)
                 throw new FormatException("'columns' must be a TOML table ([columns]).");
 
-            void Add(string name, string? type, string? format, string? formula, string? start, string? declined)
+            void Add(string name, string? type, string? format, string? formula, string? start, string? declined, bool hasWidth, long width)
             {
-                if (type == null && formula == null && start == null && declined == null)
+                if (hasWidth && width is < 1 or > GridColumn.MaxWidth && !_lenientDefinitions)
+                    throw new FormatException($"The width of column '{name}' must be a whole number of characters from 1 to {GridColumn.MaxWidth}, such as: {name} = {{ width = 24 }}");
+                if (type == null && formula == null && start == null && declined == null && !hasWidth)
                     throw new FormatException(
-                        $"The column '{name}' in [columns] needs a type, formula or default, such as: {name} = {{ formula = \"Qty * 2\" }}");
+                        $"The column '{name}' in [columns] needs a type, formula, default or width, such as: {name} = {{ formula = \"Qty * 2\" }}");
                 if (formula != null && start != null)
                     throw new FormatException($"The column '{name}' can have a formula or a default value, not both.");
-                columns.Add((name, type == null ? null : new ColumnFormat(type, format ?? string.Empty), formula, start, declined));
+                columns.Add(new GridColumn(name, type == null ? null : new ColumnFormat(type, format ?? string.Empty), formula, start, declined,
+                    hasWidth && width is >= 1 and <= GridColumn.MaxWidth ? (int)width : null));
             }
 
             if (sectionNode.HasNodeOnly)
@@ -644,7 +637,7 @@ public static class GridTomlSerializer
                     var settings = entry.Value;
                     if (!settings.HasValue) // {}
                     {
-                        columns.Add((name, null, null, null, null));
+                        columns.Add(new GridColumn(name));
                         continue;
                     }
                     string? of = settings["column"u8].TryGetString(out string column) ? column : null;
@@ -654,7 +647,8 @@ public static class GridTomlSerializer
                             : settings["table"u8].TryGetString(out string table) ? (of == null ? table : table + "\n" + of) : null,
                         settings["formula"u8].TryGetString(out string formula) ? formula : null,
                         settings["default"u8].TryGetString(out string start) ? start : null,
-                        settings["declined"u8].TryGetString(out string declined) ? declined : null);
+                        settings["declined"u8].TryGetString(out string declined) ? declined : null,
+                        settings["width"u8].HasValue, settings["width"u8].TryGetDouble(out double width) && width == Math.Floor(width) ? (long)width : 0); // TryGetInt64 takes 2.5
                 }
             }
             else if (obj is IDictionary<object, object> dict)
@@ -665,7 +659,7 @@ public static class GridTomlSerializer
                     var settings = kv.Value as IDictionary<object, object>;
                     if (settings is { Count: 0 })
                     {
-                        columns.Add((Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty, null, null, null, null));
+                        columns.Add(new GridColumn(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty));
                         continue;
                     }
                     string? Setting(string key) =>
@@ -673,7 +667,8 @@ public static class GridTomlSerializer
                     Add(Convert.ToString(kv.Key, CultureInfo.InvariantCulture) ?? string.Empty,
                         Setting("type"),
                         Setting("format") ?? (Setting("column") is { } of ? Setting("table") + "\n" + of : Setting("table")),
-                        Setting("formula"), Setting("default"), Setting("declined"));
+                        Setting("formula"), Setting("default"), Setting("declined"),
+                        settings?.ContainsKey("width") == true, settings?.TryGetValue("width", out var width) == true && width is long chars ? chars : 0);
                 }
             }
             return columns;

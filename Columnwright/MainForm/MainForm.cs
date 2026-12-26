@@ -636,7 +636,7 @@ namespace Columnwright
 
             RunReversibly($"add column \"{choice.Name}\"", () =>
             {
-                model.InsertColumn(insertIndex, choice.Name, GridColumn.DefaultWidthFor(choice.Name));
+                model.InsertColumn(insertIndex, choice.Name);
                 ApplyColumnChoice(model, insertIndex, choice);
                 AddOtherEnd(model, choice);
             });
@@ -708,7 +708,7 @@ namespace Columnwright
             if (target == null) return;
 
             int at = target.IdColumn == target.ColumnCount - 1 && target.IdColumn >= 0 ? target.IdColumn : target.ColumnCount;
-            target.InsertColumn(at, name, GridColumn.DefaultWidthFor(name));
+            target.InsertColumn(at, name);
             target.SetColumnFormat(at, ColumnFormat.Backlinks(model.TableName, via));
             RowIds.Ensure(target); // the links to it are by ID
         }
@@ -1252,7 +1252,7 @@ namespace Columnwright
             var model = new GridModel();
             model.BeginUpdate();
             for (int c = 0; c < columnCount; c++)
-                model.AddColumn($"Column{c + 1}", 110); // not A, B, C: that would promise cells called A1
+                model.AddColumn($"Column{c + 1}", 12); // not A, B, C: that would promise cells called A1
 
             var emptyRow = new string[columnCount];
             for (int r = 0; r < rowCount; r++)

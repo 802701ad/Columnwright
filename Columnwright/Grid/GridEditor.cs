@@ -590,18 +590,11 @@ public sealed partial class GridEditor : Control
         InsertRow(_model.RowCount == 0 || above ? _curRow : _curRow + 1);
     }
 
-    /// <summary>Sizes a column to its widest line of text (header included), up to 255 characters.</summary>
+    /// <summary>Sizes a column to its widest line of text, header included.</summary>
     public void AutoFitColumn(int column)
     {
         if (column < 0 || column >= _model.ColumnCount) return;
-
-        int chars = TextLines.LongestLine(_model.Columns[column].Header);
-        for (int r = 0; r < _model.RowCount; r++)
-            chars = Math.Max(chars, TextLines.LongestLine(_model.GetDisplay(r, column)) +
-                                    (_model.IsChips(column) ? 2 * _model.LinkItems(r, column).Count : 0));
-        chars = Math.Min(chars, 255);
-
-        _model.SetColumnWidth(column, chars * _charW + 2 * CellPad + 1);
+        _model.FitColumn(column);
     }
 
     /// <summary>Clears a row's fixed height so it fits its text again.</summary>

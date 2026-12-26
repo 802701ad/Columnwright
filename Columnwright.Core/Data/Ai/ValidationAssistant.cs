@@ -234,7 +234,7 @@ internal sealed class ValidationAssistant
             var column = _original.Columns[c];
             text.Append("- ").Append(column.Header);
             if (IsCalculated(c)) text.Append(" (calculated)");
-            if (GridTomlSerializer.HasSettings(column)) text.Append(' ').Append(GridTomlSerializer.SerializeColumnSettings(column));
+            if (GridTomlSerializer.HasRules(column)) text.Append(' ').Append(GridTomlSerializer.SerializeColumnSettings(column with { Width = null }));
             if (includeSamples)
             {
                 var samples = Enumerable.Range(0, _original.RowCount)

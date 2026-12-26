@@ -131,6 +131,7 @@ Model/                             no UI, no storage
     GridModel.Block.cs             clearing, filling and adding up a block; removing and restoring rows
     GridModel.Paste.cs             pasting a block, and replaying a change
     GridModel.ColumnRules.cs       column formulas and defaults
+    GridModel.Widths.cs            how wide the columns are: chosen, or fitted to what they hold
     GridModel.Definitions.cs       changing one function or validation at a time
     GridModel.Values.cs            named values: evaluation, loops, editing
     GridModel.Validation.cs        validations and checking them
@@ -146,7 +147,7 @@ Model/                             no UI, no storage
     GridModel.Extract.cs           turning a column into a linked table
     GridModel.External.cs          what a pulled table needs of the model
     GridModel.Sql.cs               whether anything here calls SQL()
-  GridColumn.cs                    record: header, width, format, formula, default
+  GridColumn.cs                    record: header, format, formula, default, chosen width
   ColumnFormat.cs                  how a column is shown, and how typed dates are read
   TableLinks.cs                    the tables that can see each other; finding rows by ID
   RowIds.cs                        the ID column
@@ -325,7 +326,7 @@ Another window or program may have saved the file in the meantime. `Document` ke
 
 ### The Text view
 
-Switching to *Text* commits any cell edit and fills the text box with `GridTomlSerializer.Serialize(model)`. Typing sets `_textDirty`. Leaving the view (to Grid, to another table, or by saving, adding a column, running SQL...) goes through `SyncTextToModelIfDirty`, which calls `GridTomlSerializer.Deserialize(text, previousModel)`, puts the new model in place with `Document.Replace`, and gives it to the tab and the grid. A parse failure shows a message and keeps the user in the Text view. Column widths are carried over from the previous model by header name.
+Switching to *Text* commits any cell edit and fills the text box with `GridTomlSerializer.Serialize(model)`. Typing sets `_textDirty`. Leaving the view (to Grid, to another table, or by saving, adding a column, running SQL...) goes through `SyncTextToModelIfDirty`, which calls `GridTomlSerializer.Deserialize(text, previousModel)`, puts the new model in place with `Document.Replace`, and gives it to the tab and the grid. A parse failure shows a message and keeps the user in the Text view. Chosen column widths are in the text; fitted ones are carried over from the previous model by header name (`KeepFittedWidths`).
 
 ### Query with SQL
 
@@ -373,7 +374,8 @@ To add a format, add it to `ExternalSource.Formats` and give `FeedTransform.Body
 
 | Field | Holds |
 |---|---|
-| `_columns` | `GridColumn(Header, Width)` records |
+| `_columns` | `GridColumn` records |
+| `_fittedWidths` | the width of each column while none is chosen, in characters; 0 = not fitted yet |
 | `_rows` | `List<List<string>>`: the **source** of every cell |
 | `_rowHeights`, `_rowLines` | user-set row heights; cached line counts for rows *without* formulas |
 | `_formulaCounts`, `_columnFormulaCounts` | formula cells per row / per column (kept up to date on every change) |
@@ -387,9 +389,9 @@ To add a format, add it to `ExternalSource.Formats` and give `FeedTransform.Body
 
 | | |
 |---|---|
-| Structure | `AddColumn`, `InsertColumn`, `RemoveColumn`, `RenameColumn`, `AddRow`, `InsertRow`, `SetColumnWidth`, `SetRowHeight`, `BeginUpdate` / `EndUpdate` |
+| Structure | `AddColumn`, `InsertColumn`, `RemoveColumn`, `RenameColumn`, `AddRow`, `InsertRow`, `SetColumnWidth`, `FitColumn`, `SetRowHeight`, `BeginUpdate` / `EndUpdate` |
 | Cells | `GetCell` (display), `GetSource`, `SetCell`, `IsFormula`, `GetCellError`, `GetFormulaCount`, `CountFormulasReferencing` |
-| Layout | `GetRowLines`, `GetRowHeight` |
+| Layout | `GetColumnWidth`, `GetRowLines`, `GetRowHeight` |
 | Functions | `FunctionDefinitions` (the table's own, saved with it), `SetFunctionDefinitions(...)` → list of problems; `SetSharedFunctionDefinitions(...)` (the library's, not saved with the table); `EffectiveFunctionDefinitions` (both, for help) |
 | Events | `CellChanged(Row, Column)`, `StructureChanged(ColumnsChanged, FirstChangedRow, ColumnSchemaChanged)` |
 
@@ -407,6 +409,10 @@ To add a format, add it to `ExternalSource.Formats` and give `FeedTransform.Body
 `Touch()` bumps `_generation` and clears `_vectors`. A cached row remembers whether it **used analytics** and the generation it was computed in; it is valid if it used none, or if the generation still matches. So an edit invalidates, lazily, exactly the rows that could have been affected by other rows, and rows that only read their own cells stay cached. Row-local rows are never re-evaluated because of an edit elsewhere.
 
 `RowScope` (a private nested class) evaluates one row at a time. It is reused (`Reset(row)`) to avoid allocating per row, and implements both `IReferenceResolver` (column names) and `IAnalyticHost` (analytic lookups). It also does the **same-row cycle detection**: each cell is *unvisited / in progress / done*; reaching an in-progress cell produces `#CYCLE!` with the path (`A -> B -> A`).
+
+### Column widths
+
+`GridModel.Widths.cs`. The model counts in characters and lines of text; only `GridEditor.Layout.cs` turns them into pixels, so a file looks right with another font, screen or user interface. `GridColumn.Width` is a width the user chose, saved as `width` with the column's other settings. Without one, `GetColumnWidth` fits the column to its header and first 1,000 rows when it is first asked, and then keeps to that, so that columns don't move while cells are filled in. Choosing a width doesn't make the document dirty. It is no rule either (`HasRules`): a placeholder column stays one, an AI isn't told, and a file that can't hold settings is saved without it.
 
 ### Row heights
 
@@ -579,6 +585,6 @@ Behaviours and limits to be aware of (several are deliberate trade-offs):
 * **No ranges, `VLOOKUP` or `INDEX`/`MATCH`.** Other tables are reached by ID (`LookupByID`, `SumByID`) or with `SQL()`. There are no volatile functions except `TODAY()`, which is evaluated when its row is calculated.
 * **Dates** start on 1 March 1900; `TEXT` handles one block of digit places and no scientific formats.
 * **The `Library` name and its two column names are conventions** (constants in `FunctionLibrary`).
-* **Column widths and row heights aren't persisted.**
+* **Row heights aren't persisted**, and closing a file after changing nothing but column widths loses those without asking.
 * **`BY` as the first argument of a call is a keyword** when a key follows; a column literally named `BY` must be written `[BY]` there.
 * **Everything is held in memory**; very large databases cost proportional RAM.

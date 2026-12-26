@@ -65,9 +65,9 @@ internal static class FunctionLibrary
     public static GridModel CreateTable()
     {
         var model = new GridModel();
-        model.AddColumn(NameColumn, 160);
-        model.AddColumn(DefinitionColumn, 420);
-        model.AddColumn("Description", 300);
+        model.AddColumn(NameColumn, 18);
+        model.AddColumn(DefinitionColumn, 50);
+        model.AddColumn("Description", 36);
         return model;
     }
 

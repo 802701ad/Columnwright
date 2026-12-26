@@ -9,9 +9,11 @@ public sealed partial class GridModel
     {
         var copy = new GridModel { TableName = TableName, External = External };
         copy.BeginUpdate();
-        foreach (var column in _columns)
+        for (int c = 0; c < _columns.Count; c++)
         {
-            int index = copy.AddColumn(column.Header, column.Width);
+            var column = _columns[c];
+            int index = copy.AddColumn(column.Header, _fittedWidths[c]);
+            copy.SetColumnWidth(index, column.Width);
             copy.SetColumnFormat(index, column.Format);
             copy.SetColumnRules(index, column.Formula, column.Default);
             if (column.Declined != null) copy.SetDeclinedValidations(index, column.Declined);

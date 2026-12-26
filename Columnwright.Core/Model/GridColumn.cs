@@ -1,13 +1,12 @@
 namespace Columnwright;
 
 /// <param name="Declined">The kinds of validation suggested for the column that the user said no to.</param>
-public sealed record GridColumn(string Header, int Width, ColumnFormat? Format = null,
-    string? Formula = null, string? Default = null, string? Declined = null)
+/// <param name="Width">
+/// The width chosen for the column, in characters, which is saved with it; null if it goes by what the column holds
+/// (see <see cref="GridModel.GetColumnWidth"/>).
+/// </param>
+public sealed record GridColumn(string Header, ColumnFormat? Format = null,
+    string? Formula = null, string? Default = null, string? Declined = null, int? Width = null)
 {
-    private const int MinDefaultWidth = 80;
-    private const int MaxDefaultWidth = 240;
-
-    /// <summary>A starting width in pixels that fits a header of this length, within sensible bounds.</summary>
-    public static int DefaultWidthFor(string header) =>
-        Math.Clamp(header.Length * 9 + 24, MinDefaultWidth, MaxDefaultWidth);
+    public const int MaxWidth = 255;
 }

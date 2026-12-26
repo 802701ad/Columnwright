@@ -44,8 +44,7 @@ internal static class CsvImport
             string name = header;
             for (int i = 2; !taken.Add(name); i++) name = $"{header} {i}";
 
-            int longest = used.Skip(1).Take(200).Select(r => c < r.Length ? TextLines.LongestLine(r[c]) : 0).DefaultIfEmpty(0).Max();
-            model.AddColumn(name, Math.Clamp(Math.Max(GridColumn.DefaultWidthFor(name), longest * 9 + 16), 90, 360));
+            model.AddColumn(name);
         }
         foreach (var row in used.Skip(1))
             model.AddRow(row.Take(width).Select(v => v.StartsWith('=') ? "=" + v : v).ToArray());

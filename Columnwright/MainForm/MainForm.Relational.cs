@@ -86,7 +86,7 @@ namespace Columnwright
                 if (target == null)
                 {
                     target = new GridModel();
-                    target.AddColumn(GridModel.NameColumnName, 220);
+                    target.AddColumn(GridModel.NameColumnName);
                     AddTable(choice.Table, target, select: false);
                 }
                 GridModel.ExtractInto(model, column, target, choice.Names);

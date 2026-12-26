@@ -393,7 +393,7 @@ internal static class AiEdits
             int at = _edit.ContainsKey("after") ? FindColumn(name, model, Required("after")) + 1
                 : model.IdColumn == model.ColumnCount - 1 && model.IdColumn >= 0 ? model.IdColumn // the ID stays last
                 : model.ColumnCount;
-            model.InsertColumn(at, column, GridColumn.DefaultWidthFor(column));
+            model.InsertColumn(at, column);
             Changes.Add($"{name}: add column {column}");
             if (_edit.ContainsKey("fill"))
                 Fill(name, model, at, Text("fill"));
@@ -597,7 +597,7 @@ internal static class AiEdits
                 string header = Scalar(column, "columns").Trim();
                 if (header.Length == 0) throw new EditException("A column name can't be empty.");
                 CheckColumnName(model, header, -1);
-                model.AddColumn(header, GridColumn.DefaultWidthFor(header));
+                model.AddColumn(header);
             }
             RowIds.Ensure(model);
             Tables.Add(new TableEntry(name, model));

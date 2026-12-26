@@ -56,7 +56,7 @@ public sealed partial class GridEditor
                 _resizeKind = ResizeKind.Column;
                 _resizeIndex = border;
                 _resizeStartPos = e.X;
-                _resizeStartSize = _model.Columns[border].Width;
+                _resizeStartSize = ColumnWidthPx(_model.GetColumnWidth(border));
             }
             else
             {
@@ -158,14 +158,15 @@ public sealed partial class GridEditor
 
         if (_resizeKind == ResizeKind.Column)
         {
-            _model.SetColumnWidth(_resizeIndex, _resizeStartSize + e.X - _resizeStartPos);
+            // Only when it comes to another width: pressing the button on a border is not choosing one.
+            int characters = CharactersIn(_resizeStartSize + e.X - _resizeStartPos);
+            if (characters != _model.GetColumnWidth(_resizeIndex)) _model.SetColumnWidth(_resizeIndex, characters);
             return;
         }
         if (_resizeKind == ResizeKind.Row)
         {
-            // Math.Max keeps a drag past zero from turning into "automatic height".
-            _model.SetRowHeight(_resizeIndex,
-                Math.Max(GridModel.MinRowHeight, _resizeStartSize + e.Y - _resizeStartPos));
+            int lines = LinesIn(_resizeStartSize + e.Y - _resizeStartPos);
+            if (lines != LinesIn(RowHeightPx(_resizeIndex))) _model.SetRowHeight(_resizeIndex, lines);
             return;
         }
 

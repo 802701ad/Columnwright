@@ -110,7 +110,7 @@ public sealed partial class GridModel
         {
             string header = target.UnusedName(source.TableName);
             int at = target.IdColumn == target.ColumnCount - 1 ? target.IdColumn : target.ColumnCount;
-            target.InsertColumn(at, header, Math.Max(200, GridColumn.DefaultWidthFor(header)));
+            target.InsertColumn(at, header);
             target.SetColumnFormat(at, ColumnFormat.Backlinks(source.TableName, via));
         }
         target.Links.Changed();
@@ -137,7 +137,7 @@ public sealed partial class GridModel
         int at = column + 1;
         while (at < ColumnCount && _columns[at].Formula?.Contains("ByID(", StringComparison.OrdinalIgnoreCase) == true)
             at++; // after the summaries already there
-        InsertColumn(at, header, Math.Max(90, GridColumn.DefaultWidthFor(header)));
+        InsertColumn(at, header);
         SetColumnRules(at, total == null
             ? $"=CountByID({reference})"
             : $"=SumByID({reference}).{FormulaSyntax.QuoteColumnName(total)}", null);

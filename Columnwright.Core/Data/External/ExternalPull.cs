@@ -301,7 +301,7 @@ internal static class ExternalPull
     /// versions, A to J.
     /// </summary>
     internal static bool IsPlaceholder(GridColumn column) =>
-        !GridTomlSerializer.HasSettings(column) &&
+        !GridTomlSerializer.HasRules(column) &&
         (column.Header is [>= 'A' and <= 'J'] ||
          column.Header.StartsWith("Column", StringComparison.Ordinal) && column.Header.Length > 6 &&
          column.Header.Skip(6).All(char.IsAsciiDigit));
@@ -336,7 +336,7 @@ internal static class ExternalPull
             if (existing < 0)
             {
                 int at = result.IdColumn >= 0 && result.IdColumn == result.ColumnCount - 1 ? result.IdColumn : result.ColumnCount;
-                result.InsertColumn(at, name, GridColumn.DefaultWidthFor(name));
+                result.InsertColumn(at, name);
                 continue;
             }
             var column = result.Columns[existing];

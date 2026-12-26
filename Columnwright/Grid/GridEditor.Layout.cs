@@ -53,11 +53,17 @@ public sealed partial class GridEditor
         for (int c = 0; c < n; c++)
         {
             _colLeft[c] = x;
-            x += _model.Columns[c].Width;
+            x += ColumnWidthPx(_model.GetColumnWidth(c));
         }
         _colLeft[n] = x;
         _contentW = x;
     }
+
+    // The table counts in characters and lines. Only here do they become pixels, and back while a border is dragged.
+    private int ColumnWidthPx(int characters) => characters * _charW + 2 * CellPad + 1;
+    private int CharactersIn(int width) => Math.Max(1, (int)Math.Round((width - 2 * CellPad - 1) / (double)_charW));
+    private int RowHeightPxOf(int lines) => lines * _lineH + 2 * TopPad;
+    private int LinesIn(int height) => Math.Max(1, (int)Math.Round((height - 2 * TopPad) / (double)_lineH));
 
     /// <summary>Recomputes row positions from <paramref name="fromRow"/> to the end.</summary>
     private void RecalcRows(int fromRow)
@@ -79,14 +85,14 @@ public sealed partial class GridEditor
     /// <summary>Height in pixels a row should have right now.</summary>
     private int RowHeightPx(int row)
     {
-        int fixedHeight = _model.GetRowHeight(row);
-        if (fixedHeight > 0) return fixedHeight;
+        int fixedLines = _model.GetRowHeight(row);
+        if (fixedLines > 0) return RowHeightPxOf(fixedLines);
 
         int lines = _model.GetRowLines(row);
         if (_editing && row == _curRow)
             lines = Math.Max(_editOtherLines, _edit.LineCount); // grows and shrinks while typing
 
-        return Math.Min(lines, MaxAutoLines) * _lineH + 2 * TopPad;
+        return RowHeightPxOf(Math.Min(lines, MaxAutoLines));
     }
 
     /// <summary>Re-lays out the rows from this one down if its height no longer matches.</summary>

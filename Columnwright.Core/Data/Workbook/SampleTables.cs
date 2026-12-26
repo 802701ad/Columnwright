@@ -597,21 +597,18 @@ internal static class SampleTables
 
     // ── helpers ──
 
-    /// <summary>A model whose column widths suit what they will hold.</summary>
+    /// <summary>A model with room for the long texts of some columns; the others are fitted to what they hold.</summary>
     private static GridModel NewModel(params string[] columns)
     {
         var model = new GridModel();
         foreach (string header in columns)
         {
-            int width = header switch
+            model.SetColumnWidth(model.AddColumn(header), header switch
             {
-                "Notes" => 560,
-                "What it does" => 520,
-                "Usage" => 300,
-                "Example" => 280,
-                _ => Math.Max(GridColumn.DefaultWidthFor(header), 90)
-            };
-            model.AddColumn(header, width);
+                "Notes" => 68,
+                "What it does" => 64,
+                _ => null
+            });
         }
         return model;
     }

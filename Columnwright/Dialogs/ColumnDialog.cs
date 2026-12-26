@@ -32,7 +32,7 @@ internal sealed class ColumnDialog : Form
 
     private ColumnDialog(GridModel model, int column, string title, string suggestedName, Func<string, string?> checkName)
     {
-        var current = column >= 0 ? model.Columns[column] : new GridColumn(suggestedName, 0);
+        var current = column >= 0 ? model.Columns[column] : new GridColumn(suggestedName);
         bool isId = RowIds.IsIdColumn(current.Header) && column >= 0;
         _initialFormat = current.Format;
         _ownTable = model.TableName;

@@ -69,6 +69,7 @@ public static class FormulaTests
         (nameof(CaseTests), () => CaseTests.Run(Check)),
         (nameof(OrderTests), () => OrderTests.Run(Check)),
         (nameof(ColumnTests), () => ColumnTests.Run(Check)),
+        (nameof(WidthTests), () => WidthTests.Run(Check)),
         (nameof(LinkTests), () => LinkTests.Run(Check)),
         (nameof(RelationalTests), () => RelationalTests.Run(Check)),
         (nameof(ExternalTests), () => ExternalTests.Run(Check)),

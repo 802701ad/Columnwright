@@ -10,7 +10,7 @@ namespace Columnwright;
 public static class RowIds
 {
     public const string ColumnName = "ID";
-    private const int ColumnWidth = 280; // room for the 36 characters of a GUID
+    private const int IdLength = 36; // of a GUID
 
     public static bool IsIdColumn(string header) => string.Equals(header, ColumnName, StringComparison.OrdinalIgnoreCase);
 
@@ -30,7 +30,7 @@ public static class RowIds
         bool added = column == model.ColumnCount;
         model.BeginUpdate();
         if (added)
-            model.AddColumn(ColumnName, ColumnWidth);
+            model.AddColumn(ColumnName, IdLength);
         // A starting formula on the ID column builds the ID from the row's data, once. Unused rows are then left
         // without one, so that they get theirs when they have something to build it from.
         string? formula = model.Columns[column].Default;
