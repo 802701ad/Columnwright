@@ -50,9 +50,9 @@ public sealed partial class GridEditor
         if (model.AddLinkedRow(col, name) is not { } id) return null;
 
         var cells = Enumerable.Range(0, table.ColumnCount)
-            .Select(c => new RemoteEdit(table, at, c, c < before.Length ? before[c] : string.Empty, table.GetSource(at, c)))
+            .Select(c => new CellChange(table, at, c, c < before.Length ? before[c] : string.Empty, table.GetSource(at, c)))
             .Where(e => e.Old != e.New).ToArray();
-        Record(new Step(row, col, Array.Empty<CellEdit>(), null, Remote: cells, AppendedTo: appended ? table : null));
+        Record(new EditStep(row, col, Linked: cells, AppendedTo: appended ? table : null));
         _linkedRowAdded = true;
         return id;
     }
@@ -65,19 +65,19 @@ public sealed partial class GridEditor
         bool chained = _linkedRowAdded;
         _linkedRowAdded = false;
         bool unused = _model.IsBlankRow(row);
-        var done = new List<RemoteEdit>();
+        var done = new List<CellChange>();
         foreach (var write in _model.PlanLinks(row, col, ids))
         {
             string old = write.Table.GetSource(write.Row, write.Column);
             write.Table.SetCell(write.Row, write.Column, write.Value);
             string now = write.Table.GetSource(write.Row, write.Column);
-            if (now != old) done.Add(new RemoteEdit(write.Table, write.Row, write.Column, old, now));
+            if (now != old) done.Add(new CellChange(write.Table, write.Row, write.Column, old, now));
         }
         if (unused && !_model.IsBlankRow(row))
-            done.AddRange(_model.ApplyDefaults(row).Select(d => new RemoteEdit(_model, row, d.Column, string.Empty, d.Value)));
+            done.AddRange(_model.ApplyDefaults(row).Select(d => new CellChange(_model, row, d.Column, string.Empty, d.Value)));
         if (done.Count == 0) return;
 
-        Record(new Step(row, col, Array.Empty<CellEdit>(), null, Remote: done.ToArray(), Chained: chained));
+        Record(new EditStep(row, col, Linked: done.ToArray(), Chained: chained));
         _looseRow = row;
         Invalidate();
     }

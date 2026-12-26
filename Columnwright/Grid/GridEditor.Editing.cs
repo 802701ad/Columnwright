@@ -68,7 +68,7 @@ public sealed partial class GridEditor
         var changes = new List<CellEdit> { new(col, old, text) };
         if (unused && !_model.IsBlankRow(row))
             changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
-        Record(new Step(row, col, changes.ToArray(), null));
+        Record(new EditStep(row, col, changes.ToArray()));
         _looseRow = row;
     }
 

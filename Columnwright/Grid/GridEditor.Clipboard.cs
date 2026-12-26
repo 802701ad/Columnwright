@@ -49,7 +49,7 @@ public sealed partial class GridEditor
             result = _model.PasteBlock(row, col, block, targets: targets);
             if (result.Changes.Count > 0 || result.RowsAdded > 0)
             {
-                Record(new Step(row, col, Array.Empty<CellEdit>(), null,
+                Record(new EditStep(row, col,
                     Pasted: result.Changes.ToArray(), Appended: result.RowsAdded, Area: PastedArea()));
                 arranged = ArrangeRows(withLastStep: true);
                 row = _curRow; // where the first row pasted went
@@ -57,7 +57,7 @@ public sealed partial class GridEditor
             RowsChanged?.Invoke(this, EventArgs.Empty);
         }
         SelectCell(row, col);
-        if (!arranged) SelectArea(new Step(row, col, Array.Empty<CellEdit>(), null, Area: PastedArea()));
+        if (!arranged) SelectArea(row, col, PastedArea());
         CurrentCellChanged?.Invoke(this, EventArgs.Empty);
         if (result != null) Report(result, extra, arranged); // last, so that nothing overwrites it
 

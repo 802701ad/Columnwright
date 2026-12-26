@@ -56,7 +56,7 @@ Code: `GridEditor.Picking.cs`. While a formula is typed, a click (`TryPick`) or 
 
 #### Undo/redo
 
-Code: `GridEditor.Undo.cs`. Two stacks of `Step`s: cell changes within one row (holding **source** text), changes to a block (`Pasted`: a paste, clear or fill, replayed by `GridModel.Replay`, which notifies once, not per cell; `Area` is selected again), an inserted row, deleted rows, or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Each step knows its table, and undoing one of another table shows that table first (`ShowTable`). An ID column appended by `RowIds.Ensure` leaves the steps alone; any other column-schema change clears them.
+Code: `Model/EditHistory.cs`, `GridEditor.Undo.cs`. `EditHistory` holds two stacks of `EditStep`s and changes the tables when one is undone or redone; it has no UI, so it is tested. The grid makes a change, records it (`Record`), and after an undo goes to the cells that `StepsTaken` names. A step is one of: cell changes within one row (holding **source** text), changes to a block (`Pasted`: a paste, clear or fill, replayed by `GridModel.Replay`, which notifies once, not per cell; `Area` is selected again), an inserted row, deleted rows, cells changed through a link, maybe in another table (`Linked`), or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Each step knows its table, and undoing one of another table shows that table first (`ShowTable`). An ID column appended by `RowIds.Ensure` leaves the steps alone; any other column-schema change clears them (`EditHistory.ColumnsChanged`).
 
 #### Undoing everything else
 

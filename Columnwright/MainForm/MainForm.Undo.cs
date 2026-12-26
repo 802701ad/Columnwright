@@ -10,7 +10,7 @@ namespace Columnwright
     public partial class MainForm
     {
         /// <summary>How the workbook was being looked at, to go back to along with it.</summary>
-        private sealed record ViewState(int Selected, int Row, int Column, GridEditor.History Edits);
+        private sealed record ViewState(int Selected, int Row, int Column, EditHistory.Kept Edits);
 
         private void InitializeUndo()
         {
@@ -99,7 +99,7 @@ namespace Columnwright
         private void Return(ViewState to)
         {
             ShowTables(to.Selected);
-            to.Edits.PutInto(_grid);
+            _grid.PutHistory(to.Edits);
             if (_grid.Model.RowCount > 0) _grid.SelectCell(to.Row, to.Column);
             else _grid.SelectColumn(to.Column);
             FocusActiveView();

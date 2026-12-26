@@ -82,7 +82,7 @@ Grid/                              the owner-drawn grid; one class in many files
   GridEditor.Editing.cs            beginning an edit, keeping up with its text, writing it to the model
   GridEditor.Selection.cs          the block of selected cells, and what is done to it
   GridEditor.Clipboard.cs          copying and pasting
-  GridEditor.Undo.cs               undo and redo of cells and rows
+  GridEditor.Undo.cs               following undo and redo: going to the cells that changed
   GridEditor.Picking.cs            clicking on cells to name them in a formula
   GridEditor.Links.cs              link cells: choosing rows, and drawing them as chips
   GridEditor.Hover.cs              hover tips
@@ -159,6 +159,7 @@ Model/                             no UI, no storage
   ExternalSource.cs                record: the [external] settings
   ChangeHistory.cs                 states to go back to and forward again, for undo
   DelimitedText.cs                 rows and cells from pasted text or CSV, and back
+  EditHistory.cs                   the steps taken in the grid, and undoing and redoing them
   EditBuffer.cs                    the text of a cell being edited: caret, selection, words and lines
   TextLines.cs                     line counting and newline helpers
   TextWrap.cs                      the lines of the formula bar, and finding a place in them
@@ -296,7 +297,7 @@ key press                         GridEditor.OnKeyPress / OnKeyDown
                                             └→ FormulaHelp.Describe(EditText, EditCaret, functions)
                                             └→ ShowHelp  (signature in the status bar)
 Enter / Tab / click elsewhere     GridEditor.CommitEdit → ApplyEdit(row, col, text)
-  → push CellEdit on _undo        (old and new *source*)
+  → EditHistory.Record            (old and new *source*)
   → _looseRow = row               (the row may now belong elsewhere)
   → GridModel.SetCell(row, col, text)
         updates formula counts, drops the row's cached results,

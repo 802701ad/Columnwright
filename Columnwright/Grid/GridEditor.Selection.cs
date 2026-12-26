@@ -221,16 +221,16 @@ public sealed partial class GridEditor
 
     /// <summary>Records a change to a block of cells that has been made, selected again when it is undone or redone.</summary>
     private void RecordBlock(List<CellChange> changes, Block block) =>
-        Record(new Step(RowShownAt(block.Top), block.Left, Array.Empty<CellEdit>(), null, Pasted: changes.ToArray(), Area: AreaOf(block)));
+        Record(new EditStep(RowShownAt(block.Top), block.Left, Pasted: changes.ToArray(), Area: AreaOf(block)));
 
     private (int Row, int Col, int Rows)? AreaOf(Block block) => (RowShownAt(block.Bottom), block.Right, block.Rows);
 
-    /// <summary>Selects the block that a step changed, if its rows are still shown next to each other.</summary>
-    private void SelectArea(Step step)
+    /// <summary>Selects a block that was changed, if its rows are still shown next to each other.</summary>
+    private void SelectArea(int row, int col, (int Row, int Col, int Rows)? to)
     {
-        if (step.Area is not { } area || step.Col >= _model.ColumnCount) return;
-        int top = PositionOf(step.Row), bottom = PositionOf(area.Row);
-        if (top >= 0 && bottom - top == area.Rows - 1) SelectBlock(top, step.Col, bottom, area.Col);
+        if (to is not { } area || col >= _model.ColumnCount) return;
+        int top = PositionOf(row), bottom = PositionOf(area.Row);
+        if (top >= 0 && bottom - top == area.Rows - 1) SelectBlock(top, col, bottom, area.Col);
     }
 
     private void ClearSelected()
@@ -335,7 +335,7 @@ public sealed partial class GridEditor
         CommitEdit();
         var changes = _model.ReplaceIn(places, what, with);
         if (changes.Count == 0) return 0;
-        Record(new Step(changes[0].Row, changes[0].Column, Array.Empty<CellEdit>(), null, Pasted: changes.ToArray()));
+        Record(new EditStep(changes[0].Row, changes[0].Column, Pasted: changes.ToArray()));
         ArrangeRows(withLastStep: true);
         CurrentCellChanged?.Invoke(this, EventArgs.Empty);
         return changes.Count;

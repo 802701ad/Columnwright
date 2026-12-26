@@ -197,6 +197,7 @@ public sealed partial class GridEditor : Control
         _hoverTimer.Tick += OnHoverTick;
         _dragScroll.Tick += OnDragScrollTick;
 
+        _history = new EditHistory(_model);
         _model.StructureChanged += Model_StructureChanged;
         _model.CellChanged += Model_CellChanged;
 
@@ -241,7 +242,7 @@ public sealed partial class GridEditor : Control
             _model.CellChanged -= Model_CellChanged;
 
             _model = value;
-            _columnsKnown = _model.ColumnCount;
+            _history.Table = value;
             _model.StructureChanged += Model_StructureChanged;
             _model.CellChanged += Model_CellChanged;
 
@@ -333,7 +334,7 @@ public sealed partial class GridEditor : Control
         int to = _model.PlaceOf(from);
         if (to == from) return null;
         _model.MoveRow(from, to);
-        Record(new Step(to, _curCol, Array.Empty<CellEdit>(), null, Moved: (from, to), Chained: true));
+        Record(new EditStep(to, _curCol, Moved: (from, to), Chained: true));
         _curRow = PlaceAfter(_curRow, from, to);
         return (from, to);
     }
@@ -365,7 +366,7 @@ public sealed partial class GridEditor : Control
             _model.Reorder(rows);
             if (_curRow < rows.Length) _curRow = Array.IndexOf(rows, _curRow);
         }
-        Record(new Step(_curRow, _curCol, Array.Empty<CellEdit>(), null,
+        Record(new EditStep(_curRow, _curCol,
             Pasted: numbered.Count > 0 ? numbered.ToArray() : null, Arranged: rows, Chained: withLastStep));
         if (_model.RowCount > 0 && _model.ColumnCount > 0) EnsureCellVisible(_curRow, _curCol);
         CurrentCellChanged?.Invoke(this, EventArgs.Empty);
@@ -444,6 +445,13 @@ public sealed partial class GridEditor : Control
     {
         if (!_model.View.IsActive) return;
         _model.View.Place(row, position);
+        LayOutPlacedRow();
+    }
+
+    /// <summary>Lays the rows out again once one has been placed, which the view does not tell anyone about.</summary>
+    private void LayOutPlacedRow()
+    {
+        if (!_model.View.IsActive) return;
         RecalcRows(0);
         UpdateScrollBars();
     }
@@ -506,7 +514,7 @@ public sealed partial class GridEditor : Control
             rows = rows[1..];
             if (rows.Length == 0) return;
         }
-        Record(new Step(all ? rows[0] : first, _curCol, Array.Empty<CellEdit>(), null, _model.RemoveRows(rows), Chained: cleared));
+        Record(new EditStep(all ? rows[0] : first, _curCol, Deleted: _model.RemoveRows(rows), Chained: cleared));
         _looseRow = -1;
 
         RowsChanged?.Invoke(this, EventArgs.Empty);
@@ -540,7 +548,7 @@ public sealed partial class GridEditor : Control
         PlaceRow(index, position);
         if (!_model.IsBlankRow(index)) _model.ApplyDefaults(index);
         var inserted = Enumerable.Range(0, _model.ColumnCount).Select(c => _model.GetSource(index, c)).ToArray();
-        Record(new Step(index, col, Array.Empty<CellEdit>(), inserted, Position: position));
+        Record(new EditStep(index, col, Inserted: inserted, Position: position));
 
         RowsChanged?.Invoke(this, EventArgs.Empty);
         SelectCell(index, col);
@@ -566,10 +574,10 @@ public sealed partial class GridEditor : Control
 
         bool unused = _model.IsBlankRow(row);
         foreach (var cell in changes)
-            _model.SetCell(row, cell.Col, cell.New);
+            _model.SetCell(row, cell.Column, cell.New);
         if (unused && !_model.IsBlankRow(row))
             changes.AddRange(_model.ApplyDefaults(row).Select(d => new CellEdit(d.Column, string.Empty, d.Value)));
-        Record(new Step(row, _curCol, changes.ToArray(), null));
+        Record(new EditStep(row, _curCol, changes.ToArray()));
         _looseRow = row;
         return true;
     }
@@ -613,9 +621,9 @@ public sealed partial class GridEditor : Control
         {
             CancelEdit();
             CancelFill();
-            if (!OnlyIdAdded()) // which no cell edit minds
+            if (_history.ColumnsChanged())
             {
-                ClearUndo();
+                _looseRow = -1;
                 HistoryLost?.Invoke();
             }
         }

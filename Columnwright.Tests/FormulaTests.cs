@@ -62,6 +62,7 @@ public static class FormulaTests
         (nameof(TextWrapTests), () => TextWrapTests.Run(Check)),
         (nameof(EditBufferTests), () => EditBufferTests.Run(Check)),
         (nameof(FormulaPlacesTests), () => FormulaPlacesTests.Run(Check)),
+        (nameof(EditHistoryTests), () => EditHistoryTests.Run(Check)),
         (nameof(DocumentTests), () => DocumentTests.Run(Check)),
         (nameof(RowViewTests), () => RowViewTests.Run(Check)),
         (nameof(PickTests), () => PickTests.Run(Check)),
