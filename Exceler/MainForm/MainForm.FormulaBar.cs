@@ -23,7 +23,7 @@ namespace Exceler
 
         private void UpdateFormulaBar()
         {
-            bool shown = _hasOpenDocument && CurrentModel is { ColumnCount: > 0 };
+            bool shown = _document.IsOpen && CurrentModel is { ColumnCount: > 0 };
             if (shown)
             {
                 // A formula here is often the whole column's. That is where to change it, unless only this cell is meant.

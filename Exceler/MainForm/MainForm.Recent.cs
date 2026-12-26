@@ -47,7 +47,7 @@ namespace Exceler
 
         private void OpenRecent(string path)
         {
-            if (string.Equals(path, _currentFilePath, StringComparison.OrdinalIgnoreCase)) return;
+            if (string.Equals(path, _document.FilePath, StringComparison.OrdinalIgnoreCase)) return;
 
             if (!File.Exists(path))
             {

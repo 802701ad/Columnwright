@@ -44,16 +44,12 @@ namespace Exceler
 
         private void AddImportedTable(GridModel model, string wantedName, string label)
         {
-            if (!_hasOpenDocument)
-                SetTables(Array.Empty<TableEntry>(), filePath: null);
+            if (!_document.IsOpen)
+                ShowDocument(new Document(Array.Empty<TableEntry>()));
             if (!CommitActiveViewToModel()) return;
 
-            string name = CsvImport.TableName(wantedName, CollectTables().Select(t => t.Name));
-            RunReversibly(label, () =>
-            {
-                AttachModel(model);
-                _tableTabs.AddTab(name, model, select: true);
-            });
+            string name = CsvImport.TableName(wantedName, _document.Tables.Select(t => t.Name));
+            RunReversibly(label, () => AddTable(name, model, select: true));
             FocusActiveView();
             _hint.Text = $"Added {name}: {model.RowCount:N0} rows. Ctrl+Z undoes it.";
         }
@@ -71,32 +67,27 @@ namespace Exceler
             }
 
             string header = model.Columns[column].Header;
-            var tables = CollectTables();
-            GridModel? Named(string name) =>
-                tables.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase))?.Model;
 
             // Customer most likely belongs in Customers, which may be there already.
             string suggested = header.EndsWith('s') ? header : header + "s";
             var choice = MakeTableDialog.Prompt(this, header, model.DistinctValues(column), suggested, name =>
             {
                 if (name.Length == 0) return "Name the table.";
-                if (Named(name) is { } existing)
+                if (_document.Find(name) is { } existing)
                     return existing.NameColumn >= 0 ? null
                         : $"There is already a table called {name}, without a Name column. Choose another name.";
                 return CsvImport.TableName(name, Array.Empty<string>()) == name ? null : $"'{name}' can't be used as a table name.";
             }, model.CountFormulasReferencing(column));
             if (choice == null) return;
 
-            GridModel? target = Named(choice.Table);
+            GridModel? target = _document.Find(choice.Table);
             RunReversibly("Make Table", () =>
             {
                 if (target == null)
                 {
                     target = new GridModel();
                     target.AddColumn(GridModel.NameColumnName, 220);
-                    AttachModel(target);
-                    _tableTabs.AddTab(choice.Table, target, select: false);
-                    RefreshLibrary(); // names the table, so that it can be linked to
+                    AddTable(choice.Table, target, select: false);
                 }
                 GridModel.ExtractInto(model, column, target, choice.Names);
             });

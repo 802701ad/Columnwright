@@ -10,11 +10,11 @@ namespace Exceler
         /// <summary>The wizard that takes a request to AI and brings back changes to look over and apply.</summary>
         private void AskAi()
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
+            if (!_document.IsOpen || !CommitActiveViewToModel()) return;
 
-            var tables = CollectTables();
-            EnsureRowIds(tables); // edits name rows by ID
-            ExecuteSqlQuietly(tables);
+            EnsureRowIds(); // edits name rows by ID
+            ExecuteSqlQuietly();
+            var tables = _document.Tables;
 
             var (settings, error) = AiSettings.Load(AiSettings.FilePath);
             using var dialog = new AiWizardDialog(
@@ -34,7 +34,7 @@ namespace Exceler
                 Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*",
                 DefaultExt = "txt",
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = (_currentFilePath != null ? Path.GetFileNameWithoutExtension(_currentFilePath) : "Untitled") + "-for-ai.txt"
+                FileName = Path.GetFileNameWithoutExtension(_document.Name) + "-for-ai.txt"
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
@@ -53,11 +53,11 @@ namespace Exceler
         /// <summary>The workbook as text, or null if there is nothing to export or the user cancels.</summary>
         private string? BuildAiExport()
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return null;
+            if (!_document.IsOpen || !CommitActiveViewToModel()) return null;
 
-            var tables = CollectTables();
-            EnsureRowIds(tables); // edits name rows by ID
-            ExecuteSqlQuietly(tables);
+            EnsureRowIds(); // edits name rows by ID
+            ExecuteSqlQuietly();
+            var tables = _document.Tables;
 
             string text = WorkbookExport.Build(tables);
             if (text.Length <= WorkbookExport.LargeExport) return text;
@@ -80,10 +80,10 @@ namespace Exceler
             string? selected = _tableTabs.SelectedTab?.Name;
             RunReversibly("AI changes", () =>
             {
-                _links.Sql.Clear();
-                ShowTables(edited, edited.ToList().FindIndex(t => string.Equals(t.Name, selected, StringComparison.OrdinalIgnoreCase)));
+                _document.ReplaceAll(edited);
+                ShowTables(edited.ToList().FindIndex(t => string.Equals(t.Name, selected, StringComparison.OrdinalIgnoreCase)));
             });
-            ExecuteSqlQuietly(CollectTables());
+            ExecuteSqlQuietly();
             _hint.Text = IsTextViewActive ? "Applied the changes." : "Applied the changes. Ctrl+Z undoes them.";
         }
         /// <summary>The clipboard's text if it looks like a reply with edits, so it needn't be pasted by hand.</summary>
@@ -103,11 +103,11 @@ namespace Exceler
         }
 
         /// <summary>Fills in the SQL() answers, if it can; a query that fails says so in its cell.</summary>
-        private void ExecuteSqlQuietly(IReadOnlyList<TableEntry> tables)
+        private void ExecuteSqlQuietly()
         {
             try
             {
-                SqlExecution.Run(tables);
+                SqlExecution.Run(_document.Tables);
             }
             catch (SQLiteException ex)
             {

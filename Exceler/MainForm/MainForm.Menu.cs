@@ -6,8 +6,8 @@ namespace Exceler
     {
         private MenuStrip CreateMenu()
         {
-            bool Open() => _hasOpenDocument;
-            bool HasTable() => _hasOpenDocument && CurrentModel != null;
+            bool Open() => _document.IsOpen;
+            bool HasTable() => _document.IsOpen && CurrentModel != null;
             bool HasColumn() => HasTable() && CurrentModel!.ColumnCount > 0;
             bool InGrid() => HasColumn() && !IsTextViewActive;
             bool OnRow() => InGrid() && CurrentModel!.RowCount > 0;
@@ -158,7 +158,7 @@ namespace Exceler
         {
             if (!ConfirmDiscardOrSave()) return;
 
-            SetTables(SampleTables.Create(), filePath: null);
+            ShowDocument(new Document(SampleTables.Create()));
             FocusActiveView();
         }
     }

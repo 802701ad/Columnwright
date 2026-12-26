@@ -12,12 +12,10 @@ namespace Exceler
             "is removed.\n\n" +
             "Save a copy to leave the original as it is.";
 
-        private bool _foreignFile; // the current file was made by another program
-
         /// <summary>Says what the file that has just opened is, and offers to carry on in a copy of it.</summary>
         private void WarnIfForeign()
         {
-            if (!_foreignFile) return;
+            if (!_document.IsForeign) return;
             if (!Visible) // opened from the command line: wait for the window to be there
             {
                 Shown += OnShown;
@@ -44,10 +42,7 @@ namespace Exceler
             var choice = AskAboutForeignFile(copy, overwrite, TaskDialogButton.Cancel);
 
             if (choice == copy) return SaveCopy();
-            if (choice != overwrite || !WriteCurrentDocument(_currentFilePath!, overwriteTarget: false)) return false;
-
-            _foreignFile = false; // asked and answered, for as long as this file is open
-            return true;
+            return choice == overwrite && WriteDocument(_document.FilePath!); // not asked again while this file is open
         }
 
         private TaskDialogButton AskAboutForeignFile(params TaskDialogButton[] buttons)
@@ -71,7 +66,6 @@ namespace Exceler
         {
             if (!CommitActiveViewToModel()) return false;
 
-            string original = _currentFilePath!;
             using var dialog = new SaveFileDialog
             {
                 Title = "Save a copy",
@@ -80,22 +74,18 @@ namespace Exceler
                 AddExtension = true,
                 OverwritePrompt = true,
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = Path.GetFileNameWithoutExtension(original) + " (copy).xlrs"
+                FileName = Path.GetFileNameWithoutExtension(_document.Name) + " (copy).xlrs"
             };
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;
-            if (IsSameFile(dialog.FileName, original))
+            if (_document.IsFile(dialog.FileName))
             {
                 MessageBox.Show(this, "That is the original file. Choose another name for the copy.", "Save a copy",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
-            return WriteCurrentDocument(dialog.FileName, overwriteTarget: true);
+            return WriteDocument(dialog.FileName);
         }
-
-        private static bool IsSameFile(string first, string? second) =>
-            second != null &&
-            string.Equals(Path.GetFullPath(first), Path.GetFullPath(second), StringComparison.OrdinalIgnoreCase);
     }
 }

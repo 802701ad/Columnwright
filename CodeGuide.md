@@ -54,7 +54,7 @@ In the text of this guide, paths that start with `Model/` or `Data/` are in `Exc
 Program.cs                         entry point
 
 MainForm/                          the window; one class in many files
-  MainForm.cs                      construction, shortcuts, tabs and views, file lifecycle, status bar
+  MainForm.cs                      construction, shortcuts, tabs and views, asking about files, status bar
   MainForm.Menu.cs                 the menu bar
   MainForm.Recent.cs               File > Open Recent
   MainForm.Foreign.cs              warnings about databases that Exceler didn't create
@@ -189,6 +189,7 @@ Model/                             no UI, no storage
 
 Data/                              reading and writing
   Workbook/                        the tables of a document as a whole
+    Document.cs                    what is open: the tables, their file, unsaved changes, undo
     TableEntry.cs                  record: table name + GridModel
     FunctionLibrary.cs             the shared "Library" table: rows -> functions for every table
     RowOrders.cs                   puts the rows of all tables in order (after loading, a pull, AI edits)
@@ -256,8 +257,8 @@ Data/                              reading and writing
 
 | Concept | Meaning |
 |---|---|
-| **Document** | One file: a SQLite database, or an `.xlrz` archive of TOML files. `MainForm` holds its path (`_currentFilePath`) and a dirty flag. |
-| **Table / sheet** | One table in the database, one tab at the bottom, one `GridModel`. Held as the `Tag` of its tab. |
+| **Document** | One file: a SQLite database, or an `.xlrz` archive of TOML files. A `Document` (`Data/Workbook/Document.cs`) holds its tables, path, dirty flag and undo history. `MainForm._document` is the one in the window; opening, creating or closing replaces it. |
+| **Table / sheet** | One table in the database, one tab at the bottom, one `GridModel`. `Document.Tables` lists them; each is also the `Tag` of its tab, so that the window can tell which is which. |
 | **Source** | The text a cell holds, exactly as typed. `GridModel.GetSource` / `SetCell`. This is what is saved. |
 | **Display** | What the cell shows: the source of a literal (minus the escaping `=` of `==`), or a formula's result. `GridModel.GetCell`. |
 | **Formula** | A source starting with a single `=`. `==text` is the literal `=text`. See `FormulaSyntax`. |
@@ -279,7 +280,7 @@ Data/                              reading and writing
 
 ### Startup
 
-`Program.Main` passes the first command-line argument to the `MainForm` constructor, which builds the menu, tabs and status bar. With a path, `TryOpenFile` → `LoadDatabaseFile` → `SqliteTableStore.Load` (or `TomlArchiveStore.Load`) → `SetTables`, which attaches each model and creates the tabs. Each file opened or saved is noted by `RecentFiles` (`%APPDATA%\Exceler\recent.txt`), which fills **File → Open Recent** (`MainForm.Recent.cs`). With no path, or if that file cannot be opened, `NewDocument` shows a blank untitled file.
+`Program.Main` passes the first command-line argument to the `MainForm` constructor, which builds the menu, tabs and status bar. With a path, `TryOpenFile` → `Document.Open` → `SqliteTableStore.Load` (or `TomlArchiveStore.Load`), then `ShowDocument`, which creates the tabs. Each file opened or saved is noted by `RecentFiles` (`%APPDATA%\Exceler\recent.txt`), which fills **File → Open Recent** (`MainForm.Recent.cs`). With no path, or if that file cannot be opened, `NewDocument` shows a blank untitled file.
 
 ### Editing a cell
 
@@ -297,7 +298,7 @@ Enter / Tab / click elsewhere     GridEditor.CommitEdit → ApplyEdit(row, col, 
         updates formula counts, drops the row's cached results,
         bumps the generation (see §6), raises CellChanged
   → GridEditor.Model_CellChanged  RefreshRowHeight(row); Invalidate()
-  → MainForm.OnModelCellChanged   MarkDirty(); UpdateStatus(); AskForOrder if the formula needs one
+  → Document.OnCellChanged        refreshes the library if it is in it; MarkDirty(); raises CellChanged
 leaving the row                   GridEditor.SelectCell → SettleRow → GridModel.PlaceOf / MoveRow
 paint                             GridEditor.OnPaint → GridModel.GetCell → (re)evaluates the row if needed
 ```
@@ -308,19 +309,19 @@ paint                             GridEditor.OnPaint → GridModel.GetCell → (
 
 ### Saving
 
-`SaveDocument` → `CommitActiveViewToModel` (finishes a cell edit, or applies edited Text-view text) → `WriteCurrentDocument` → `PutTablesInOrder` (asks for the orders nobody has chosen, arranges the rest) → `SqliteTableStore.Save(path, CollectTables(), overwriteTarget)`.
+`SaveDocument` → `CommitActiveViewToModel` (finishes a cell edit, or applies edited Text-view text) → `WriteDocument` → `PutTablesInOrder` (asks for the orders nobody has chosen, arranges the rest) → `Document.Save(path)` → `SqliteTableStore.Save`. The window does the asking; the document knows its own file from any other, and is unchanged if the save fails.
 
 * **Save As to a new name**, or a file that doesn't exist yet: write a complete new database to a temporary file in the same folder, then move it over the target. A failed save never leaves a half-written file.
-* **Save to the current file**: rewrite each open table in place, in one transaction. Tables that were deleted or renamed are dropped first. `MainForm._tablesInFile` holds the names last read from or saved to the file, so a table that another program has added since is left alone. A rename that only changes capitals is done with `ALTER TABLE`, as SQLite sees the same name. `CreateSavedSnapshot` applies the same rule.
-* **An `.xlrz` archive** is always written whole, by `TomlArchiveStore.Save`, through a temporary file in the same folder. `MainForm.IsTomlArchivePath` goes by the extension.
+* **Save to the current file**: rewrite each open table in place, in one transaction. Tables that were deleted or renamed are dropped first. `Document._tablesInFile` holds the names last read from or saved to the file, so a table that another program has added since is left alone. A rename that only changes capitals is done with `ALTER TABLE`, as SQLite sees the same name. `CreateSavedSnapshot` applies the same rule.
+* **An `.xlrz` archive** is always written whole, by `TomlArchiveStore.Save`, through a temporary file in the same folder. `Document.IsArchive` goes by the extension.
 
 ### The Text view
 
-Switching to *Text* commits any cell edit and fills the text box with `GridTomlSerializer.Serialize(model)`. Typing sets `_textDirty`. Leaving the view (to Grid, to another table, or by saving, adding a column, running SQL...) goes through `SyncTextToModelIfDirty`, which calls `GridTomlSerializer.Deserialize(text, previousModel)`, swaps the new model into the tab's `Tag`, re-attaches events, and gives the grid the new model. A parse failure shows a message and keeps the user in the Text view. Column widths are carried over from the previous model by header name.
+Switching to *Text* commits any cell edit and fills the text box with `GridTomlSerializer.Serialize(model)`. Typing sets `_textDirty`. Leaving the view (to Grid, to another table, or by saving, adding a column, running SQL...) goes through `SyncTextToModelIfDirty`, which calls `GridTomlSerializer.Deserialize(text, previousModel)`, puts the new model in place with `Document.Replace`, and gives it to the tab and the grid. A parse failure shows a message and keeps the user in the Text view. Column widths are carried over from the previous model by header name.
 
 ### Query with SQL
 
-`OpenSqlDialog` → `SqliteTableStore.CreateSavedSnapshot(currentFilePath, CollectTables())` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables as `ValueDatabase.Fill` writes them (formulas replaced by results, all-number columns typed `INTEGER` or `REAL`). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
+`OpenSqlDialog` → `Document.CreateSqlSnapshot` → `SqliteTableStore.CreateSavedSnapshot` → an in-memory SQLite connection holding (a copy of the saved file, if any) plus the open tables as `ValueDatabase.Fill` writes them (formulas replaced by results, all-number columns typed `INTEGER` or `REAL`). `SqlQueryDialog` runs statements against that connection only. Nothing flows back.
 
 **AI in the windows.** `UI/AiRequestBar.cs` is the one request box, **Ask AI**, **Copy Prompt**, sample-values box, notice and status that Query with SQL, External Source and Suggest validations all use. A new AI feature should use it, call the built-in service *AI* and the pasted route *your own assistant*, and leave sample values off unless asked.
 

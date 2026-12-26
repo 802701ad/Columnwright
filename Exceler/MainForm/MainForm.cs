@@ -47,14 +47,10 @@ namespace Exceler
         };
         private Font? _helpBoldFont;
 
-        private string? _currentFilePath;
-        private IReadOnlyList<string> _tablesInFile = Array.Empty<string>(); // as last read or saved here
-        private bool _hasOpenDocument;
-        private bool _isDirty;
+        private Document _document = Document.Closed();
         private bool _textDirty;
         private bool _suppressTextChanged;
         private bool _updatingTabs;
-        private readonly TableLinks _links = new(); // lets formulas in one table look up rows in the others
         private UserGuideDialog? _userGuideDialog;
 
         /// <summary>The model of the selected table tab, or null when there is none.</summary>
@@ -121,7 +117,8 @@ namespace Exceler
             _tableTabs.TabsReordering += (_, _) => Remember("move table");
             _tableTabs.TabsReordered += (_, _) =>
             {
-                MarkDirty();
+                _document.Reorder(_tableTabs.Tabs.Select(tab => (GridModel)tab.Tag!));
+                _document.MarkDirty();
                 FocusActiveView();
             };
 
@@ -208,7 +205,7 @@ namespace Exceler
                     CloseDocument();
                     return true;
                 case Keys.F4:
-                    if (_hasOpenDocument) _formulasPanel.Expanded = !_formulasPanel.Expanded;
+                    if (_document.IsOpen) _formulasPanel.Expanded = !_formulasPanel.Expanded;
                     return true;
                 case Keys.F9:
                     ExecuteSql();
@@ -230,7 +227,7 @@ namespace Exceler
                     FindNext(forward: keyData == Keys.F3);
                     return true;
                 // Whatever has the focus: the panel, say, after a value was changed there.
-                case Keys.Control | Keys.Z or Keys.Control | Keys.Y when _hasOpenDocument && !IsTextViewActive && !IsTypingInBox():
+                case Keys.Control | Keys.Z or Keys.Control | Keys.Y when _document.IsOpen && !IsTextViewActive && !IsTypingInBox():
                     _grid.PerformKey(keyData);
                     return true;
                 // Taken here, before the Grid / Text tab control can use them to switch views.
@@ -248,7 +245,7 @@ namespace Exceler
         private void SelectAdjacentTable(int step)
         {
             int index = _tableTabs.SelectedIndex + step;
-            if (!_hasOpenDocument || index < 0 || index >= _tableTabs.TabCount) return;
+            if (!_document.IsOpen || index < 0 || index >= _tableTabs.TabCount) return;
             if (!CommitActiveViewToModel()) return;
 
             _tableTabs.SelectedIndex = index;
@@ -328,15 +325,12 @@ namespace Exceler
                 return;
             }
 
-            for (int i = 0; i < _tableTabs.TabCount; i++)
+            if (_document.Find(e.NewName) is { } holder && holder != _tableTabs.Tabs[e.Index].Tag)
             {
-                if (i != e.Index && string.Equals(_tableTabs.Tabs[i].Name, e.NewName, StringComparison.OrdinalIgnoreCase))
-                {
-                    MessageBox.Show(this, $"A table named \"{e.NewName}\" already exists.", "Duplicate table name",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    e.Cancel = true;
-                    return;
-                }
+                MessageBox.Show(this, $"A table named \"{e.NewName}\" already exists.", "Duplicate table name",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                e.Cancel = true;
+                return;
             }
 
             // An edit waiting in the Text view still has the old name, so it goes in first.
@@ -347,17 +341,18 @@ namespace Exceler
             }
             RunReversibly($"rename table \"{e.OldName}\"", () =>
             {
-                RetargetLinks(e.OldName, e.NewName);
-                _tableTabs.Tabs[e.Index].Name = e.NewName;
+                var tab = _tableTabs.Tabs[e.Index];
+                _document.Rename((GridModel)tab.Tag!, e.NewName);
+                tab.Name = e.NewName;
             });
             _grid.Invalidate();
         }
 
         private void OnTextEditorTextChanged(object? sender, EventArgs e)
         {
-            if (_suppressTextChanged || !_hasOpenDocument) return;
+            if (_suppressTextChanged || !_document.IsOpen) return;
             _textDirty = true;
-            MarkDirty();
+            _document.MarkDirty();
             UpdateStatus();
         }
 
@@ -365,8 +360,7 @@ namespace Exceler
         {
             if (!ConfirmDiscardOrSave()) return;
 
-            var model = CreateBlankSheetModel();
-            SetTables(new[] { new TableEntry("Sheet1", model) }, filePath: null);
+            ShowDocument(new Document(new[] { new TableEntry("Sheet1", CreateBlankSheetModel()) }));
             FocusActiveView();
         }
 
@@ -393,13 +387,8 @@ namespace Exceler
         {
             try
             {
-                // A missing file would otherwise be created empty by SQLite.
-                string fullPath = Path.GetFullPath(path);
-                if (!File.Exists(fullPath))
-                    throw new FileNotFoundException($"The file \"{fullPath}\" does not exist.");
-
-                LoadDatabaseFile(fullPath);
-                RememberFile(fullPath);
+                ShowDocument(Document.Open(path));
+                RememberFile(path);
                 WarnIfForeign();
                 return true;
             }
@@ -413,63 +402,55 @@ namespace Exceler
 
         private bool SaveDocument()
         {
-            if (!_hasOpenDocument) return false;
+            if (!_document.IsOpen) return false;
             if (!CommitActiveViewToModel()) return false;
 
-            if (string.IsNullOrEmpty(_currentFilePath))
+            if (_document.FilePath is not { } path)
                 return SaveDocumentAs();
-            if (_foreignFile)
-                return SaveForeignFile();
-
-            return WriteCurrentDocument(_currentFilePath, overwriteTarget: false);
+            return _document.IsForeign ? SaveForeignFile() : WriteDocument(path);
         }
 
         private bool SaveDocumentAs()
         {
-            if (!_hasOpenDocument) return false;
+            if (!_document.IsOpen) return false;
             if (!CommitActiveViewToModel()) return false;
 
-            bool isTomlArchive = IsTomlArchivePath(_currentFilePath);
             using var dialog = new SaveFileDialog
             {
                 Title = "Save file",
                 Filter = SaveFileFilter,
-                FilterIndex = isTomlArchive ? 2 : 1,
-                DefaultExt = isTomlArchive ? "xlrz" : "xlrs",
+                FilterIndex = _document.IsArchive ? 2 : 1,
+                DefaultExt = _document.IsArchive ? "xlrz" : "xlrs",
                 AddExtension = true,
                 OverwritePrompt = true,
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = _currentFilePath != null ? Path.GetFileName(_currentFilePath) : "Untitled.xlrs"
+                FileName = _document.FilePath != null ? _document.Name : "Untitled.xlrs"
             };
 
             if (dialog.ShowDialog(this) != DialogResult.OK) return false;
 
-            bool overwriteDifferentFile = !IsSameFile(dialog.FileName, _currentFilePath);
-            if (!overwriteDifferentFile && _foreignFile)
-                return SaveForeignFile();
-            return WriteCurrentDocument(dialog.FileName, overwriteTarget: overwriteDifferentFile);
+            return _document.IsForeign && _document.IsFile(dialog.FileName) ? SaveForeignFile() : WriteDocument(dialog.FileName);
         }
 
         private bool CloseDocument()
         {
-            if (!_hasOpenDocument) return true;
+            if (!_document.IsOpen) return true;
             if (!ConfirmDiscardOrSave()) return false;
 
-            SetClosedState();
+            ShowDocument(Document.Closed());
             return true;
         }
 
         private bool ConfirmDiscardOrSave()
         {
-            if (!_hasOpenDocument) return true;
+            if (!_document.IsOpen) return true;
             if (!IsTextViewActive)
                 _grid.CommitEdit();
-            if (!_isDirty) return true;
+            if (!_document.IsDirty) return true;
 
-            string name = _currentFilePath != null ? Path.GetFileName(_currentFilePath) : "Untitled";
             var result = MessageBox.Show(
                 this,
-                $"Save changes to \"{name}\"?",
+                $"Save changes to \"{_document.Name}\"?",
                 "Unsaved changes",
                 MessageBoxButtons.YesNoCancel,
                 MessageBoxIcon.Warning);
@@ -484,7 +465,7 @@ namespace Exceler
 
         private bool CommitActiveViewToModel()
         {
-            if (!_hasOpenDocument) return true;
+            if (!_document.IsOpen) return true;
             if (IsTextViewActive)
                 return SyncTextToModelIfDirty();
 
@@ -507,10 +488,8 @@ namespace Exceler
                 bool redrawText = false;
                 RunReversibly("text edit", () =>
                 {
-                    DetachModel(currentModel);
-                    AttachModel(updatedModel);
+                    _document.Replace(currentModel, updatedModel);
                     selectedTab.Tag = updatedModel;
-                    RefreshLibrary();
                     bool rearranged = updatedModel.ArrangeRows();
                     _grid.Model = updatedModel;
                     _textDirty = false;
@@ -538,7 +517,7 @@ namespace Exceler
             _suppressTextChanged = true;
             try
             {
-                if (!_hasOpenDocument || CurrentModel is not { } model)
+                if (!_document.IsOpen || CurrentModel is not { } model)
                 {
                     _textEditor.Text = string.Empty;
                     _textEditor.ReadOnly = true;
@@ -597,22 +576,16 @@ namespace Exceler
 
         private void CreateNewTable()
         {
-            if (!_hasOpenDocument) return;
+            if (!_document.IsOpen) return;
             if (!CommitActiveViewToModel()) return;
 
-            string tableName = GenerateUniqueTableName();
-            var model = CreateBlankSheetModel();
-            RunReversibly("new table", () =>
-            {
-                AttachModel(model);
-                _tableTabs.AddTab(tableName, model, select: true);
-            });
+            RunReversibly("new table", () => AddTable(_document.UnusedName(), CreateBlankSheetModel(), select: true));
             FocusActiveView();
         }
 
         private void DeleteTable(int index)
         {
-            if (!_hasOpenDocument || index < 0 || index >= _tableTabs.TabCount) return;
+            if (!_document.IsOpen || index < 0 || index >= _tableTabs.TabCount) return;
 
             var tab = _tableTabs.Tabs[index];
             var model = tab.Tag as GridModel;
@@ -641,8 +614,7 @@ namespace Exceler
             RunReversibly($"delete table \"{name}\"", () =>
             {
                 // Looked up again: applying the text above can replace a model, but not move a tab.
-                if (_tableTabs.Tabs[index].Tag is GridModel current)
-                    DetachModel(current);
+                _document.Remove((GridModel)_tableTabs.Tabs[index].Tag!);
                 _tableTabs.RemoveTabAt(index);
             });
             FocusActiveView();
@@ -801,7 +773,7 @@ namespace Exceler
 
         private void Grid_ColumnContextMenuRequested(object? sender, ColumnContextMenuEventArgs e)
         {
-            if (!_hasOpenDocument || CurrentModel is not { } model)
+            if (!_document.IsOpen || CurrentModel is not { } model)
                 return;
 
             _gridContextMenu.Items.Clear();
@@ -879,7 +851,7 @@ namespace Exceler
         private bool TryCommitAndGetActiveModel(out GridModel model)
         {
             model = null!;
-            if (!_hasOpenDocument || CurrentModel == null)
+            if (!_document.IsOpen || CurrentModel == null)
                 return false;
             if (!CommitActiveViewToModel())
                 return false;
@@ -888,24 +860,6 @@ namespace Exceler
 
             model = currentModel;
             return true;
-        }
-
-        private string GenerateUniqueTableName()
-        {
-            for (int i = 1; ; i++)
-            {
-                string candidate = $"Sheet{i}";
-                bool exists = false;
-                for (int t = 0; t < _tableTabs.TabCount; t++)
-                {
-                    if (string.Equals(_tableTabs.Tabs[t].Name, candidate, StringComparison.OrdinalIgnoreCase))
-                    {
-                        exists = true;
-                        break;
-                    }
-                }
-                if (!exists) return candidate;
-            }
         }
 
         private static string SuggestNewColumnName(GridModel model)
@@ -971,13 +925,12 @@ namespace Exceler
 
         private void OpenSqlDialog()
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
+            if (!_document.IsOpen || !CommitActiveViewToModel()) return;
 
             try
             {
-                var tables = CollectTables();
-                ExecuteSqlQuietly(tables);
-                using var snapshot = CreateSqlSnapshot(tables);
+                ExecuteSqlQuietly();
+                using var snapshot = _document.CreateSqlSnapshot();
                 using var dialog = new SqlQueryDialog(snapshot, SaveAsReport);
                 dialog.ShowDialog(this);
             }
@@ -991,13 +944,13 @@ namespace Exceler
         /// <summary>Runs the SQL() queries. Their answers are shown, not stored, so the document is not changed.</summary>
         private void ExecuteSql()
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
+            if (!_document.IsOpen || !CommitActiveViewToModel()) return;
 
             SqlExecutionResult result;
             try
             {
                 Cursor.Current = Cursors.WaitCursor;
-                result = SqlExecution.Run(CollectTables());
+                result = SqlExecution.Run(_document.Tables);
             }
             catch (SQLiteException ex)
             {
@@ -1021,26 +974,16 @@ namespace Exceler
                 _hint.Text = result.Describe();
         }
 
-        private bool WriteCurrentDocument(string targetPath, bool overwriteTarget)
+        private bool WriteDocument(string path)
         {
             try
             {
-                var tables = CollectTables();
                 // Another program's own file is left as it is.
-                if (!PutTablesInOrder(tables, ask: !(_foreignFile && IsSameFile(targetPath, _currentFilePath)))) return false;
-                EnsureRowIds(tables);
-                if (!ConfirmSaveDespiteFailures(tables)) return false;
-                if (IsTomlArchivePath(targetPath))
-                    TomlArchiveStore.Save(targetPath, tables);
-                else
-                    SqliteTableStore.Save(targetPath, tables, overwriteTarget, _tablesInFile);
-                if (!IsSameFile(targetPath, _currentFilePath))
-                    _foreignFile = false; // what was just written is Exceler's own
-                _currentFilePath = targetPath;
-                _tablesInFile = tables.Select(t => t.Name).ToList();
-                _isDirty = false;
-                foreach (var step in _changes.All) step.Dirty = true; // none of them is what the file holds now
-                RememberFile(targetPath);
+                if (!PutTablesInOrder(ask: !(_document.IsForeign && _document.IsFile(path)))) return false;
+                EnsureRowIds();
+                if (!ConfirmSaveDespiteFailures()) return false;
+                _document.Save(path);
+                RememberFile(path);
                 UpdateFileUiState();
                 return true;
             }
@@ -1053,10 +996,10 @@ namespace Exceler
         }
 
         /// <summary>When any table fails a validation, asks whether to save it all the same.</summary>
-        private bool ConfirmSaveDespiteFailures(IReadOnlyList<TableEntry> tables)
+        private bool ConfirmSaveDespiteFailures()
         {
             const int maxLines = 12;
-            var lines = tables
+            var lines = _document.Tables
                 .SelectMany(t => t.Model.GetValidationReport().Failures.Select(f => $"{t.Name} - {f.Describe()}"))
                 .ToList();
             if (lines.Count == 0) return true;
@@ -1068,80 +1011,35 @@ namespace Exceler
         }
 
         /// <summary>Gives every table its ID column and values before it is written.</summary>
-        private void EnsureRowIds(IReadOnlyList<TableEntry> tables)
+        private void EnsureRowIds()
         {
-            bool changed = false;
-            foreach (var table in tables)
-                changed |= RowIds.Ensure(table.Model);
-            if (!changed) return;
-
-            MarkDirty(); // stays set if the write fails
+            if (!_document.EnsureRowIds()) return;
             if (IsTextViewActive)
                 RefreshTextViewInPlace();
             UpdateStatus();
         }
 
-        private void LoadDatabaseFile(string databasePath)
-        {
-            var tables = IsTomlArchivePath(databasePath)
-                ? TomlArchiveStore.Load(databasePath)
-                : SqliteTableStore.Load(databasePath);
-            bool foreign = !SqliteTableStore.IsExcelerFile(databasePath);
-            SetTables(tables, databasePath);
-            _foreignFile = foreign;
-        }
-
-        private static bool IsTomlArchivePath(string? path) =>
-            string.Equals(Path.GetExtension(path), ".xlrz", StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>Makes these tables the document: one just opened from the file, or a new one.</summary>
-        private void SetTables(IReadOnlyList<TableEntry> tables, string? filePath)
+        /// <summary>Opens this document in the window, in place of the one there.</summary>
+        private void ShowDocument(Document document)
         {
             _grid.CancelEdit();
-            ForgetChanges();
-            _links.Sql.Clear(); // answers belong to the document they were asked in
-            _currentFilePath = filePath;
-            _tablesInFile = filePath == null ? Array.Empty<string>() : tables.Select(t => t.Name).ToList();
-            if (filePath == null) _foreignFile = false;
-            _hasOpenDocument = true;
-            _isDirty = false;
-            ShowTables(tables, selected: 0);
+            _grid.ClearUndo();
+            _document.DirtyChanged -= UpdateFileUiState;
+            _document.CellChanged -= OnCellChanged;
+            _document = document;
+            _document.DirtyChanged += UpdateFileUiState;
+            _document.CellChanged += OnCellChanged;
+            ShowTables(selected: 0);
         }
 
-        /// <summary>Puts these tables in the tabs in place of the ones there.</summary>
-        private void ShowTables(IReadOnlyList<TableEntry> tables, int selected)
+        /// <summary>Makes the tabs those of the document's tables.</summary>
+        private void ShowTables(int selected)
         {
             _updatingTabs = true;
             try
             {
-                ClearTables();
-                foreach (var table in tables)
-                    AttachModel(table.Model);
-                _tableTabs.SetTabs(tables.Select(t => (t.Name, (object?)t.Model)), Math.Max(selected, 0));
-                _textDirty = false;
-                RefreshLibrary();
-            }
-            finally
-            {
-                _updatingTabs = false;
-            }
-
-            ShowSelectedTable();
-        }
-
-        private void SetClosedState()
-        {
-            _updatingTabs = true;
-            try
-            {
-                ForgetChanges();
-                _links.Sql.Clear();
-                ClearTables();
-                _currentFilePath = null;
-                _tablesInFile = Array.Empty<string>();
-                _foreignFile = false;
-                _hasOpenDocument = false;
-                _isDirty = false;
+                _grid.CancelEdit();
+                _tableTabs.SetTabs(_document.Tables.Select(t => (t.Name, (object?)t.Model)), Math.Max(selected, 0));
                 _textDirty = false;
             }
             finally
@@ -1150,42 +1048,13 @@ namespace Exceler
             }
 
             ShowSelectedTable();
-            UpdateFileUiState();
         }
 
-        private void ClearTables()
+        /// <summary>Adds a table to the document, and a tab for it.</summary>
+        private void AddTable(string name, GridModel table, bool select)
         {
-            _grid.CancelEdit();
-            foreach (var tab in _tableTabs.Tabs)
-            {
-                if (tab.Tag is GridModel model)
-                    DetachModel(model);
-            }
-            _tableTabs.ClearTabs();
-        }
-
-        private IReadOnlyList<TableEntry> CollectTables()
-        {
-            var tables = new List<TableEntry>(_tableTabs.TabCount);
-            foreach (var tab in _tableTabs.Tabs)
-            {
-                if (tab.Tag is GridModel model)
-                    tables.Add(new TableEntry(tab.Name, model));
-            }
-            return tables;
-        }
-
-        private void AttachModel(GridModel model) => model.CellChanged += OnModelCellChanged;
-
-        private void DetachModel(GridModel model) => model.CellChanged -= OnModelCellChanged;
-
-        /// <summary>Links go by table name, so they are pointed at the new one.</summary>
-        private void RetargetLinks(string oldName, string newName)
-        {
-            foreach (var table in CollectTables())
-            {
-                table.Model.RetargetLinks(oldName, newName);
-            }
+            _document.Add(name, table);
+            _tableTabs.AddTab(name, table, select);
         }
 
         private void GoToRow(string table, int row)
@@ -1203,25 +1072,8 @@ namespace Exceler
                 }
         }
 
-        /// <summary>
-        /// Lets every open table look up the others' rows, and gives each the functions of the Library table (or none if
-        /// there is no such table). Cheap when nothing changed.
-        /// </summary>
-        private void RefreshLibrary()
+        private void OnCellChanged(object? sender, CellChangedEventArgs e)
         {
-            var tables = CollectTables();
-            _links.SetTables(tables.Select(t => t.Model).ToList());
-            FunctionLibrary.Apply(tables);
-        }
-
-        private bool IsLibraryModel(object? model) =>
-            _tableTabs.Tabs.Any(tab => ReferenceEquals(tab.Tag, model) && FunctionLibrary.IsLibrary(tab.Name));
-
-        private void OnModelCellChanged(object? sender, CellChangedEventArgs e)
-        {
-            if (IsLibraryModel(sender))
-                RefreshLibrary();
-            MarkDirty();
             UpdateStatus();
             if (sender is GridModel model && e.Row < model.RowCount && e.Column < model.ColumnCount)
             {
@@ -1236,22 +1088,11 @@ namespace Exceler
         private static string? LoneColumnHint(GridModel model, string source) =>
             FormulaHelp.DescribeLoneColumn(source, name => model.ResolveColumn(name) >= 0);
 
-        private void MarkDirty()
-        {
-            if (_isDirty) return;
-            _isDirty = true;
-            UpdateFileUiState();
-        }
-
         private string GetInitialDialogDirectory()
         {
-            if (_currentFilePath != null)
-            {
-                string? dir = Path.GetDirectoryName(_currentFilePath);
-                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                    return dir;
-            }
-            return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return _document.Folder is { } folder && Directory.Exists(folder)
+                ? folder
+                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         }
 
         private void ShowSelectedTable()
@@ -1268,21 +1109,17 @@ namespace Exceler
 
         private void UpdateFileUiState()
         {
-            _tableTabs.AllowCreate = _hasOpenDocument;
-            _formulasPanel.Enabled = _hasOpenDocument && CurrentModel != null;
+            _tableTabs.AllowCreate = _document.IsOpen;
+            _formulasPanel.Enabled = _document.IsOpen && CurrentModel != null;
 
-            string dirtyMark = _isDirty ? "*" : "";
-            if (!_hasOpenDocument)
-                Text = BaseTitle;
-            else
-                Text = $"{(_currentFilePath == null ? "Untitled" : Path.GetFileName(_currentFilePath))}{dirtyMark} - {BaseTitle}";
+            Text = _document.IsOpen ? $"{_document.Name}{(_document.IsDirty ? "*" : "")} - {BaseTitle}" : BaseTitle;
         }
 
         private void UpdateStatus()
         {
             UpdateStatusText();
             // Greyed out while there is nothing for it to run. Each model caches its answer until it changes.
-            _runSqlButton.Enabled = _hasOpenDocument && CollectTables().Any(t => t.Model.UsesSql);
+            _runSqlButton.Enabled = _document.IsOpen && _document.Tables.Any(t => t.Model.UsesSql);
             // Checking is cached by the model, so this costs nothing until something changes.
             _validationBanner.Show(CurrentModel?.GetValidationReport() ?? ValidationReport.Passed);
 
@@ -1294,7 +1131,7 @@ namespace Exceler
 
             // Typing a formula: show how to call the function the caret is in (or that the name isn't a function).
             SignatureHelp? help = null;
-            if (_hasOpenDocument && _tableTabs.TabCount > 0 && !IsTextViewActive && _grid.IsEditing)
+            if (_document.IsOpen && _tableTabs.TabCount > 0 && !IsTextViewActive && _grid.IsEditing)
                 help = _grid.PickNote != null ? null
                     : FormulaHelp.Describe(_grid.EditText, _grid.EditCaret, _grid.Model.EffectiveFunctionDefinitions);
             ShowHelp(help);
@@ -1319,7 +1156,7 @@ namespace Exceler
 
         private void UpdateStatusText()
         {
-            if (!_hasOpenDocument)
+            if (!_document.IsOpen)
             {
                 _position.Text = "No file open";
                 _hint.Text = "Choose New or Open on the File menu to get started.";

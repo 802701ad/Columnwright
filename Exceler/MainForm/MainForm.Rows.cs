@@ -41,7 +41,7 @@ namespace Exceler
         /// </summary>
         private void EditCellInWindow()
         {
-            if (!_hasOpenDocument || IsTextViewActive || CurrentModel is not { RowCount: > 0, ColumnCount: > 0 } model) return;
+            if (!_document.IsOpen || IsTextViewActive || CurrentModel is not { RowCount: > 0, ColumnCount: > 0 } model) return;
             if (!_grid.EditsAsText)
             {
                 FocusActiveView();
@@ -112,9 +112,9 @@ namespace Exceler
 
         private void OnGridRowsChanged(object? sender, EventArgs e)
         {
-            if (IsLibraryModel(CurrentModel))
-                RefreshLibrary();
-            MarkDirty();
+            if (CurrentModel is { } model && model == _document.Library)
+                _document.RefreshLibrary();
+            _document.MarkDirty();
             UpdateStatus();
         }
 

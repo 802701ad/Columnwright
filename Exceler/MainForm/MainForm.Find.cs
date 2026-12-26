@@ -31,7 +31,7 @@ namespace Exceler
 
         private void OpenReplace()
         {
-            if (!_hasOpenDocument || CurrentModel == null) return;
+            if (!_document.IsOpen || CurrentModel == null) return;
             if (!IsTextViewActive) _grid.CommitEdit();
             _findBar.OpenToReplace();
             RefreshFind();
@@ -39,7 +39,7 @@ namespace Exceler
 
         private void Replace(bool all)
         {
-            if (!_hasOpenDocument || CurrentModel == null) return;
+            if (!_document.IsOpen || CurrentModel == null) return;
             if (_findBar.Wanted.Length == 0) OpenFind();
             else if (IsTextViewActive) ReplaceInText(all);
             else ReplaceInCells(all);
@@ -119,7 +119,7 @@ namespace Exceler
 
         private void OpenFind()
         {
-            if (!_hasOpenDocument || CurrentModel == null) return;
+            if (!_document.IsOpen || CurrentModel == null) return;
             if (!IsTextViewActive) _grid.CommitEdit();
             else if (!_findBar.ContainsFocus && _textEditor.SelectionLength > 0 && !_textEditor.SelectedText.Contains('\n'))
                 _findBar.Wanted = _textEditor.SelectedText;
@@ -139,7 +139,7 @@ namespace Exceler
         /// <summary>Goes to the next one, or the one before; asks what to find if nothing was looked for yet.</summary>
         private void FindNext(bool forward)
         {
-            if (!_hasOpenDocument || CurrentModel == null) return;
+            if (!_document.IsOpen || CurrentModel == null) return;
             if (_findBar.Wanted.Length == 0)
             {
                 OpenFind();
@@ -193,7 +193,7 @@ namespace Exceler
             for (int i = 1; i < count; i++)
             {
                 int index = (here + i) % count;
-                if (_tableTabs.Tabs[index].Tag is not GridModel model || FindIn(model).Count == 0) continue;
+                if (FindIn(_document.Tables[index].Model).Count == 0) continue;
                 _tableTabs.SelectedIndex = index;
                 if (_tableTabs.SelectedIndex == index) Find(0, forward: true, orHere: true);
                 return;
@@ -204,7 +204,7 @@ namespace Exceler
         private void RefreshFind()
         {
             if (!_findBar.Visible) return;
-            if (!_hasOpenDocument || CurrentModel == null)
+            if (!_document.IsOpen || CurrentModel == null)
             {
                 CloseFind();
                 return;
@@ -226,7 +226,7 @@ namespace Exceler
                 : inText ? "Not found"
                 : _grid.Model.View.IsFiltered ? "Not in the rows shown"
                 : "Not in this table";
-            int elsewhere = inText ? 0 : CollectTables().Where(t => t.Model != _grid.Model).Sum(t => FindIn(t.Model).Count);
+            int elsewhere = inText ? 0 : _document.Tables.Where(t => t.Model != _grid.Model).Sum(t => FindIn(t.Model).Count);
             _findBar.Tell(count, elsewhere > 0 ? $"{elsewhere:N0} in other tables" : string.Empty);
         }
     }

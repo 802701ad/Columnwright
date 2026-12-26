@@ -7,11 +7,10 @@ namespace Exceler
     {
         private void OpenReports()
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
+            if (!_document.IsOpen || !CommitActiveViewToModel()) return;
 
-            var tables = CollectTables();
-            ExecuteSqlQuietly(tables); // so that columns filled by SQL() have their answers
-            var reports = Reports.Read(tables);
+            ExecuteSqlQuietly(); // so that columns filled by SQL() have their answers
+            var reports = Reports.Read(_document.Tables);
             if (reports.Count == 0)
             {
                 MessageBox.Show(this,
@@ -21,18 +20,14 @@ namespace Exceler
                 return;
             }
 
-            using var dialog = new ReportsDialog(reports, () => CreateSqlSnapshot(tables), GetInitialDialogDirectory());
+            using var dialog = new ReportsDialog(reports, _document.CreateSqlSnapshot, GetInitialDialogDirectory());
             dialog.ShowDialog(this);
         }
-
-        /// <summary>A throwaway copy of the data for Run SQL and reports.</summary>
-        private SQLiteConnection CreateSqlSnapshot(IReadOnlyList<TableEntry> tables) =>
-            SqliteTableStore.CreateSavedSnapshot(IsTomlArchivePath(_currentFilePath) ? null : _currentFilePath, tables, _tablesInFile);
 
         /// <summary>Saves a query as a report, creating the Reports table if there is none. False if nothing was saved.</summary>
         private bool SaveAsReport(IWin32Window owner, string sql)
         {
-            var existing = CollectTables().FirstOrDefault(t => Reports.IsReports(t.Name));
+            var existing = _document.Tables.FirstOrDefault(t => Reports.IsReports(t.Name));
             if (existing != null && !Reports.CanHold(existing.Model))
             {
                 MessageBox.Show(owner, $"The table \"{existing.Name}\" needs the columns Name and SQL to hold reports.",
@@ -40,7 +35,7 @@ namespace Exceler
                 return false;
             }
 
-            var names = Reports.Read(CollectTables()).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var names = Reports.Read(_document.Tables).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             string? name = InputDialog.ShowPrompt(owner, "Save as Report", "Report name:", string.Empty,
                 value => value.Length == 0 ? "Enter a name." : null);
             if (name == null) return false;
@@ -54,9 +49,7 @@ namespace Exceler
                 if (model == null)
                 {
                     model = Reports.CreateTable();
-                    AttachModel(model);
-                    _tableTabs.AddTab(Reports.TableName, model, select: false);
-                    RefreshLibrary();
+                    AddTable(Reports.TableName, model, select: false);
                 }
                 Reports.Store(model, name, sql);
             });
@@ -65,7 +58,7 @@ namespace Exceler
 
         private void ExportForReporting()
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
+            if (!_document.IsOpen || !CommitActiveViewToModel()) return;
 
             using var dialog = new SaveFileDialog
             {
@@ -73,24 +66,22 @@ namespace Exceler
                 Filter = "SQLite databases (*.sqlite;*.db)|*.sqlite;*.db",
                 DefaultExt = "sqlite",
                 InitialDirectory = GetInitialDialogDirectory(),
-                FileName = (_currentFilePath != null ? Path.GetFileNameWithoutExtension(_currentFilePath) : "Untitled") + "-values.sqlite"
+                FileName = Path.GetFileNameWithoutExtension(_document.Name) + "-values.sqlite"
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
             // The export holds results, not formulas: written over the workbook it would destroy them.
-            if (_currentFilePath != null &&
-                string.Equals(Path.GetFullPath(dialog.FileName), Path.GetFullPath(_currentFilePath), StringComparison.OrdinalIgnoreCase))
+            if (_document.IsFile(dialog.FileName))
             {
                 MessageBox.Show(this, "Choose a different file: the export would replace your formulas with their results.",
                     "Export for Reporting", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            var tables = CollectTables();
-            ExecuteSqlQuietly(tables);
+            ExecuteSqlQuietly();
             try
             {
-                int errors = ValueDatabase.Export(dialog.FileName, tables);
+                int errors = ValueDatabase.Export(dialog.FileName, _document.Tables);
                 _hint.Text = errors == 0
                     ? $"Exported {Path.GetFileName(dialog.FileName)}."
                     : $"Exported {Path.GetFileName(dialog.FileName)}; {errors:N0} cell(s) hold errors, which make their columns text.";

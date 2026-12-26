@@ -10,8 +10,7 @@
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
 
-            var choice = ExternalSourceDialog.Prompt(this, model,
-                _currentFilePath == null ? null : Path.GetDirectoryName(Path.GetFullPath(_currentFilePath)));
+            var choice = ExternalSourceDialog.Prompt(this, model, _document.Folder);
             if (choice == null) return;
 
             RunReversibly("external source", () => model.External = choice.Source);
@@ -44,8 +43,8 @@
 
         private void PullAll()
         {
-            if (!_hasOpenDocument || !CommitActiveViewToModel()) return;
-            var names = CollectTables().Where(t => t.Model.External != null).Select(t => t.Name).ToList();
+            if (!_document.IsOpen || !CommitActiveViewToModel()) return;
+            var names = _document.Tables.Where(t => t.Model.External != null).Select(t => t.Name).ToList();
             if (names.Count == 0)
             {
                 MessageBox.Show(this, "No table has an external source. Set one with Table → External Source...",
@@ -61,8 +60,8 @@
             if (_pulling) return;
 
             // The pull works on a copy: the window goes on painting the real tables while it runs on another thread.
-            var tables = AiEdits.Copy(CollectTables().ToList());
-            string? folder = _currentFilePath == null ? null : Path.GetDirectoryName(Path.GetFullPath(_currentFilePath));
+            var tables = AiEdits.Copy(_document.Tables);
+            string? folder = _document.Folder;
 
             // The window reports on each table and stays open until it is closed.
             List<PullResult> results;
@@ -91,8 +90,7 @@
         private void ReplaceModel(string name, GridModel model)
         {
             var tab = _tableTabs.Tabs.First(t => t.Name == name);
-            if (tab.Tag is GridModel old) DetachModel(old);
-            AttachModel(model);
+            _document.Replace((GridModel)tab.Tag!, model);
             tab.Tag = model;
             if (ReferenceEquals(tab, _tableTabs.SelectedTab)) _grid.Model = model;
         }

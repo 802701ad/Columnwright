@@ -22,7 +22,7 @@ namespace Exceler
 
         private void UpdateOrderBar()
         {
-            bool shown = _hasOpenDocument && CurrentModel is { ColumnCount: > 0 } model && ReferenceEquals(model, _grid.Model) &&
+            bool shown = _document.IsOpen && CurrentModel is { ColumnCount: > 0 } model && ReferenceEquals(model, _grid.Model) &&
                          _tableTabs.SelectedTab is { } tab && TakesOrder(tab.Name);
             _orderBar.Show(shown ? OrderStatus.Of(CurrentModel!, _grid.HasLooseRow) : null);
         }
@@ -151,7 +151,7 @@ namespace Exceler
 
         private void AfterRowsMoved()
         {
-            MarkDirty();
+            _document.MarkDirty();
             if (IsTextViewActive) RefreshTextViewFromModel();
             UpdateStatus();
         }
@@ -160,8 +160,9 @@ namespace Exceler
         /// Before saving: asks for the order of every table that has none, and puts the rows of the others in theirs.
         /// Returns false if the user cancels the save.
         /// </summary>
-        private bool PutTablesInOrder(IReadOnlyList<TableEntry> tables, bool ask)
+        private bool PutTablesInOrder(bool ask)
         {
+            var tables = _document.Tables;
             _grid.SettleRow();
             var open = tables.Where(t => t.Model.RowOrder == null && TakesOrder(t.Name) && HasSeveralRows(t.Model)).ToList();
             if (ask && open.Count > 0)

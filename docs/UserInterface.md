@@ -6,9 +6,9 @@ Part of the [Exceler Code Guide](../CodeGuide.md), whose section numbers go on h
 
 ### `MainForm`
 
-The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* views, the `SheetTabBar`, the status bar, and the file lifecycle (`_currentFilePath`, `_isDirty`, `_textDirty`). Notable pieces:
+The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* views, the `SheetTabBar`, and the status bar, and asks the user about files. What is open is in its `_document` (see below). Notable pieces:
 
-* `CurrentModel` is the selected table tab's `Tag`. Models are attached to `MainForm` through `AttachModel` / `DetachModel` (subscribing `CellChanged` to mark the document dirty and refresh the status).
+* **The document** (`Data/Workbook/Document.cs`) holds everything about the open file that doesn't depend on how it is looked at, so it is tested without a window (`DocumentTests`). `ShowDocument` puts another one in the window. The tabs follow it: whatever adds, removes, renames, replaces or reorders a table does so in the document first, then in the tabs (`AddTable` does both). `CurrentModel` is the selected tab's `Tag`.
 * `CommitActiveViewToModel`, `TryCommitAndGetActiveModel` and `SyncTextToModelIfDirty` make sure whichever view is active is flushed to the model before operations that need it (save, add column, run SQL).
 * Column commands (`PromptAndInsertColumn`, `RenameColumn`, `PromptColumnSettings`, `DeleteColumn`) validate names, then call the model inside `RunReversibly`. `DeleteColumn` warns about formulas that refer to the column.
 * **The order of a table** (`MainForm.Order.cs`). `UpdateOrderBar` shows `OrderStatus.Of(model)` in the `OrderBar` above the grid: a row of `OrderPart`s (labels, columns with an arrow, notes, links), kept short because it is always in sight; sentences go in the tip. `AskForOrder` opens the `OrderDialog` once per table when a formula that goes by the rows is entered; `PutTablesInOrder` asks for the rest before a save. Once the order is settled the same bar suggests validations (see [Validations](../CodeGuide.md#validations)). Another program's own file, saved in place, is left alone. Declaring goes through `RunReversibly`.
@@ -60,7 +60,7 @@ Code: `GridEditor.Undo.cs`. Two stacks of `Step`s: cell changes within one row (
 
 #### Undoing everything else
 
-Code: `MainForm.Undo.cs`, `Model/ChangeHistory.cs`. A change to columns, tables, values, functions, validations or sources goes through `RunReversibly(label, change)`. It first keeps a `Snapshot`: clones of all tables, plus the grid's steps so far, pointed at the clones. The grid starts afresh, so its steps are always the ones since the last such change. Ctrl+Z empties them first, then returns to the snapshot and hands its steps back; Ctrl+Y does the reverse. **A change that goes neither through the grid nor through `RunReversibly` is passed over by Ctrl+Z and lost.** At most 20 snapshots are kept.
+Code: `MainForm.Undo.cs`, `Document.Change`, `Model/ChangeHistory.cs`. A change to columns, tables, values, functions, validations or sources goes through `RunReversibly(label, change)`. `Document.Change` first keeps a `Snapshot`: clones of all tables, plus a `ViewState` from the window with the selection and the grid's steps so far, pointed at the clones. The grid starts afresh, so its steps are always the ones since the last such change. Ctrl+Z empties them first, then returns to the snapshot and hands its steps back; Ctrl+Y does the reverse. **A change that goes neither through the grid nor through `RunReversibly` is passed over by Ctrl+Z and lost.** At most 20 snapshots are kept.
 
 #### Keeping rows in order
 

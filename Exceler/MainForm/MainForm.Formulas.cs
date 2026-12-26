@@ -4,9 +4,6 @@
     // (Values are in MainForm.Values.cs.)
     public partial class MainForm
     {
-        private GridModel? LibraryModel =>
-            CollectTables().FirstOrDefault(t => FunctionLibrary.IsLibrary(t.Name))?.Model;
-
         private void RefreshFormulasPanel()
         {
             var model = CurrentModel;
@@ -29,7 +26,7 @@
                 return new ValidationInfo(validation.Key, validation.Value, status, failure?.Describe());
             }).ToList();
 
-            _formulasPanel.ShowContents(model.GetValueResults(), FunctionLibrary.Describe(model, LibraryModel), validations,
+            _formulasPanel.ShowContents(model.GetValueResults(), FunctionLibrary.Describe(model, _document.Library), validations,
                 model.External?.Describe() ?? Array.Empty<(string, string)>());
         }
 
@@ -78,7 +75,7 @@
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
             var source = item.Shared
-                ? LibraryModel is { } library ? FunctionLibrary.Read(library) : Array.Empty<KeyValuePair<string, string>>()
+                ? _document.Library is { } library ? FunctionLibrary.Read(library) : Array.Empty<KeyValuePair<string, string>>()
                 : model.FunctionDefinitions;
             var entry = source.FirstOrDefault(d => d.Key == item.Name);
             if (entry.Key == null) return;
@@ -89,7 +86,7 @@
         {
             var answer = DefinitionDialog.ShowPrompt(this, FormulaKind.Functions, title, start, entered =>
             {
-                var library = LibraryModel;
+                var library = _document.Library;
                 if (entered.Shared && library != null && !FunctionLibrary.CanHold(library))
                     return $"The {FunctionLibrary.TableName} table needs columns called {FunctionLibrary.NameColumn} " +
                         $"and {FunctionLibrary.DefinitionColumn}.";
@@ -111,12 +108,12 @@
             bool moving = existing != null && existing.Shared != answer.Shared;
             string? over = existing != null && !moving ? existing.Name : null;
 
-            bool newLibrary = answer.Shared && LibraryModel == null;
+            bool newLibrary = answer.Shared && _document.Library == null;
             RunReversibly($"{(existing == null ? "add" : "edit")} function \"{existing?.Name ?? answer.Name}\"", () =>
             {
                 if (moving) RemoveFunctionFrom(model, existing!);
                 if (answer.Shared)
-                    FunctionLibrary.Define(LibraryModel ?? CreateLibrary(), answer.Name, answer.Formula, over);
+                    FunctionLibrary.Define(_document.Library ?? CreateLibrary(), answer.Name, answer.Formula, over);
                 else
                     model.DefineFunction(answer.Name, answer.Formula, over);
             });
@@ -137,7 +134,7 @@
         private void RemoveFunctionFrom(GridModel model, PanelItem item)
         {
             if (!item.Shared) model.RemoveFunction(item.Name);
-            else if (LibraryModel is { } library) FunctionLibrary.Remove(library, item.Name);
+            else if (_document.Library is { } library) FunctionLibrary.Remove(library, item.Name);
         }
 
         /// <summary>
@@ -152,8 +149,8 @@
             // A shared function is called from any table that has none of its own by that name. A table's own that
             // stands in for a shared one leaves the calls working when it goes.
             int calls = function.Shared
-                ? CollectTables().Where(t => !Own(t.Model)).Sum(t => t.Model.CountCallsTo(function.Name))
-                : LibraryModel is { } library && FunctionLibrary.Read(library).Any(d =>
+                ? _document.Tables.Where(t => !Own(t.Model)).Sum(t => t.Model.CountCallsTo(function.Name))
+                : _document.Library is { } library && FunctionLibrary.Read(library).Any(d =>
                     string.Equals(d.Key, function.Name, StringComparison.OrdinalIgnoreCase))
                     ? 0
                     : model.CountCallsTo(function.Name);
@@ -170,9 +167,7 @@
         private GridModel CreateLibrary()
         {
             var library = FunctionLibrary.CreateTable();
-            AttachModel(library);
-            _tableTabs.AddTab(FunctionLibrary.TableName, library, select: false);
-            RefreshLibrary(); // names the table
+            AddTable(FunctionLibrary.TableName, library, select: false);
             return library;
         }
 
@@ -207,7 +202,7 @@
         private void SuggestValidations()
         {
             if (!TryCommitAndGetActiveModel(out var model)) return;
-            var tables = CollectTables();
+            var tables = _document.Tables;
             using var dialog = new SuggestValidationsDialog(tables, tables.First(t => t.Model == model).Name);
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
