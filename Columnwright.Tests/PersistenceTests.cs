@@ -15,6 +15,7 @@ internal static class PersistenceTests
         ClrsTableOrder();
         ClrsClosedTables();
         ClrsOtherProgramsTable();
+        ClrsOtherProgramsTypes();
         ClrsFailedSaves();
         ClrzInMemoryRoundTrip();
         ClrzRoundTripAndZipLayout();
@@ -216,6 +217,56 @@ internal static class PersistenceTests
             model.SetCell(1, 3, "again");
             document.Save(path); // now the file has the ID column already
             Check("theirs: kept by the next save as well", $"{Ask(path, Index)} {Ask(path, "SELECT Note FROM T WHERE K = 2")}", "1 again");
+        }
+        finally
+        {
+            CleanupTempDir(dir);
+        }
+    }
+
+    // A column can hold anything, whatever its type says. What is shown, copied and written back is what is stored.
+    private static void ClrsOtherProgramsTypes()
+    {
+        var cases = new (string Type, string Sql, string Shown)[]
+        {
+            ("DATE", "'2024-03-05'", "2024-03-05"), ("DATE", "'05/03/2024'", "05/03/2024"), ("DATE", "'soon'", "soon"), ("DATE", "''", ""),
+            ("DATE", "19787", "19787"), ("DATETIME", "'2024-03-05 10:20:30.123'", "2024-03-05 10:20:30.123"), ("TIMESTAMP", "1709634030", "1709634030"),
+            ("INT", "3000000000", "3000000000"), ("TINYINT", "300", "300"), ("INTEGER", "9223372036854775807", "9223372036854775807"),
+            ("INTEGER", "'n/a'", "n/a"), ("INTEGER", "''", ""), ("REAL", "10.0", "10"), ("REAL", "0.1", "0.1"), ("REAL", "'about 3'", "about 3"),
+            ("DECIMAL(10,2)", "12.5", "12.5"), ("BOOLEAN", "1", "1"), ("BOOLEAN", "0", "0"), ("BOOLEAN", "'yes'", "yes"),
+            ("GUID", "'not one'", "not one"), ("VARCHAR(4)", "'longer than four'", "longer than four"), ("TEXT", "'007'", "007"),
+            ("BLOB", "x'0AFF'", "0AFF"), ("INTEGER", "x'0AFF'", "0AFF"), ("DATE", "NULL", "")
+        };
+        string dir = CreateTempDir();
+        try
+        {
+            string path = Path.Combine(dir, "typed.db");
+            Ask(path, $"CREATE TABLE T ({string.Join(", ", cases.Select((c, i) => $"\"c {i}\" {c.Type}"))}); " +
+                $"INSERT INTO T VALUES ({string.Join(", ", cases.Select(c => c.Sql))})");
+            string Stored(int column) => $"{Ask(path, $"SELECT typeof(\"c {column}\") || ' ' || quote(\"c {column}\") FROM T")}";
+            var before = cases.Select((_, i) => Stored(i)).ToList();
+
+            void Compare(string what, Document document)
+            {
+                for (int i = 0; i < cases.Length; i++)
+                    Check($"typed, {what}: {cases[i].Sql} in {cases[i].Type}", document.Tables[0].Model.GetSource(0, i), cases[i].Shown);
+            }
+            var opened = Document.Open(path);
+            Compare("opened", opened);
+            Check("typed: names", opened.Tables[0].Model.Columns[3].Header, "c 3");
+
+            opened.EnsureRowIds();
+            opened.Save(path);
+            for (int i = 0; i < cases.Length; i++)
+                if (cases[i].Sql != "NULL" && !cases[i].Sql.StartsWith('x')) // these become text, as the user is told
+                    Check($"typed, written back: {cases[i].Sql} in {cases[i].Type}", Stored(i), before[i]);
+
+            foreach (string extension in new[] { "clrs", "clrz" })
+            {
+                string copy = Path.Combine(dir, "copy." + extension);
+                opened.Save(copy);
+                Compare("copied to " + extension, Document.Open(copy));
+            }
         }
         finally
         {

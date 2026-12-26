@@ -257,15 +257,21 @@ internal static class SqliteTableStore
         if (functionDefinitions != null)
             model.SetFunctionDefinitions(functionDefinitions);
 
+        model.BeginUpdate();
         using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT * FROM {QuoteIdentifier(tableName)} LIMIT 0";
+        using (var names = command.ExecuteReader())
+            for (int column = 0; column < names.FieldCount; column++)
+                model.AddColumn(names.GetName(column));
+
+        // SQLite lets a column hold anything, whatever type it was declared with, but the reader converts a value to that
+        // type: a DATE is written another way, a large INT comes out wrong, and text in either can fail. An expression has
+        // no declared type, so the + (which does nothing else) has every value come as it is stored.
+        string stored = string.Join(", ", model.Columns.Select(c => "+" + QuoteIdentifier(c.Header)));
         // In the order the rows were written, where the table has rowids; without this SQLite may give any order.
-        command.CommandText = $"SELECT * FROM {QuoteIdentifier(tableName)}{(RowIdName(connection, tableName) is { } id ? $" ORDER BY {id}" : string.Empty)}";
+        command.CommandText = $"SELECT {stored} FROM {QuoteIdentifier(tableName)}{(RowIdName(connection, tableName) is { } id ? $" ORDER BY {id}" : string.Empty)}";
 
         using var reader = command.ExecuteReader();
-        model.BeginUpdate();
-        for (int column = 0; column < reader.FieldCount; column++)
-            model.AddColumn(reader.GetName(column));
-
         while (reader.Read())
         {
             var values = new string[reader.FieldCount];

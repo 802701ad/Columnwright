@@ -104,6 +104,8 @@ A Columnwright "file" is a SQLite database. Each **table** in the database is on
 
 **Columnwright is not a database editor.** It can open another program's SQLite database, but saving over it can change the data: empty (NULL) values become blank text, binary data becomes text, and every table gets an [ID column](#the-id-column). A table whose columns you change is rebuilt, losing its column types, indexes and constraints.
 
+You see values as the database holds them, whatever the type of their column. Yes and no are often kept as 1 and 0, for example, and some programs keep a date as a number of seconds.
+
 So when you open a file that Columnwright didn't create, it tells you and offers **Save a Copy...**, which leaves the original as it is. If you carry on without copying, **Save** asks again: **Save a Copy...**, **Overwrite Original** or **Cancel**.
 
 Columnwright knows its own files by their extension, old or new, or by a mark it puts in new files. A file saved as `.db` or `.sqlite` by an earlier version has no mark and is treated as another program's; save a copy once and the copy is recognised.
