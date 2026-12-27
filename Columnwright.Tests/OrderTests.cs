@@ -20,6 +20,8 @@ internal static class OrderTests
         Files();
         Changes();
         Bar();
+        Proposals();
+        Examples();
         Pasting();
         Samples();
         RandomTables();
@@ -288,11 +290,24 @@ internal static class OrderTests
             "Date, then the order entered (Row)");
         Check("guess: newest first", Guess("Date,V", "2025-03-01,5", "2025-02-01,1", "2025-01-01,7"), "Date, last first");
         Check("guess: names in order", Guess("Name,V", "ann,5", "bob,9", "cid,7"), "Name");
-        Check("guess: names in no order", Guess("Name,V", "cid,5", "bob,9", "ann,12", "dan,3"), "maybe the order entered (Row)");
+        Check("guess: names in no order", Guess("Name,V", "cid,5", "bob,9", "ann,12", "dan,3"), "maybe Name");
         Check("guess: one out of place", Guess("Year,V", "1,5", "2,9", "3,2", "5,2", "4,2", "6,1"), "Year");
         Check("guess: by its name", Guess("V,Date", "5,2025-03-01", "9,2025-01-01", "7,2025-02-01"), "maybe Date");
         Check("guess: two rows of the names", Guess("Year,Month", "2,1", "1,5"), "maybe Year");
-        Check("guess: a formula is not entered", Guess("Total,Name", "=1,b", "=2,a", "=3,c"), "maybe the order entered (Row)");
+        Check("guess: a formula is not entered", Guess("Total,Name", "=1,b", "=2,a", "=3,c"), "maybe Name");
+
+        // Row numbers are the last resort: columns come first, as many as it takes to tell the rows apart.
+        Check("guess: a second column where the first repeats", Guess("Item,V", "pen,3", "axe,1", "pen,2"), "maybe Item, then V");
+        Check("guess: a label rather than a number", Guess("Price,Item", "3,pen", "1,axe", "2,fig"), "maybe Item");
+        Check("guess: dates that repeat, in no order", Guess("Payee,Date,V", "x,2025-01-03,5", "a,2025-01-01,1", "b,2025-01-03,7"), "maybe Date, then Payee");
+        Check("guess: three columns", Guess("A,B,C", "y,q,2", "x,q,2", "x,p,2", "x,q,1"), "maybe A, then B, then C");
+        Check("guess: only numbers", Guess("V,W", "3,1", "1,1", "2,1"), "maybe V");
+        Check("guess: rows that are the same", Guess("Item,V", "pen,3", "axe,1", "pen,3"), "maybe Item, then the order entered (Row)");
+        Check("guess: nothing to go by", Guess("Item,V", "pen,1", "pen,1", "pen,1"), "maybe the order entered (Row)");
+        Check("guess: gaps in every column", Guess("Item,V", "pen,", ",1", "axe,2"), "maybe the order entered (Row)");
+        Check("guess: the same while a row is filled in", Guess("Item,V", "pen,3", "axe,1", "pen,2", "pen,"), "maybe Item, then V");
+        Check("guess: many columns, all needed for nothing", Guess("A,B,C,D,E,F,G,H,I,J", "b,b,b,b,b,b,b,b,b,b", "a,a,a,a,a,a,a,a,a,a", "b,b,b,b,b,b,b,b,b,b"),
+            "maybe A, then the order entered (Row)");
 
         var pulled = Sheet("K,V", "2,a", "1,b");
         pulled.External = new ExternalSource { Order = new[] { "V" } };
@@ -449,7 +464,13 @@ internal static class OrderTests
         Check("bar: sorted, where no formula minds", Told(m), "Order ↑Item Sorted for now by ↑V [Clear sort] [Keep this order]");
 
         m = Sheet("Item,V", "pen,3", "axe,1", "pen,2");
-        Check("bar: only as entered", Told(m), "Order as entered? [Number the rows] [Other]");
+        Check("bar: columns before numbers", Told(m), "Order ↑Item ↑V? [Yes] [Other] (One row would move)");
+        Check("bar: says how to keep what is there", OrderStatus.Of(m, false).Tip.Contains("choose Other"), true);
+        m = Sheet("Item,V", "pen,3", "axe,1", "pen,3");
+        Check("bar: numbers for what is left", Told(m), "Order ↑Item then as listed? [Yes] [Other] (One row would move)");
+        Check("bar: and says that it adds them", OrderStatus.Of(m, false).Tip.Contains("adds a Row column"), true);
+        m = Sheet("Item,V", "pen,1", "pen,1");
+        Check("bar: only as listed", Told(m), "Order as listed? [Add a Row column] [Other]");
         m = Sheet("Date,V", "2025-01-01,3", "2025-01-02,1", "2025-01-03,2", "2025-01-09,2", "2025-01-04,2");
         Check("bar: one row that breaks the pattern", Told(m),
             "Order ↑Date? [Yes] [Other] (One row would move)");
@@ -457,6 +478,88 @@ internal static class OrderTests
         m = Sheet("Account,Date,Month", "A,1,March", "B,2,April", "A,3,May");
         Check("groups: words that recur", string.Join(",", Enumerable.Range(0, 3).Where(m.HoldsGroups)), "0");
         Check("cycle", (m.CycleOf(0)?.Count, m.CycleOf(1)?.Count, m.CycleOf(2)?.Count), ((int?)null, (int?)null, (int?)12));
+    }
+
+    /// <summary>What saving proposes, and what sorting by a column and keeping that comes to.</summary>
+    private static void Proposals()
+    {
+        string Saving(string columns, params string[] rows)
+        {
+            var (order, open) = Sheet(columns, rows).OrderForSaving();
+            return (open ? "ask: " : "") + order.Describe();
+        }
+        Check("saving: in order already", Saving("Name,V", "ann,5", "bob,9", "cid,7"), "Name");
+        Check("saving: a guess that moves rows is asked about", Saving("Name,V", "cid,5", "ann,9", "bob,7"), "ask: Name");
+        Check("saving: a clear pattern with a row out of place", Saving("Year,V", "1,5", "2,9", "3,2", "5,2", "4,2", "6,1"), "Year");
+        Check("saving: nothing but the order entered", Saving("Item,V", "pen,1", "pen,1"), "the order entered (Row)");
+        Check("saving: one row", Saving("Item,V", "pen,1"), "Item");
+
+        var ranked = Sheet("Name,V", "cid,5", "ann,9", "bob,7");
+        ranked.DeclareRowOrder(ranked.OrderAsListed());
+        Check("saving: as listed moves nothing", Shown(ranked) + " " + Shown(ranked, 1), "1|2|3 cid|ann|bob");
+
+        string Kept(GridModel m, int column, bool descending = false)
+        {
+            m.View.Sort(column, descending);
+            return m.OrderAsSorted().Describe();
+        }
+        Check("sorted: no more than it takes", Kept(Sheet("Item,V", "pen,3", "axe,1", "pen,2"), 1), "V");
+        Check("sorted: the rest where it is needed", Kept(Sheet("Item,V", "pen,3", "axe,1", "pen,2"), 0), "Item, then V");
+        Check("sorted: no numbers for names that differ", Kept(Sheet("Date,Payee", "2025-01-01,x", "2025-01-01,b", "2025-01-03,m"), 1), "Payee");
+        Check("sorted: descending", Kept(Sheet("Item,V", "pen,3", "axe,1", "fig,2"), 1, true), "V, last first");
+        var numbered = Sheet("Item,V", "pen,3", "axe,1");
+        numbered.DeclareRowOrder(numbered.OrderAsListed());
+        Check("sorted: numbers that are there stay", Kept(numbered, 1), "Item, then the order entered (Row)");
+    }
+
+    /// <summary>What an order means to LAG, said with two rows of the table.</summary>
+    private static void Examples()
+    {
+        const string Lag = "=LAG(Amount)";
+        var m = Sheet("Date,Payee,Amount,Prev", $"2025-03-09,Phone,30,{Lag}", $"2025-03-03,Groceries,52,{Lag}", $"2025-03-05,Rent,900,{Lag}");
+        var listed = m.OrderAsListed();
+        string Told(TableOrder order, int row = 2, string function = "LAG") => m.ExampleOf(order, new[] { function }, row)?.Text ?? "nothing";
+
+        Check("example: by date, with a name to know it by", Told(TableOrder.Of("Date")),
+            "For 2025-03-05 Rent (row 3), the previous row is 2025-03-03 Groceries (row 2).");
+        Check("example: the same row by another column", Told(TableOrder.Of("Payee")), "For Rent (row 3), the previous row is Phone (row 1).");
+        Check("example: as listed", Told(listed), "For Rent (row 3), the previous row is Groceries (row 2).");
+        Check("example: as listed, the last first", Told(listed with { LastFirst = true }, 1), "For Groceries (row 2), the previous row is Rent (row 3).");
+        Check("example: the last first counts the same", Told(TableOrder.Of("Date") with { LastFirst = true }), Told(TableOrder.Of("Date")));
+        Check("example: a row that the grid shows elsewhere", Told(TableOrder.Of("Date"), -1),
+            "For 2025-03-09 Phone (row 1), the previous row is 2025-03-05 Rent (row 3).");
+        Check("example: the first row has none", Told(TableOrder.Of("Date"), 1), Told(TableOrder.Of("Date"), -1));
+        Check("example: LEAD", Told(TableOrder.Of("Date"), 2, "LEAD"), "For 2025-03-05 Rent (row 3), the next row is 2025-03-09 Phone (row 1).");
+        Check("example: a running total", Told(TableOrder.Of("Payee"), 2, "RUNNING_SUM"), "Rent (row 3) comes right after Phone (row 1).");
+        Check("example: in the bar's tip", OrderStatus.Of(m, false).Tip.EndsWith("the previous row is 2025-03-05 Rent (row 3). Is that right?"), true);
+        m.SetCell(2, 0, "");
+        Check("example: not a row still being filled in", Told(TableOrder.Of("Date")),
+            "For 2025-03-09 Phone (row 1), the previous row is 2025-03-03 Groceries (row 2).");
+
+        m = Sheet("Item,V", "pen,3", "axe,1");
+        Check("example: no formula needs it", (m.ExampleOf(TableOrder.Of("Item")), OrderStatus.Of(m, false).Tip.Contains("previous")), ((OrderExample?)null, false));
+        m = Sheet("Item,V,P", "pen,3,=LAG(V BY Item)", "axe,1,=LAG(V BY Item)");
+        Check("example: not for a BY of its own", (m.FunctionsGoingByRows().Count, m.ExampleOf(TableOrder.Of("V"))), (1, (OrderExample?)null));
+
+        // It says what LAG does, whatever the order.
+        var random = new Random(7);
+        int wrong = 0, told = 0;
+        for (int t = 0; t < 80; t++)
+        {
+            var numbers = Enumerable.Range(1, 8).OrderBy(_ => random.Next()).ToArray();
+            m = Sheet("Acc,N,V,L", numbers.Select(k => $"{"ab"[random.Next(2)]},{k},{k * 10},=LAG(V)").ToArray());
+            var order = t % 4 == 3 ? m.OrderAsListed() : t % 4 == 2 ? TableOrder.Of("Acc", "N") : TableOrder.Of("N");
+            m.DeclareRowOrder(order with { LastFirst = random.Next(2) == 0, Separate = random.Next(2) == 0 ? new[] { "Acc" } : Array.Empty<string>() });
+            int lag = m.ResolveColumn("L");
+            for (int r = 0; r < 8; r++)
+            {
+                var example = m.ExampleOf(m.RowOrder!, new[] { "LAG" }, r);
+                var read = m.SourcesOf(r, lag);
+                if (read.Count == 0 ? example?.Row == r : example?.Row != r || !example.Text.TrimEnd('.', ')').EndsWith($"row {read[0].Row + 1}")) wrong++;
+                told += read.Count;
+            }
+        }
+        Check("example: agrees with LAG", (wrong, told > 400), (0, true));
     }
 
     private static void Pasting()

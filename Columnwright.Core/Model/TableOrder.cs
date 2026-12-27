@@ -47,9 +47,11 @@ internal sealed record TableOrder
     public override int GetHashCode() => HashCode.Combine(By.Count, By.FirstOrDefault(), LastFirst, Numbered);
 
     /// <summary>For reading: "Year, then Month", "Date, separately for each Account", "the order entered (Row)".</summary>
-    public string Describe()
+    /// <param name="adding">The column of row numbers isn't there yet (see <see cref="GridModel.AddsRowNumbers"/>).</param>
+    public string Describe(bool adding = false)
     {
-        var parts = By.Select((name, i) => Numbered && i == By.Count - 1 ? $"the order entered ({name})" : name);
+        var parts = By.Select((name, i) => !Numbered || i < By.Count - 1 ? name
+            : adding ? $"as listed now (adds a {name} column)" : $"the order entered ({name})");
         string text = string.Join(", then ", parts);
         if (Separate.Count > 0) text += ", starting over for each " + string.Join(" and ", Separate);
         if (First != null) text += $", from {First}";

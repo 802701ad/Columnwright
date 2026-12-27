@@ -83,7 +83,7 @@ For a tour, choose **File → New from Samples**. It makes a new, unsaved file w
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Menu bar.** **File** (including *New from Samples*), **Edit** (undo, copy and paste, find and replace), **Table** (the table as a whole), **Row** and **Column** (the ones selected), **Data** (Run SQL, query with SQL) and **View** (Grid, Text).
+- **Menu bar.** **File** (including *New from Samples*, *Import* and *Export*), **Edit** (undo, copy and paste, find and replace), **Table** (the table as a whole), **Row** and **Column** (the ones selected), **Data** (Run SQL, query with SQL) and **View** (Grid, Text).
 - **Run SQL button.** At the end of the menu bar. It runs the `SQL()` formulas, as **F9** does, and is greyed out when the file has none.
 - **View tabs (top): Grid and Text.** Two views of the *same* table: the grid, and a text version of it. See [The Text view](#7-the-text-view).
 - **Order bar (above the grid).** Shows the columns that decide which row of the table comes first, or asks. Rest the pointer on it for a whole sentence. See [The order of the rows](#the-order-of-the-rows).
@@ -130,11 +130,23 @@ Columnwright knows its own files by their extension, old or new, or by a mark it
 
 ### Bringing data in
 
-**File → Import CSV...** adds a CSV (or tab-separated) file as a new table. The first row gives the column names. Commas, semicolons and tabs are recognised, and every value stays text as written: one starting with `=` is not run as a formula. A column called `ID` is renamed `Source ID`, because another program's numbers would clash with [row IDs](#the-id-column).
+**File → Import as New Table...** adds a CSV (or tab-separated) file or a sheet of an Excel workbook (`.xlsx`, `.xlsm`) as a new table. The first row gives the column names. Commas, semicolons and tabs are recognised. A value starting with `=` stays text and is not run as a formula. A column called `ID` is renamed `Source ID`, because another program's numbers would clash with [row IDs](#the-id-column).
 
-To bring in cells from a spreadsheet, copy them there and either [paste them into the grid](#copy-cut-and-paste) or choose **Edit → Paste as New Table**, which takes the first row as the column names.
+**Dates and amounts.** If a column holds dates such as `3/4/2026` or amounts such as `$1,234.50`, a window shows what they would become. Where the file doesn't settle whether `3/4/2026` is in March or April, you choose; the answer goes for the file's other undecided dates too. Dates are then stored as `yyyy-mm-dd` and amounts as plain numbers, so that they sort and calculate, and the column is [shown](#column-formats-dates) as dates or money. A value that can't be read that way stays as it is. Choose **Leave as text** to change nothing.
 
-Dates are kept as the file writes them. Pasting into a [date column](#column-formats-dates) converts local dates; importing does not.
+**Excel workbooks.** Choose the sheet if there are several. You get the results of formulas, not the formulas, and none of the formatting or charts. A title line above the headings is left out. A workbook protected by a password, or in the old `.xls` format, has to be saved as an ordinary `.xlsx` first. Columnwright doesn't write Excel workbooks: export a CSV, which Excel opens.
+
+To bring in cells from a spreadsheet, copy them there and either [paste them into the grid](#copy-cut-and-paste) or choose **Edit → Paste as New Table**, which takes the first row as the column names and asks about dates and amounts in the same way.
+
+To read the same file again and again, set it up as an [external table](#external-tables-pulling-from-a-file-or-a-url) instead.
+
+### Taking data out
+
+**File → Export** has three choices:
+
+- **This Table as CSV...** writes the table you are looking at, for a spreadsheet or another program: the results of formulas, not the formulas. Every row is written, also those a filter hides. Dates are written as `yyyy-mm-dd` and numbers without currency signs.
+- **All Tables for Reporting (SQLite)...** writes a database for [other report writers](#other-report-writers-export-for-reporting).
+- **All Tables for AI (Text)...** writes a file for [your own AI assistant](#working-with-an-ai-assistant).
 
 ### Working with an AI assistant
 
@@ -159,7 +171,7 @@ If you close the window while your assistant works, open it again and choose **R
 
 After applying, use **Ask AI...** again for your next request: new rows now have IDs the AI hasn't seen.
 
-To upload a file to your assistant instead of pasting, use **Data → Export for AI...**, type your request in the chat, and bring the reply back with **Paste Reply** or **Load File...**.
+To upload a file to your assistant instead of pasting, use **File → Export → All Tables for AI (Text)...**, type your request in the chat, and bring the reply back with **Paste Reply** or **Load File...**.
 
 The built-in free models are limited in what they can read and write, so a large file or a long set of changes may be refused or cut off; your own assistant may manage it.
 The export holds every table, with formulas as typed, formula errors, `SQL()` answers, values and failing validations, after a short reference to the formula language and the reply format. It includes all your data, so only send it to a service you trust with it. For a very large file you can choose to send the first 50 rows of each table (the Library is always whole).
@@ -208,19 +220,22 @@ Every table has an order that **you** choose: by Date, say, or by Year and then 
 | Order ↓ Date | By Date, the last rows shown first |
 | Order per Account ↑ Date | By Date, starting over for each Account |
 | Order ↑ Date? **Yes** **Other** | A suggestion: nothing is chosen yet |
+| Order ↑ Item ↑ Price? **Yes** **Other**  3 rows would move | Also a suggestion, but the rows aren't in that order now |
 | Order ↑ Date  Qty is 0 or more? **Yes** **No** **Other** | The order is settled, and there is a [validation](#13-validations) you may want |
 
-**Choosing it.** Once a few rows are filled in, the bar suggests what they seem to go by; click **Yes** to agree. For anything else, click **Other** or **Change** (or **Table → Row Order...**):
+**Choosing it.** Once a few rows are filled in, the bar suggests what they seem to go by, or if they are in no clear order, columns that would tell them apart; click **Yes** to agree. If rows would move, check first that the order they are in now isn't one you want to keep. For anything else, click **Other** or **Change** (or **Table → Row Order...**):
 
 | Choice | Meaning |
 |---|---|
 | **Rows go by / then by** | The columns that decide. If one has the same value in several rows, add another: Year, then Month. Names of months and weekdays go in calendar order. |
-| **The order I enter them in** | For a list whose columns say nothing about the order. It adds a column called **Row**, which Columnwright fills with 1, 2, 3... as you go. A row you insert between 3 and 4 gets 3.5; change a number to move its row. |
+| **As listed now** | The last resort, for an order that is only in your head, such as steps or priorities. It adds a column called **Row** (and is then called **The order I enter them in**), which Columnwright fills with 1, 2, 3... as you go. A row you insert between 3 and 4 gets 3.5; change a number to move its row. |
 | **The year starts in** | For a column of month names, when your year starts in another month. |
 | **What is the row before 2025 January?** | Whether the rows go straight on, or start over for each year, account and so on. When they start over, `LAG` finds nothing before the first row of each, and running totals begin again. |
 | **Show the last rows first** | Puts the newest on top. Formulas still count from the oldest. |
 
-Columnwright asks for the order when you enter a formula that needs it, such as `=LAG(Amount)`, and at the latest when you save: one window lists every table that has none, each with a suggestion. The Library and Reports tables don't need one.
+Columnwright asks for the order when you enter a formula that needs it, such as `=LAG(Amount)`, and at the latest when you save: one window lists every table that has none, each with a suggestion. If that is only a guess and would move rows, you choose between it and **As listed now** before you can save, because the order they were in can't be had back later. The Library and Reports tables don't need one.
+
+When formulas in the table look at other rows, the window also says what your choice means to them, with two of your own rows: "For 2025-03-05 Rent (row 3), the previous row is 2025-03-03 Groceries (row 2)." It changes as you change the columns. If that isn't the row you mean, the order isn't the one you want. Resting the mouse on a suggestion in the bar shows the same.
 
 **Keeping it.** Fill in rows wherever you like. When you leave a row, it goes to its place, and the status bar says where; **Ctrl+Z** puts it back. Rows you paste, pull or edit as text go to their places too. The bar tells you when
 
@@ -1140,7 +1155,7 @@ The sample tables (**File → New from Samples**) include two reports.
 
 ### Other report writers: Export for Reporting
 
-A saved Columnwright file holds your **formulas**, not their results, so a report writer such as Crystal Reports can't usefully read it. **Data → Export for Reporting...** writes a separate SQLite database that it can:
+A saved Columnwright file holds your **formulas**, not their results, so a report writer such as Crystal Reports can't usefully read it. **File → Export → All Tables for Reporting (SQLite)...** writes a separate SQLite database that it can:
 
 - every table, with formulas and `SQL()` already calculated;
 - whole-number columns as `INTEGER`, other all-number columns as `REAL`, everything else as `TEXT` (dates are `yyyy-mm-dd` text);
@@ -1156,16 +1171,16 @@ An **external table** is an ordinary table that also knows where its rows come f
 
 **Setting one up:** add a table (or pick one) and choose **Table → External Source...** (or **Add...** on the **External** tab of the panel on the right). The window goes in four steps, and you can return to any of them:
 
-1. **Source:** give the address or file and the format, then **Get Data**. A failure is explained here, with the request and response.
+1. **Source:** give the address or file and the format (and the sheet, for an Excel workbook), then **Get Data**. A failure is explained here, with the request and response.
 2. **Data:** check that what arrived is what you expected.
 3. **Query:** make rows of it with a query, usually one an AI writes for you, and **Preview** them.
-4. **Table:** choose the key columns, mode and order. **OK**.
+4. **Table:** choose the key columns, mode and order, and say how dates and amounts are written if it asks. **OK**.
 
 Then pull.
 
 **The query.** Press **Ask AI**: the query goes into the box and is previewed, and if it fails it is sent back once to be fixed. It is asked to name its results after the table's columns, so a pull fills them; the line under the preview says which results would be new columns. To get something different, say what you want in the box at the top and press it again; **Ctrl+Z** in the query box brings back the old one. It uses the [built-in AI service](#working-with-an-ai-assistant), and sends your request, the query so far, the table's column names and types and the data's shape, plus a few sample values only if you check **Include sample values** (queries are much better with them). The source's address isn't sent. To use your own assistant, choose **Copy Prompt**, then paste its reply into the query box. You can also write or edit the query yourself; **Preview** or **F5** runs it.
 
-It is one SQLite `SELECT`. It sees JSON as `@body`. XML is turned into JSON first: attributes become `"@name"`, text beside them `"#text"`, and any element with attributes or children is an array even when there is only one. CSV and TOML are a table called `data`, and need no query if you want them as they are. The query can only read what it is given, and is stopped after 30 seconds. The same settings appear in the Text view:
+It is one SQLite `SELECT`. It sees JSON as `@body`. XML is turned into JSON first: attributes become `"@name"`, text beside them `"#text"`, and any element with attributes or children is an array even when there is only one. CSV, Excel sheets and TOML are a table called `data`, and need no query if you want them as they are. The query can only read what it is given, and is stopped after 30 seconds. The same settings appear in the Text view:
 
 ```toml
 [external]
@@ -1185,8 +1200,10 @@ mode = "upsert"
 | Setting | Meaning |
 |---|---|
 | `source` | A URL (a plain GET) or a file path. A relative path starts from the file's folder. Starting with `=`, it is a formula using built-in and Library functions, such as `="feeds/" \|\| Symbol() \|\| ".json"`; `URLENCODE` makes a value safe for a URL. |
-| `format` | `json`, `xml`, `toml` (the `[[rows]]` of a Columnwright Text view; other sections are ignored) or `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of). |
+| `format` | `json`, `xml`, `toml` (the `[[rows]]` of a Columnwright Text view; other sections are ignored), `csv` (the first line names the columns; commas, semicolons or tabs, whichever that line has most of) or `xlsx` (a sheet of an Excel workbook; the first row names the columns). |
+| `sheet` | For `xlsx`: the name of the sheet. Left out, it is the first one. |
 | `transform` | The query that makes the rows; its column names become the table's columns. Required for `json` and `xml`. |
+| `convert` | How dates and amounts are written, for columns to be turned into `yyyy-mm-dd` and plain numbers: `["Date: day first", "Amount: 1,234.50"]`. The choices are `year first`, `month first`, `day first`, `1,234.50` and `1.234,50`. |
 | `key` | The columns that identify a row. |
 | `order` | Columns to sort the table by after the pull: numbers by value, then text (`Year 2` before `Year 10`). |
 | `mode` | `upsert`: update rows with the same key, add the rest (needs a key). `add`: add only new keys (without a key, every row). `purge`: replace the rows; where the key matches, the ID and your own columns are kept. |
@@ -1214,7 +1231,7 @@ mode = "upsert"
 - **Formulas that go by the order of the rows are protected.** Pulled rows go to their places in the [table's order](#the-order-of-the-rows). If you haven't chosen one, and the pull would change the order of rows that functions such as `LAG` go by, you are asked first.
 - **Ctrl+Z** undoes a pull.
 
-**Dates** are stored as `yyyy-mm-dd`, so have the query turn year and month fields, or Unix times (`date(t, 'unixepoch')`), into that.
+**Dates** are stored as `yyyy-mm-dd`. Whole dates written another way are converted in step 4 (`convert`); have the query turn year and month fields, or Unix times (`date(t, 'unixepoch')`), into that. A value that `convert` can't read stays as it is, and the pull window says so.
 
 **IDs built from the data.** In **Column Settings...** for the ID column, choose **Start with a value** and give a formula such as `=Series || "|" || Date`. It is worked out once, when the row gets its ID. A pull is refused if it gives two rows the same ID.
 

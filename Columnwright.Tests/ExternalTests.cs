@@ -445,7 +445,7 @@ internal static class ExternalTests
             Check("relative file, BOM dropped", ExternalPull.FetchAsync("a.json", folder).GetAwaiter().GetResult(), "[]");
 
             File.WriteAllBytes(Path.Combine(folder, "a.csv"), new byte[] { 0x61, 0x0A, 0xE9 });
-            Check("csv file in Windows-1252", ExternalPull.FetchAsync("a.csv", folder, true).GetAwaiter().GetResult(), "a\n\u00E9");
+            Check("csv file in Windows-1252", ExternalPull.FetchAsync("a.csv", folder, new ExternalSource { Format = "csv" }).GetAwaiter().GetResult(), "a\n\u00E9");
 
             string Why(string location, string? from)
             {

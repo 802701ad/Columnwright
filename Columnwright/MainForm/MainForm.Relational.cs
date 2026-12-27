@@ -3,30 +3,48 @@ namespace Columnwright
     // Getting data in, turning a column into a linked table, and summarising linked rows.
     public partial class MainForm
     {
-        private void ImportCsv()
+        private void ImportFile()
         {
             using var dialog = new OpenFileDialog
             {
-                Title = "Import a CSV file",
-                Filter = "CSV files (*.csv;*.tsv;*.txt)|*.csv;*.tsv;*.txt|All files (*.*)|*.*",
+                Title = "Import a file as a new table",
+                Filter = "Spreadsheets and CSV (*.xlsx;*.xlsm;*.csv;*.tsv;*.txt)|*.xlsx;*.xlsm;*.csv;*.tsv;*.txt|" +
+                         "Excel workbooks (*.xlsx;*.xlsm)|*.xlsx;*.xlsm|CSV files (*.csv;*.tsv;*.txt)|*.csv;*.tsv;*.txt|All files (*.*)|*.*",
                 InitialDirectory = GetInitialDialogDirectory()
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
             try
             {
-                string text = CsvImport.Decode(File.ReadAllBytes(dialog.FileName));
+                string name = Path.GetFileNameWithoutExtension(dialog.FileName);
+                var bytes = CsvImport.ReadFile(dialog.FileName);
+                if (XlsxReader.IsWorkbook(bytes)) // whatever the file is called
+                {
+                    var workbook = new XlsxReader(bytes);
+                    var sheets = workbook.Sheets;
+                    if (ImportDialog.Prompt(this, $"Import {name}", sheets, sheet => CsvImport.Read(workbook.Read(sheet))) is { } chosen)
+                        AddImportedTable(CsvImport.Build(chosen.Feed, typedDates: true), sheets.Count > 1 ? chosen.Sheet : name, "Import");
+                    return;
+                }
+
+                string text = CsvImport.Decode(bytes);
                 char delimiter = Path.GetExtension(dialog.FileName).Equals(".tsv", StringComparison.OrdinalIgnoreCase)
                     ? '\t'
-                    : DelimitedText.DetectDelimiter(text);
-                AddImportedTable(CsvImport.Build(DelimitedText.Parse(text, delimiter)),
-                    Path.GetFileNameWithoutExtension(dialog.FileName), "Import CSV");
+                    : DelimitedText.DetectDelimiter(TextLines.NormalizeNewlines(text));
+                ImportText(text, delimiter, name, "Import");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
             {
-                MessageBox.Show(this, $"Could not import the file:\n{ex.Message}", "Import CSV",
+                MessageBox.Show(this, $"Could not import the file:\n{ex.Message}", "Import",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private void ImportText(string text, char delimiter, string name, string label)
+        {
+            var feed = CsvImport.Read(DelimitedText.Parse(text, delimiter));
+            if (ImportDialog.Prompt(this, name == "Pasted" ? label : $"{label} {name}", Array.Empty<string>(), _ => feed) is { } chosen)
+                AddImportedTable(CsvImport.Build(chosen.Feed), name, label);
         }
 
         /// <summary>A block copied from a spreadsheet, headings included, as a table of its own.</summary>
@@ -39,7 +57,7 @@ namespace Columnwright
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            AddImportedTable(CsvImport.Build(DelimitedText.Parse(text, '\t')), "Pasted", "Paste as New Table");
+            ImportText(text, '\t', "Pasted", "Paste as New Table");
         }
 
         private void AddImportedTable(GridModel model, string wantedName, string label)

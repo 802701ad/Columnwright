@@ -7,11 +7,12 @@ namespace Columnwright;
 internal sealed class OrderDialog : Form
 {
     private const int Levels = 3;
-    private const string AsEntered = "The order I enter them in";
+
     private const string Nothing = "(nothing)";
 
     private readonly GridModel _model;
     private readonly string _numberColumn; // what "the order I enter them in" is kept in
+    private readonly string _asEntered;    // that choice, saying what it does to the table
     private readonly ComboBox[] _by = new ComboBox[Levels];
     private readonly Label _question = new() { AutoSize = false, UseMnemonic = false };
     private readonly RadioButton _continues = new() { AutoSize = true, UseMnemonic = false };
@@ -20,8 +21,11 @@ internal sealed class OrderDialog : Form
     private readonly Label _firstLabel = new() { AutoSize = true, UseMnemonic = false };
     private readonly ComboBox _first = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox _lastFirst = new() { Text = "&Show the last rows first (formulas still count from the first)", AutoSize = true };
+    private readonly Label _example = new() { AutoSize = false, UseMnemonic = false }; // which row is the previous one, for a formula
     private readonly Label _effect = new() { AutoSize = false, UseMnemonic = false, ForeColor = Theme.MutedText };
     private readonly Button _ok = new() { Text = "Use This Order" };
+    private readonly IReadOnlyList<string> _functions; // those of the table that go by its order
+    private int _exampleRow;                           // stays the same, so that it shows what a change does
     private bool _filling;
 
     private sealed record Group(IReadOnlyList<string> Columns)
@@ -29,12 +33,18 @@ internal sealed class OrderDialog : Form
         public override string ToString() => string.Join(" and ", Columns);
     }
 
-    private OrderDialog(GridModel model, TableOrder start, string? reason)
+    private OrderDialog(GridModel model, TableOrder start, string? reason, int row)
     {
         _model = model;
+        _functions = model.FunctionsForExample();
+        _exampleRow = row;
+        int forExample = _functions.Count > 0 ? 42 : 0;
         _numberColumn = start.Numbered ? start.By[^1]
             : model.RowNumberColumn is var c && c >= 0 ? model.Columns[c].Header
             : model.NewRowNumberName();
+        _asEntered = model.ResolveColumn(_numberColumn) < 0
+            ? $"As listed now (adds a {_numberColumn} column)"
+            : $"The order I enter them in ({_numberColumn})";
 
         Text = $"Order of {model.TableName}";
         StartPosition = FormStartPosition.CenterParent;
@@ -44,7 +54,7 @@ internal sealed class OrderDialog : Form
         ShowInTaskbar = false;
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(500, 392);
+        ClientSize = new Size(500, 392 + forExample);
 
         var intro = new Label
         {
@@ -62,12 +72,12 @@ internal sealed class OrderDialog : Form
         {
             int y = 72 + i * 30;
             Controls.Add(new Label { Text = labels[i], Location = new Point(12, y + 3), AutoSize = true });
-            _by[i] = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(100, y), Width = 240 };
+            _by[i] = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(100, y), Width = 260 };
             if (i > 0) _by[i].Items.Add(Nothing);
             _by[i].Items.AddRange(names);
-            _by[i].Items.Add(AsEntered);
+            _by[i].Items.Add(_asEntered);
             _by[i].SelectedItem = i >= start.By.Count ? Nothing
-                : start.Numbered && i == start.By.Count - 1 ? AsEntered
+                : start.Numbered && i == start.By.Count - 1 ? _asEntered
                 : start.By[i];
             if (_by[i].SelectedIndex < 0) _by[i].SelectedIndex = 0;
             _by[i].SelectedIndexChanged += (_, _) => Changed(columns: true);
@@ -85,10 +95,12 @@ internal sealed class OrderDialog : Form
         _groups.Width = 200;
         _lastFirst.Location = new Point(12, 278);
         _lastFirst.Checked = start.LastFirst;
-        _effect.Location = new Point(12, 306);
+        _example.SetBounds(12, 306, 476, 36);
+        _example.Visible = forExample > 0;
+        _effect.Location = new Point(12, 306 + forExample);
         _effect.Size = new Size(476, 48);
-        _ok.SetBounds(284, 358, 120, 26);
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(410, 358, 78, 26) };
+        _ok.SetBounds(284, 358 + forExample, 120, 26);
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(410, 358 + forExample, 78, 26) };
 
         _first.SelectedIndexChanged += (_, _) => Changed(columns: false);
         _groups.SelectedIndexChanged += (_, _) => Changed(columns: false);
@@ -98,7 +110,7 @@ internal sealed class OrderDialog : Form
 
         AcceptButton = _ok;
         CancelButton = cancel;
-        Controls.AddRange(new Control[] { _firstLabel, _first, _question, _continues, _restarts, _groups, _lastFirst, _effect, _ok, cancel });
+        Controls.AddRange(new Control[] { _firstLabel, _first, _question, _continues, _restarts, _groups, _lastFirst, _example, _effect, _ok, cancel });
 
         FillChoices(start);
         Describe();
@@ -127,7 +139,7 @@ internal sealed class OrderDialog : Form
         (_shownFirst, _shownQuestion) = (first, question);
 
         foreach (Control control in new Control[] { _question, _continues, _restarts, _groups }) control.Top += forFirst;
-        foreach (Control control in new Control[] { _lastFirst, _effect, _ok, (Control)CancelButton! }) control.Top += forFirst + forQuestion;
+        foreach (Control control in new Control[] { _lastFirst, _example, _effect, _ok, (Control)CancelButton! }) control.Top += forFirst + forQuestion;
         ClientSize = new Size(ClientSize.Width, ClientSize.Height + forFirst + forQuestion);
     }
 
@@ -139,7 +151,7 @@ internal sealed class OrderDialog : Form
         {
             string choice = (string)box.SelectedItem!;
             if (choice == Nothing) break;
-            if (choice == AsEntered)
+            if (choice == _asEntered)
             {
                 by.Add(_numberColumn);
                 return (by, true);
@@ -220,6 +232,7 @@ internal sealed class OrderDialog : Form
             _effect.Text = problem;
             _effect.ForeColor = Theme.ErrorText;
             _ok.Enabled = false;
+            _example.Text = string.Empty;
             return;
         }
         _ok.Enabled = true;
@@ -234,6 +247,10 @@ internal sealed class OrderDialog : Form
             _restarts.Text = boundary != null ? "None. It starts over for each" : "No. It starts over for each";
             _groups.Left = _restarts.Right + 6;
         }
+
+        var example = _model.ExampleOf(order, _functions, _exampleRow);
+        _example.Text = example?.Text ?? string.Empty;
+        if (_exampleRow < 0 && example != null) _exampleRow = example.Row;
 
         int moving = _model.RowsOutOfPlace(order);
         var problems = _model.OrderProblems(order);
@@ -251,25 +268,32 @@ internal sealed class OrderDialog : Form
 
     private static string Short(string text) => text.Length <= 50 ? text : text[..50] + "...";
 
-    /// <summary>Asks for an order, starting with one. <paramref name="reason"/> is a sentence saying why it is needed now.</summary>
-    public static TableOrder? Prompt(IWin32Window owner, GridModel model, TableOrder start, string? reason = null)
+    /// <summary>Asks for an order, starting with one. <paramref name="reason"/> is a sentence saying why it is needed now,
+    /// <paramref name="row"/> the row that led to it, if one did.</summary>
+    public static TableOrder? Prompt(IWin32Window owner, GridModel model, TableOrder start, string? reason = null, int row = -1)
     {
-        using var dialog = new OrderDialog(model, start, reason);
+        using var dialog = new OrderDialog(model, start, reason, row);
         return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.Order() : null;
     }
 }
 
 /// <summary>
 /// Before a workbook is saved: the tables nobody has given an order, each with the one it seems to have, to agree to or to
-/// change.
+/// change. Where that is only a guess and would move rows, nothing is chosen beforehand: whether the order they are in
+/// means something is for the user to say, and once saved it can't be had back.
 /// </summary>
 internal sealed class SaveOrdersDialog : Form
 {
-    private readonly List<(TableEntry Table, TableOrder Order)> _orders;
+    private const int LeftEdge = 8, TextWidth = 400, Settled = 46, Open = 72;
+
+    private readonly TableOrder?[] _orders; // null while still to be chosen
+    private readonly Button _save = new() { Text = "&Save", DialogResult = DialogResult.OK };
+    private readonly Label _missing = new() { AutoSize = false, UseMnemonic = false, ForeColor = Theme.MutedText, TextAlign = ContentAlignment.MiddleLeft };
 
     private SaveOrdersDialog(IReadOnlyList<TableEntry> tables)
     {
-        _orders = tables.Select(t => (t, t.Model.SuggestRowOrder())).ToList();
+        var proposed = tables.Select(t => t.Model.OrderForSaving()).ToList();
+        _orders = proposed.Select(p => p.Open ? null : p.Order).ToArray();
 
         Text = "Order of the Tables";
         StartPosition = FormStartPosition.CenterParent;
@@ -279,14 +303,13 @@ internal sealed class SaveOrdersDialog : Form
         ShowInTaskbar = false;
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
-        const int rowHeight = 46, most = 7;
-        int listHeight = Math.Min(tables.Count, most) * rowHeight + 4;
+        int listHeight = Math.Min(proposed.Sum(p => p.Open ? Open : Settled), 7 * Settled) + 4;
         ClientSize = new Size(560, 62 + listHeight + 48);
 
         Controls.Add(new Label
         {
             Text = (tables.Count == 1 ? "This table has no order yet. " : "These tables have no order yet. ") +
-                   "Is this what decides which row comes first? The rows are saved in this order, and formulas that look at other rows go by it.",
+                   "What decides which row comes first? The rows are saved in this order, and formulas that look at other rows go by it.",
             Location = new Point(12, 12), Size = new Size(536, 40), UseMnemonic = false
         });
 
@@ -297,44 +320,104 @@ internal sealed class SaveOrdersDialog : Form
         };
         var bold = new Font(Font, FontStyle.Bold);
         Disposed += (_, _) => bold.Dispose();
-        for (int i = 0; i < _orders.Count; i++)
+        int y = 0;
+        for (int i = 0; i < tables.Count; i++)
         {
-            int at = i;
-            int y = i * rowHeight;
-            var name = new Label { Text = _orders[i].Table.Name, Font = bold, Location = new Point(8, y + 5), Size = new Size(400, 17), AutoEllipsis = true, UseMnemonic = false };
-            var order = new Label { Location = new Point(8, y + 23), Size = new Size(400, 17), AutoEllipsis = true, UseMnemonic = false };
-            var change = new Button { Text = "Change...", Location = new Point(420, y + 9), Size = new Size(84, 26) };
-            void Describe() => order.Text = Explain(_orders[at].Table.Model, _orders[at].Order);
-            change.Click += (_, _) =>
+            // Each in a panel of its own, which keeps its radio buttons apart from those of the others.
+            var row = new Panel { Location = new Point(0, y), Size = new Size(510, proposed[i].Open ? Open : Settled) };
+            row.Controls.Add(new Label
             {
-                if (OrderDialog.Prompt(this, _orders[at].Table.Model, _orders[at].Order) is not { } chosen) return;
-                _orders[at] = (_orders[at].Table, chosen);
-                Describe();
-            };
-            Describe();
-            list.Controls.AddRange(new Control[] { name, order, change });
+                Text = tables[i].Name, Font = bold, Location = new Point(LeftEdge, 5), Size = new Size(TextWidth, 17), AutoEllipsis = true, UseMnemonic = false
+            });
+            if (proposed[i].Open) AddChoice(row, i, tables[i].Model, proposed[i].Order);
+            else AddSettled(row, i, tables[i].Model);
+            list.Controls.Add(row);
+            y += row.Height;
         }
 
-        var save = new Button { Text = "&Save", DialogResult = DialogResult.OK, Bounds = new Rectangle(388, ClientSize.Height - 38, 78, 26) };
-        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(470, ClientSize.Height - 38, 78, 26) };
-        AcceptButton = save;
+        int bottom = ClientSize.Height - 38;
+        _missing.SetBounds(12, bottom, 360, 26);
+        _save.SetBounds(388, bottom, 78, 26);
+        var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(470, bottom, 78, 26) };
+        AcceptButton = _save;
         CancelButton = cancel;
-        Controls.AddRange(new Control[] { list, save, cancel });
-        ActiveControl = save;
+        Controls.AddRange(new Control[] { list, _missing, _save, cancel });
+        UpdateSave();
+        ActiveControl = _save.Enabled ? _save : cancel; // not a radio button, which would be chosen by getting the focus
+    }
+
+    private void AddSettled(Panel row, int at, GridModel model)
+    {
+        var text = new Label { Location = new Point(LeftEdge, 23), Size = new Size(TextWidth, 17), AutoEllipsis = true, UseMnemonic = false };
+        AddChange(row, model, () => _orders[at]!, chosen =>
+        {
+            _orders[at] = chosen;
+            text.Text = Explain(model, chosen);
+        });
+        text.Text = Explain(model, _orders[at]!);
+        row.Controls.Add(text);
+    }
+
+    private void AddChoice(Panel row, int at, GridModel model, TableOrder proposed)
+    {
+        var asListed = model.OrderAsListed();
+        RadioButton Choice(int y) => new() { Location = new Point(LeftEdge + 2, y), Size = new Size(TextWidth, 20), AutoEllipsis = true, UseMnemonic = false };
+        RadioButton byColumns = Choice(24), listed = Choice(46);
+        byColumns.Text = Explain(model, proposed);
+        listed.Text = Explain(model, asListed);
+
+        void Update()
+        {
+            _orders[at] = byColumns.Checked ? proposed : listed.Checked ? asListed : null;
+            UpdateSave();
+        }
+        byColumns.CheckedChanged += (_, _) => Update();
+        listed.CheckedChanged += (_, _) => Update();
+        AddChange(row, model, () => _orders[at] ?? proposed, chosen =>
+        {
+            if (chosen.Equals(asListed))
+            {
+                listed.Checked = true;
+                return;
+            }
+            proposed = chosen;
+            byColumns.Text = Explain(model, chosen);
+            byColumns.Checked = true;
+            Update(); // it may have been checked already
+        });
+        row.Controls.AddRange(new Control[] { byColumns, listed });
+    }
+
+    private void AddChange(Panel row, GridModel model, Func<TableOrder> now, Action<TableOrder> changed)
+    {
+        var change = new Button { Text = "Change...", Location = new Point(420, 9), Size = new Size(84, 26) };
+        change.Click += (_, _) =>
+        {
+            if (OrderDialog.Prompt(this, model, now()) is { } chosen) changed(chosen);
+        };
+        row.Controls.Add(change);
+    }
+
+    private void UpdateSave()
+    {
+        int open = _orders.Count(order => order == null);
+        _save.Enabled = open == 0;
+        _missing.Text = open == 0 ? string.Empty : open == 1 ? "One table still needs a choice." : $"{open:N0} tables still need a choice.";
     }
 
     private static string Explain(GridModel model, TableOrder order)
     {
-        if (order is { Numbered: true, By.Count: 1 })
-            return $"As you entered them, numbered in the column {order.By[0]}";
+        bool adding = model.AddsRowNumbers(order);
+        string text = order.Describe(adding);
+        if (adding && order.By.Count == 1) return char.ToUpperInvariant(text[0]) + text[1..];
         int moving = model.RowsOutOfPlace(order);
-        return "By " + order.Describe() + (moving == 0 ? string.Empty : moving == 1 ? " (one row will move)" : $" ({moving:N0} rows will move)");
+        return "By " + text + (moving == 0 ? string.Empty : moving == 1 ? " (one row will move)" : $" ({moving:N0} rows will move)");
     }
 
     /// <summary>Returns the order for each table, or null if the user would rather not save now.</summary>
     public static IReadOnlyList<(TableEntry Table, TableOrder Order)>? Prompt(IWin32Window owner, IReadOnlyList<TableEntry> tables)
     {
         using var dialog = new SaveOrdersDialog(tables);
-        return dialog.ShowDialog(owner) == DialogResult.OK ? dialog._orders : null;
+        return dialog.ShowDialog(owner) == DialogResult.OK ? tables.Select((t, i) => (t, dialog._orders[i]!)).ToList() : null;
     }
 }

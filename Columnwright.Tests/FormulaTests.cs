@@ -72,6 +72,7 @@ public static class FormulaTests
         (nameof(WidthTests), () => WidthTests.Run(Check)),
         (nameof(LinkTests), () => LinkTests.Run(Check)),
         (nameof(RelationalTests), () => RelationalTests.Run(Check)),
+        (nameof(ImportTests), () => ImportTests.Run(Check)),
         (nameof(ExternalTests), () => ExternalTests.Run(Check)),
         (nameof(ReportTests), () => ReportTests.Run(Check)),
         (nameof(SqlAssistantTests), () => SqlAssistantTests.Run(Check)),

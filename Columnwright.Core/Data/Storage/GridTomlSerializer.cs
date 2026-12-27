@@ -566,7 +566,7 @@ public static class GridTomlSerializer
             if (!node.HasValue) return null;
             if (!node.HasNodeOnly) throw new FormatException("'external' must be a TOML table ([external]).");
 
-            string[] known = { "source", "format", "transform", "key", "order", "mode", "fields" };
+            string[] known = { "source", "format", "sheet", "transform", "convert", "key", "order", "mode", "fields" };
             foreach (var entry in node)
             {
                 string name = entry.Key.TryGetString(out string k) ? k : string.Empty;
@@ -595,7 +595,9 @@ public static class GridTomlSerializer
             {
                 Source = Text("source", string.Empty),
                 Format = Text("format", "json").ToLowerInvariant(),
+                Sheet = Text("sheet", string.Empty),
                 Transform = Text("transform", string.Empty),
+                Convert = List("convert"),
                 Key = List("key"),
                 Order = List("order"),
                 Mode = Text("mode", "upsert").ToLowerInvariant(),

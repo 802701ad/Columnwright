@@ -112,17 +112,21 @@ internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, b
             suggested = guess.Order;
             if (suggested is { Numbered: true, By.Count: 1 })
             {
-                parts.Add(Label("Order as entered?"));
-                parts.Add(Link("Number the rows", OrderAction.Accept));
-                tip = $"Nothing in the table says which row comes first. A column called {suggested.By[0]} can number the rows as you enter them.";
+                // The last resort. The link says what it does to the table, which "Yes" wouldn't.
+                parts.Add(Label("Order as listed?"));
+                parts.Add(Link($"Add a {suggested.By[0]} column", OrderAction.Accept));
+                tip = $"No column says which row comes first. One called {suggested.By[0]} can keep the order you enter them in.";
             }
             else
             {
                 parts.AddRange(Show(suggested));
+                if (suggested.Numbered) // that column isn't there yet, so its name would mean nothing
+                    parts[parts.FindLastIndex(p => p.Kind == OrderPartKind.Column)] = Label("then as listed");
                 parts[^1] = parts[^1] with { Text = parts[^1].Text + "?" };
                 parts.Add(Link("Yes", OrderAction.Accept));
                 moving = model.CountOutOfPlace(suggested);
-                tip = $"The rows {(guess.Sure ? "seem to" : "might")} go by {suggested.Describe()}.";
+                tip = $"The rows {(guess.Sure ? "seem to" : "might")} go by {suggested.Describe(adding: true)}." +
+                      (moving > 0 && !guess.Sure ? " If the order they are in now means something, choose Other." : string.Empty);
             }
             parts.Add(Link("Other", OrderAction.Choose));
         }
@@ -133,6 +137,8 @@ internal sealed record OrderStatus(IReadOnlyList<OrderPart> Parts, string Tip, b
             tip = "Which columns decide which row comes first? Previous rows and running totals go by that.";
         }
         if (moving > 0) parts.Add(Note($"{Capital(Rows(moving))} would move"));
+        if (functions.Count > 0 && suggested != null && model.ExampleOf(suggested) is { } example)
+            tip += $"\n{example.Text} Is that right?";
         if (functions.Count > 0) parts.Add(Note($"{Join(functions)} {(functions.Count == 1 ? "depends" : "depend")} on it"));
         return new OrderStatus(parts, tip, functions.Count > 0, suggested);
     }

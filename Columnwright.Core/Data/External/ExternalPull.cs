@@ -18,10 +18,14 @@ internal sealed record PullResult(string Table, GridModel? Model, int Added, int
     /// <summary>What the user should agree to before the pulled table takes the place of theirs, or null.</summary>
     public string? Warning { get; init; }
 
+    /// <summary>What the user should know about the data, a sentence each.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+
     public static PullResult Refused(string table, string error) => new(table, null, 0, 0, 0, error);
 
     public string Describe() => Error == null
-        ? $"{Table}: {Added:N0} added, {Changed:N0} changed, {Removed:N0} removed" + (Warning == null ? string.Empty : "\n" + Warning)
+        ? $"{Table}: {Added:N0} added, {Changed:N0} changed, {Removed:N0} removed" +
+          string.Concat(Notes.Select(n => "\n" + n)) + (Warning == null ? string.Empty : "\n" + Warning)
         : $"{Table}: not pulled. {Error}";
 }
 
@@ -55,12 +59,28 @@ internal static class ExternalPull
 
     /// <summary>
     /// The text at a URL (a plain GET) or in a file. A relative path starts from <paramref name="databaseFolder"/>.
-    /// With <paramref name="ansiFallback"/> (for CSV), text of no stated character set that isn't UTF-8 is read as
-    /// Windows-1252, as an imported file is.
+    /// For CSV, text of no stated character set that isn't UTF-8 is read as Windows-1252, as an imported file is. A sheet
+    /// of a workbook is given as CSV.
     /// </summary>
-    public static async Task<string> FetchAsync(string location, string? databaseFolder, bool ansiFallback = false,
+    public static async Task<string> FetchAsync(string location, string? databaseFolder, ExternalSource? settings = null,
         CancellationToken cancel = default, Exchange? record = null)
     {
+        string Content(byte[] bytes, string? charset)
+        {
+            if (settings?.Format != "xlsx") return Decode(bytes, charset, settings?.Format == "csv");
+            try
+            {
+                var workbook = new XlsxReader(bytes);
+                if (record != null) record.Sheets = workbook.Sheets;
+                return DelimitedText.Write(workbook.Read(settings.Sheet), ',');
+            }
+            catch (FormatException ex)
+            {
+                record?.Failed(ex.Message);
+                throw;
+            }
+        }
+
         if (location.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             location.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
@@ -84,7 +104,7 @@ internal static class ExternalPull
                         Explanation(body, location));
                 }
                 var bytes = await response.Content.ReadAsByteArrayAsync(cancel).ConfigureAwait(false);
-                string text = Decode(bytes, response.Content.Headers.ContentType?.CharSet, ansiFallback);
+                string text = Content(bytes, response.Content.Headers.ContentType?.CharSet);
                 record?.Body(text);
                 return text;
             }
@@ -112,7 +132,8 @@ internal static class ExternalPull
         record?.File(file.FullName);
         if (!file.Exists) throw new IOException($"There is no file {file.FullName}.");
         if (file.Length > MaxBytes) throw new IOException($"{file.FullName} is larger than 50 MB.");
-        string contents = Decode(await File.ReadAllBytesAsync(file.FullName, cancel).ConfigureAwait(false), null, ansiFallback);
+        cancel.ThrowIfCancellationRequested();
+        string contents = Content(CsvImport.ReadFile(file.FullName), null);
         record?.Body(contents);
         return contents;
     }
@@ -176,10 +197,10 @@ internal static class ExternalPull
             try
             {
                 string location = ResolveSource(table.Model);
-                bool csv = table.Model.External!.Format == "csv";
+                var settings = table.Model.External!;
                 progress?.Report(new(table.Name, "Reading the source..."));
                 // Off this thread and abandoned on cancel: opening a file on a share that is gone can block for long.
-                string text = await Task.Run(() => FetchAsync(location, databaseFolder, csv, cancel, exchanges[table.Name]), cancel)
+                string text = await Task.Run(() => FetchAsync(location, databaseFolder, settings, cancel, exchanges[table.Name]), cancel)
                     .WaitAsync(cancel).ConfigureAwait(false);
                 progress?.Report(new(table.Name, $"Read {text.Length:N0} characters"));
                 return (text, null);
@@ -253,7 +274,8 @@ internal static class ExternalPull
             var model = after.Single(t => t.Name == tableName).Model;
             return new PullResult(tableName, model, merged.Added, merged.Changed, merged.Removed, null)
             {
-                Warning = OrderWarning(target, model)
+                Warning = OrderWarning(target, model),
+                Notes = incoming.Notes
             };
         }
         catch (Exception ex) when (ex is FormatException or SQLiteException or InvalidOperationException)
@@ -293,7 +315,7 @@ internal static class ExternalPull
     {
         var feed = FeedReader.Read(text, source, cancel);
         // Never an empty pull: a server having a bad day mustn't empty a table.
-        return feed.Rows.Count > 0 ? feed : throw new FormatException(NoRows);
+        return feed.Rows.Count > 0 ? feed.Converted(source.Convert) : throw new FormatException(NoRows);
     }
 
     /// <summary>
@@ -337,6 +359,7 @@ internal static class ExternalPull
             {
                 int at = result.IdColumn >= 0 && result.IdColumn == result.ColumnCount - 1 ? result.IdColumn : result.ColumnCount;
                 result.InsertColumn(at, name);
+                if (incoming.Formats.TryGetValue(name, out var format)) result.SetColumnFormat(at, format);
                 continue;
             }
             var column = result.Columns[existing];
@@ -385,12 +408,18 @@ internal static class ExternalPull
             }
         }
 
+        var dates = source.Convert.Select(c => ColumnReading.Parse(c)!.Value).Where(c => ColumnReading.IsDate(c.How))
+            .ToDictionary(c => Enumerable.Range(0, incoming.Columns.Count)
+                .First(i => incoming.Columns[i].Equals(c.Column, StringComparison.OrdinalIgnoreCase)), c => c.How);
         var existingKeys = new Dictionary<string, int>(StringComparer.Ordinal);
         var repeated = new HashSet<string>(StringComparer.Ordinal);
         if (key.Length > 0 && key.All(k => from[into[k]] >= 0))
             foreach (int r in oldRows)
             {
-                string joined = Join(key.Select(k => target.GetCell(r, from[into[k]])));
+                // A date that came in before its column was converted is still the same date.
+                string joined = Join(key.Select(k => target.GetCell(r, from[into[k]]) is var cell && dates.TryGetValue(k, out var how)
+                    ? ColumnReading.Read(cell, how) ?? cell
+                    : cell));
                 if (!existingKeys.TryAdd(joined, r)) repeated.Add(joined);
             }
 

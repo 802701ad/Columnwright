@@ -4,11 +4,59 @@ using CsToml.Error;
 namespace Columnwright;
 
 /// <summary>Fields and rows, all as text: what a feed holds once its format has been taken off.</summary>
-internal sealed record Feed(IReadOnlyList<string> Columns, IReadOnlyList<string[]> Rows);
+internal sealed record Feed(IReadOnlyList<string> Columns, IReadOnlyList<string[]> Rows)
+{
+    /// <summary>How the columns that were converted are best shown.</summary>
+    public IReadOnlyDictionary<string, ColumnFormat> Formats { get; init; } = new Dictionary<string, ColumnFormat>();
+
+    /// <summary>What the user should know about the conversion, a sentence each.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// The same with the dates and amounts of some columns as a cell stores them. Values that aren't written as said stay as
+    /// they are, and are noted.
+    /// </summary>
+    /// <param name="convert">Entries of <see cref="ExternalSource.Convert"/>.</param>
+    /// <exception cref="FormatException">There is no such column, or it has amounts in several currencies.</exception>
+    public Feed Converted(IReadOnlyList<string> convert)
+    {
+        if (convert.Count == 0) return this;
+
+        var rows = Rows.Select(r => (string[])r.Clone()).ToList();
+        var formats = new Dictionary<string, ColumnFormat>(Formats);
+        var notes = new List<string>(Notes);
+        foreach (string entry in convert)
+        {
+            var (name, how) = ColumnReading.Parse(entry) ?? throw new FormatException($"'{entry}' is not a conversion.");
+            int column = Enumerable.Range(0, Columns.Count)
+                .FirstOrDefault(c => Columns[c].Equals(name, StringComparison.OrdinalIgnoreCase), -1);
+            if (column < 0)
+                throw new FormatException($"There is no column '{name}' to convert.\nThe columns there are: {string.Join(", ", Columns)}");
+
+            var values = Rows.Select(r => r[column]).Where(v => v.Trim().Length > 0).ToList();
+            if (!ColumnReading.IsDate(how) && ColumnReading.Currencies(values) is { Count: > 1 } several)
+                throw new FormatException($"{Columns[column]} has amounts in several currencies ({string.Join(", ", several)}), " +
+                    "which plain numbers would mix up.");
+            if (ColumnReading.FormatFor(values, how) is { } format) formats[Columns[column]] = format;
+
+            var left = new List<string>();
+            foreach (var row in rows)
+            {
+                if (row[column].Trim().Length == 0) continue;
+                if (ColumnReading.Read(row[column], how) is { } made) row[column] = made;
+                else left.Add(row[column]);
+            }
+            if (left.Count > 0)
+                notes.Add($"{Columns[column]}: {left.Count:N0} left as text, not being written \"{ColumnReading.Name(how)}\" " +
+                    $"({string.Join(", ", left.Distinct().Take(3).Select(v => v.Length > 30 ? v[..30] + "..." : v))}).");
+        }
+        return this with { Rows = rows, Formats = formats, Notes = notes };
+    }
+}
 
 /// <summary>
-/// Makes rows from JSON, XML, TOML or CSV data as an <see cref="ExternalSource"/> says: with its query, or, for CSV and
-/// TOML, which are rows already, as they are.
+/// Makes rows from JSON, XML, TOML, CSV or a sheet as an <see cref="ExternalSource"/> says: with its query, or, for those
+/// that are rows already, as they are.
 /// </summary>
 /// <exception cref="FormatException">Every problem with the data is reported as one of these.</exception>
 internal static class FeedReader
@@ -30,7 +78,8 @@ internal static class FeedReader
             rows = source.Format switch
             {
                 "toml" => ReadToml(text),
-                "csv" => ReadCsv(text),
+                "csv" => ReadCsv(text, null),
+                "xlsx" => ReadCsv(text, ','), // which is what fetching it gives
                 _ => throw new FormatException($"Unknown format '{source.Format}'.")
             };
             if (queried) rows = FeedTransform.Run(source.Transform, text, rows, cancel);
@@ -92,6 +141,7 @@ internal static class FeedReader
         if (start.Length == 0) return "\nNothing was received.";
         if (start.Length > 120) start = start[..120] + "...";
         string hint = LooksLikeWebPage(text) ? "\nThat is a web page, not data: check the source address."
+            : text.StartsWith("PK", StringComparison.Ordinal) && format != "xlsx" ? "\nThat looks like an Excel workbook: set the format to xlsx."
             : start[0] == '<' && format != "xml" ? "\nThat looks like XML: set the format to xml, or ask the service for another."
             : start[0] == '{' && format != "json" ? "\nThat looks like JSON: set the format to json."
             : string.Empty;
@@ -100,12 +150,13 @@ internal static class FeedReader
     // ── CSV ─────────────────────────────────────────────────────────────
 
     /// <summary>The first line names the columns; commas, semicolons or tabs separate them, whichever it has most of.</summary>
-    private static List<List<(string, string)>> ReadCsv(string text)
+    private static List<List<(string, string)>> ReadCsv(string text, char? delimiter)
     {
         text = text.TrimStart('\r', '\n');
         // Any text parses as CSV, so a web page (an error or sign-in page, say) has to be caught by its start.
-        if (LooksLikeWebPage(text)) throw new FormatException("The data is not CSV." + Received(text, "csv"));
-        var lines = DelimitedText.Parse(text, DelimitedText.DetectDelimiter(TextLines.NormalizeNewlines(text)))
+        if (delimiter == null && (LooksLikeWebPage(text) || text.StartsWith("PK\u0003\u0004", StringComparison.Ordinal)))
+            throw new FormatException("The data is not CSV." + Received(text, "csv"));
+        var lines = DelimitedText.Parse(text, delimiter ?? DelimitedText.DetectDelimiter(TextLines.NormalizeNewlines(text)))
             .Where(line => line.Any(v => v.Trim().Length > 0)) // lines with nothing on them are not rows
             .ToList();
         if (lines.Count == 0) return new();

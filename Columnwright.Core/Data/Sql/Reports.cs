@@ -225,15 +225,10 @@ internal static class Reports
 
     public static string ToCsv(DataTable data)
     {
-        static string Field(string text) =>
-            text.IndexOfAny(new[] { ',', '"', '\r', '\n' }) >= 0 || text != text.Trim()
-                ? $"\"{text.Replace("\"", "\"\"")}\""
-                : text;
-
         var csv = new StringBuilder();
-        csv.Append(string.Join(",", data.Columns.Cast<DataColumn>().Select(c => Field(c.ColumnName)))).Append("\r\n");
+        csv.Append(CsvExport.Line(data.Columns.Cast<DataColumn>().Select(c => c.ColumnName))).Append("\r\n");
         foreach (DataRow row in data.Rows)
-            csv.Append(string.Join(",", row.ItemArray.Select(v => Field(Format(v!))))).Append("\r\n");
+            csv.Append(CsvExport.Line(row.ItemArray.Select(v => Format(v!)))).Append("\r\n");
         return csv.ToString();
     }
 

@@ -13,7 +13,7 @@ namespace Columnwright;
 /// Makes rows from data of any shape with a SQL query, the <c>transform</c> setting of an <see cref="ExternalSource"/>.
 /// </summary>
 /// <remarks>
-/// The query sees JSON as <c>@body</c>, XML as <c>@body</c> turned into JSON, and CSV or TOML as a table called
+/// The query sees JSON as <c>@body</c>, XML as <c>@body</c> turned into JSON, and CSV, a sheet or TOML as a table called
 /// <c>data</c>. It runs in an empty database of its own and may only read: it can come from someone else's workbook.
 /// </remarks>
 internal static class FeedTransform

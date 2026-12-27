@@ -6,7 +6,7 @@ namespace Columnwright;
 /// <summary>What the order of a table seems to be.</summary>
 /// <param name="Order">The order to suggest.</param>
 /// <param name="Sure">
-/// True when the rows as entered bear it out; false for a guess from the names of the columns, or for lack of anything better.
+/// True when the rows as entered bear it out; false for a guess from the names of the columns and what is in them.
 /// </param>
 internal sealed record OrderGuess(TableOrder Order, bool Sure);
 
@@ -40,7 +40,7 @@ public sealed partial class GridModel
         int best = possible.FindIndex(c => WordsOf(_columns[c].Header).Any(w => TimeWords.Contains(w) || SequenceWords.Contains(w)));
         return possible.Count > 0
             ? TableOrder.Of(_columns[possible[Math.Max(0, best)]].Header)
-            : new TableOrder { By = new[] { NewRowNumberName() }, Numbered = true };
+            : OrderAsListed();
     }
 
     private static List<string> WordsOf(string name) =>
@@ -78,7 +78,44 @@ public sealed partial class GridModel
 
         return Entered(columns, rows.Count)
             ?? Named(columns)
-            ?? new OrderGuess(new TableOrder { By = new[] { NewRowNumberName() }, Numbered = true }, false);
+            ?? Proposed(columns, rows.Count)
+            ?? new OrderGuess(OrderAsListed(), false);
+    }
+
+    /// <summary>The order the rows are in now, which takes a column of row numbers to keep.</summary>
+    internal TableOrder OrderAsListed() => new() { By = new[] { NewRowNumberName() }, Numbered = true };
+
+    /// <summary>
+    /// What to put forward for a table about to be saved. <c>Open</c>: it is only a guess and would move rows, whose
+    /// present order may be somebody's and can't be had back later, so the user has to say.
+    /// </summary>
+    internal (TableOrder Order, bool Open) OrderForSaving()
+    {
+        var guess = GuessRowOrder();
+        var order = guess?.Order ?? SuggestRowOrder();
+        return (order, guess is not { Sure: true } && CountOutOfPlace(order) > 0);
+    }
+
+    /// <summary>
+    /// The order the table is sorted by for now, with what decided before for the rows it leaves equal. What was only
+    /// suggested comes in no further than it takes to tell the rows apart.
+    /// </summary>
+    internal TableOrder OrderAsSorted()
+    {
+        var sorts = View.Sorts;
+        var by = sorts.Select(s => _columns[s.Column].Header).ToList();
+        var before = _rowOrder ?? GuessRowOrder()?.Order;
+        foreach (string name in before?.By.Where(name => !by.Contains(name)).ToList() ?? new List<string>())
+            if (_rowOrder != null || OrderProblems(new TableOrder { By = by }).Any(p => p.Tie))
+                by.Add(name);
+        by = by.Take(3).ToList();
+        return new TableOrder
+        {
+            By = by,
+            LastFirst = sorts[0].Descending,
+            First = before?.First,
+            Numbered = before is { Numbered: true } && by[^1] == before.By[^1]
+        };
     }
 
     private Evidence? Weigh(int column, List<int> rows)
@@ -181,6 +218,51 @@ public sealed partial class GridModel
                 if (a.Ranks.Zip(b.Ranks).Distinct().Count() == a.Ranks.Length && a.Distinct <= b.Distinct)
                     return Found(false, a, b) with { Sure = false };
         return null;
+    }
+
+    /// <summary>
+    /// An order for rows that seem to have been entered in none: the fewest columns that tell all of them apart, starting
+    /// with one whose name says order, or else one of names or labels. Row numbers come in only for rows that are the same
+    /// in every column. Null when no column will do.
+    /// </summary>
+    private OrderGuess? Proposed(List<Evidence> columns, int count)
+    {
+        // The last row may be still being filled in, which is no reason to suggest something else for a moment.
+        var usable = columns.Where(c => c.Distinct > 1 && Array.IndexOf(c.Ranks, -1) is var blank && (blank < 0 || (blank == count - 1 && count > 2)))
+            .OrderBy(Likelihood).ThenBy(c => c.Column).Take(8).ToList();
+        if (usable.Count == 0) return null;
+        static int Likelihood(Evidence c) => c.ByName ? 0 : c.IsText ? 1 : 2;
+
+        int best = Likelihood(usable[0]);
+        IEnumerable<Evidence[]> Sets(int size) => Choices(usable, size).Where(set => Likelihood(set[0]) == best);
+
+        int full = Enumerable.Range(0, count).Count(r => usable.All(c => c.Ranks[r] >= 0));
+        if (CountDifferent(usable, count) == full) // otherwise no choice of them can do it
+            for (int size = 1; size <= Math.Min(3, usable.Count); size++)
+                foreach (var set in Sets(size))
+                    if (CountDifferent(set, count) == Enumerable.Range(0, count).Count(r => set.All(c => c.Ranks[r] >= 0)))
+                        return Found(false, set) with { Sure = false };
+
+        var most = Sets(1).Concat(Sets(2)).MaxBy(set => CountDifferent(set, count))!; // the first of the best
+        return new OrderGuess(new TableOrder { By = most.Select(c => c.Name).Append(NewRowNumberName()).ToList(), Numbered = true }, false);
+    }
+
+    /// <summary>How many different rows there are by these columns, leaving out those with a blank in one.</summary>
+    private static int CountDifferent(IReadOnlyList<Evidence> by, int count)
+    {
+        var seen = new HashSet<UInt128>();
+        for (int r = 0; r < count; r++)
+        {
+            UInt128 key = 0; // 13 bits for each of at most 8 columns: ranks stay below GuessRows
+            bool blank = false;
+            foreach (var c in by)
+            {
+                blank |= c.Ranks[r] < 0;
+                key = (key << 13) | (uint)Math.Max(0, c.Ranks[r]);
+            }
+            if (!blank) seen.Add(key);
+        }
+        return seen.Count;
     }
 
     private static OrderGuess Found(bool falling, params Evidence[] by) => new(new TableOrder

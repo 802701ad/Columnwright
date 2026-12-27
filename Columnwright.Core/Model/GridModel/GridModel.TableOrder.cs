@@ -2,8 +2,11 @@ using System.Globalization;
 
 namespace Columnwright;
 
-/// <summary>Something that leaves the declared order open, and a row it is about.</summary>
-internal sealed record OrderProblem(string Text, int Row);
+/// <summary>Something that leaves the declared order open, and a row it is about. <paramref name="Tie"/>: rows that are the same in it.</summary>
+internal sealed record OrderProblem(string Text, int Row, bool Tie = false);
+
+/// <summary>What an order comes to for one row, as a sentence about it and the row before or after.</summary>
+internal sealed record OrderExample(int Row, string Text);
 
 // The order declared for the table (see TableOrder): keeping the rows in it, numbering them where the order is the one
 // they were entered in, and having the formulas follow it.
@@ -98,6 +101,9 @@ public sealed partial class GridModel
         }
         finally { EndUpdate(); }
     }
+
+    /// <summary>True if declaring the order would add a column of row numbers to the table.</summary>
+    internal bool AddsRowNumbers(TableOrder order) => order.Numbered && ResolveColumn(order.By[^1]) < 0;
 
     /// <summary>A name for a new column of row numbers.</summary>
     internal string NewRowNumberName()
@@ -416,7 +422,7 @@ public sealed partial class GridModel
         {
             string which = rows.Count == 2 ? $"{rows[0] + 1} and {rows[1] + 1}"
                 : string.Join(", ", rows.Take(3).Select(r => r + 1)) + (rows.Count > 3 ? "..." : string.Empty);
-            problems.Add(new OrderProblem($"Rows {which} have the same {columns}", rows[1]));
+            problems.Add(new OrderProblem($"Rows {which} have the same {columns}", rows[1], Tie: true));
         }
         problems.Sort((a, b) => a.Row.CompareTo(b.Row));
         return problems;
@@ -451,14 +457,97 @@ public sealed partial class GridModel
         return keys.Count > 0 && keys.All(k => k.Kind == 1) && distinct > 1 && distinct < keys.Count;
     }
 
+    /// <summary>The rows in the order that formulas go through them: from the first, even where the last is shown first.</summary>
+    private List<int> RowsAsCounted(TableOrder order, SortKey[] keys)
+    {
+        var forward = order with { LastFirst = false };
+        var rows = Enumerable.Range(0, _rows.Count).Where(HasData).ToList();
+        rows.Sort((a, b) => CompareRows(forward, keys, a, b));
+        return rows;
+    }
+
+    private (int Generation, TableOrder Order, OrderExample? Example)? _orderExample;
+
+    /// <summary><see cref="ExampleOf"/> for the functions the table uses, worked out once until something changes.</summary>
+    internal OrderExample? ExampleOf(TableOrder order)
+    {
+        if (_orderExample is not { } known || known.Generation != _generation || !known.Order.Equals(order))
+            _orderExample = known = (_generation, order, ExampleOf(order, FunctionsForExample()));
+        return known.Example;
+    }
+
+    /// <summary>
+    /// What an order would mean to functions such as LAG, said with two of the table's own rows: whoever knows the data
+    /// sees at once whether that is the row they mean. Null when no row has another before it.
+    /// </summary>
+    /// <param name="prefer">
+    /// The row to speak of if possible. Otherwise it is one where the order differs from what is seen in the grid, as
+    /// that is where it can be wrong.
+    /// </param>
+    internal OrderExample? ExampleOf(TableOrder order, IReadOnlyList<string> functions, int prefer = -1)
+    {
+        if (functions.Count == 0) return null;
+        bool lag = functions.Contains("LAG", StringComparer.OrdinalIgnoreCase);
+        bool next = !lag && functions.Contains("LEAD", StringComparer.OrdinalIgnoreCase);
+
+        var keys = OrderKeys(order);
+        int n = order.By.Count;
+        var rows = RowsAsCounted(order, keys);
+        rows.RemoveAll(r => Enumerable.Range(0, n).Any(k => keys[r * n + k].IsBlank)); // nobody knows yet where these go
+        if (next) rows.Reverse();
+
+        var separate = order.Separate.Select(ResolveColumn).Where(c => c >= 0).ToArray();
+        var last = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase); // of each group
+        (int Row, int Other)? wanted = null, telling = null, any = null;
+        foreach (int r in rows)
+        {
+            string group = string.Join('\u001F', separate.Select(c => GetCell(r, c)));
+            if (last.TryGetValue(group, out int other))
+            {
+                any ??= (r, other);
+                if (other != (next ? r + 1 : r - 1)) telling ??= (r, other);
+                if (r == prefer) wanted = (r, other);
+            }
+            last[group] = r;
+        }
+        if ((wanted ?? telling ?? any) is not { } found) return null;
+
+        int label = LabelColumn(order);
+        string row = NameFor(found.Row), beside = NameFor(found.Other);
+        return new OrderExample(found.Row, lag ? $"For {row}, the previous row is {beside}."
+            : next ? $"For {row}, the next row is {beside}."
+            : $"{char.ToUpperInvariant(row[0])}{row[1..]} comes right after {beside}.");
+
+        string NameFor(int r)
+        {
+            var columns = order.By.Select(ResolveColumn).Where(c => c >= 0 && !(order.Numbered && c == ResolveColumn(order.By[^1])));
+            if (label >= 0) columns = columns.Append(label);
+            string name = string.Join(" ", columns.Select(c => GetDisplay(r, c).ReplaceLineEndings(" ")).Where(text => text.Length > 0));
+            if (name.Length > 50) name = name[..50] + "...";
+            return name.Length == 0 ? $"row {r + 1:N0}" : $"{name} (row {r + 1:N0})";
+        }
+    }
+
+    /// <summary>A column of names to know the rows by, when those they go by have none, as dates don't; -1 if there is no need or none.</summary>
+    private int LabelColumn(TableOrder order)
+    {
+        var rows = Enumerable.Range(0, _rows.Count).Where(HasData).Take(GuessRows).ToList();
+        bool IsLabel(int c) => c >= 0 && Weigh(c, rows) is { IsText: true, Distinct: > 1 };
+        if (order.By.Where(name => !order.IsSeparate(name)).Any(name => IsLabel(ResolveColumn(name)))) return -1;
+
+        var used = order.By.Concat(order.Separate).Select(ResolveColumn).ToHashSet();
+        return Enumerable.Range(0, _columns.Count)
+            .Where(c => c != IdColumn && !used.Contains(c) && !IsSharedList(c) && !IsMultiLink(c) && _columnFormulaCounts[c] == 0)
+            .Take(GuessColumns).Where(IsLabel).DefaultIfEmpty(-1).First();
+    }
+
     /// <summary>
     /// The first row whose group differs from the one before it, and that one, for asking whether the rows go straight on:
     /// "What comes before January 2025?" Null when there is no such row.
     /// </summary>
     internal (string Row, string Before)? OrderBoundary(TableOrder order, IReadOnlyList<string> groups)
     {
-        var forward = order with { LastFirst = false };
-        var rows = (Arrangement(forward) ?? Enumerable.Range(0, _rows.Count).ToArray()).Where(HasData).ToList();
+        var rows = RowsAsCounted(order, OrderKeys(order));
         var columns = groups.Select(ResolveColumn).Where(c => c >= 0).ToList();
         var shown = groups.Concat(order.By).Distinct(StringComparer.OrdinalIgnoreCase).Select(ResolveColumn).Where(c => c >= 0).ToList();
         string Show(int r) => string.Join(" ", shown.Select(c => GetDisplay(r, c)));

@@ -102,12 +102,16 @@ internal static class ExternalSourceDialog
 
         var source = new TextBox { Text = current.Source };
         var format = Choice(ExternalSource.Formats, current.Format);
+        // Filled in with the names once a workbook has been read. It can be typed in too: another file may have other sheets.
+        var sheet = new ComboBox { Name = "sheet", Text = current.Sheet };
+        var where = Fields(("&Source:", source), ("&Format:", format), ("S&heet:", sheet));
+        var sheetLabel = where.Controls[where.Controls.IndexOf(sheet) - 1];
         var get = new Button { Name = "get", Text = "&Get Data", AutoSize = true };
         var problem = Reader(wrap: true);
         problem.Visible = false; // until something goes wrong
         pages[(int)Step.Source].Controls.Add(Stack(
             (Say("Where does the data come from?"), 0),
-            (Fields(("&Source:", source), ("&Format:", format)), 0),
+            (where, 0),
             (Say("A URL, or a file path (relative to this file's folder). Start with = for a formula, such as " +
                  "=\"feeds/\" || Symbol() || \".json\", using Library functions.", muted: true), 0),
             (Line(get), 0),
@@ -171,6 +175,7 @@ internal static class ExternalSourceDialog
         var order = new TextBox { Text = string.Join(", ", current.Order) };
         var mode = Choice(ExternalSource.Modes, current.Mode);
         var available = Say(string.Empty, muted: true);
+        var readings = new ReadingsList(current.Convert);
         var tableResults = new Panel { Margin = new Padding(0) };
         pages[(int)Step.Table].Controls.Add(Stack(
             (Say("How do the rows go into the table?"), 0),
@@ -178,6 +183,7 @@ internal static class ExternalSourceDialog
             (Fields(("&Key columns:", key), ("&Mode:", mode), ("&Order by:", order)), 0),
             (Say("Key columns identify a row. upsert: update and add. add: only new keys. purge: replace the rows.",
                 muted: true), 0),
+            (readings, 0),
             (tableResults, 1)));
 
         // ── Along the bottom ────────────────────────────────────────────
@@ -210,13 +216,15 @@ internal static class ExternalSourceDialog
         {
             Source = source.Text.Trim(),
             Format = (string)format.SelectedItem!,
+            Sheet = (string)format.SelectedItem! == "xlsx" ? sheet.Text.Trim() : string.Empty,
             Transform = transform.Text.Trim().ReplaceLineEndings("\n"),
+            Convert = readings.Convert,
             Key = Names(key.Text),
             Order = Names(order.Text),
             Mode = (string)mode.SelectedItem!
         };
 
-        // JSON and XML become rows only through a query; CSV and TOML are rows already.
+        // JSON and XML become rows only through a query; the others are rows already.
         bool NeedsQuery() => (string)format.SelectedItem! is "json" or "xml" && transform.Text.Trim().Length == 0;
         // A query pasted from an assistant may come wrapped in Markdown.
         void Unwrap()
@@ -229,7 +237,9 @@ internal static class ExternalSourceDialog
         using var closing = new CancellationTokenSource();
         var functions = model.SharedFunctionDefinitions.ToList();
         // The source is read once and kept, so that trying things out doesn't ask the server again.
-        (string Source, string Format, string Text)? fetched = null;
+        (string Source, string Format, string Sheet, string Text)? fetched = null;
+        // The rows last worked out, with dates and amounts as they came.
+        Feed? raw = null;
         CancellationTokenSource? asking = null;
         string? prompt = null;
         bool busy = false;
@@ -267,12 +277,26 @@ internal static class ExternalSourceDialog
             form.AcceptButton = Current() switch { Step.Source => get, Step.Table => ok, _ => null };
         }
 
-        void Choose() => queryHint.Text = (string)format.SelectedItem! switch
+        void Choose()
         {
-            "json" => "One SQLite SELECT over the JSON, which is @body.",
-            "xml" => "One SQLite SELECT over the XML turned into JSON, which is @body.",
-            _ => "Optional: one SQLite SELECT over the table called data. Blank takes the data as it is."
-        };
+            queryHint.Text = (string)format.SelectedItem! switch
+            {
+                "json" => "One SQLite SELECT over the JSON, which is @body.",
+                "xml" => "One SQLite SELECT over the XML turned into JSON, which is @body.",
+                _ => "Optional: one SQLite SELECT over the table called data. Blank takes the data as it is."
+            };
+            sheet.Visible = sheetLabel.Visible = (string)format.SelectedItem! == "xlsx";
+        }
+        // A file name says what is in it.
+        void FollowName()
+        {
+            string named = source.Text.Trim().Split('?')[0];
+            int dot = named.LastIndexOf('.');
+            string ending = dot < 0 ? string.Empty : named[(dot + 1)..].TrimEnd('"').ToLowerInvariant();
+            if (ending is "xlsm") ending = "xlsx";
+            if (ending is "tsv") ending = "csv";
+            if (ExternalSource.Formats.Contains(ending)) format.SelectedItem = ending;
+        }
         void Explain(string? wrong)
         {
             message.Text = (wrong ?? string.Empty).ReplaceLineEndings("\r\n");
@@ -285,6 +309,22 @@ internal static class ExternalSourceDialog
         {
             grid.Columns.Clear();
             available.Text = string.Empty;
+        }
+
+        // Only the last step says how dates and amounts are read, so only there are they shown so.
+        void ShowFeed()
+        {
+            if (raw == null) return;
+            try
+            {
+                var feed = Current() == Step.Table ? raw.Converted(readings.Convert) : raw;
+                Fill(feed);
+                Explain(null);
+                Done(string.Join(" ", feed.Notes.Prepend((feed.Rows.Count > PreviewRows
+                    ? $"{feed.Rows.Count:N0} rows, the first {PreviewRows} shown."
+                    : $"{feed.Rows.Count:N0} rows.") + Unmatched(feed))));
+            }
+            catch (FormatException ex) { Failed(ex.Message); }
         }
 
         void Failed(string wrong)
@@ -346,11 +386,20 @@ internal static class ExternalSourceDialog
             return false;
         }
 
+        void ListSheets(Exchange exchange)
+        {
+            if (exchange.Sheets.Count == 0) return;
+            string typed = sheet.Text;
+            sheet.Items.Clear();
+            sheet.Items.AddRange(exchange.Sheets.ToArray<object>());
+            sheet.Text = typed;
+        }
+
         // Reads the source, unless it has been, and shows what came.
         async Task<bool> ReadAsync(bool again)
         {
             var settings = Entered();
-            if (!again && fetched is { } kept && kept.Source == settings.Source && kept.Format == settings.Format)
+            if (!again && fetched is { } kept && kept.Source == settings.Source && kept.Format == settings.Format && kept.Sheet == settings.Sheet)
                 return true;
             if (busy) return false;
             if (settings.Source.Length == 0)
@@ -361,6 +410,7 @@ internal static class ExternalSourceDialog
             }
 
             fetched = null;
+            raw = null;
             data.Clear();
             problem.Clear();
             problem.Visible = false;
@@ -371,10 +421,10 @@ internal static class ExternalSourceDialog
             {
                 Stage("Reading the source...");
                 string location = ExternalPull.ResolveSource(settings.Source, functions);
-                bool csv = settings.Format == "csv";
                 string read = await Task.Run(
-                    () => ExternalPull.FetchAsync(location, databaseFolder, csv, token, exchange), token);
-                fetched = (settings.Source, settings.Format, read);
+                    () => ExternalPull.FetchAsync(location, databaseFolder, settings, token, exchange), token);
+                ListSheets(exchange);
+                fetched = (settings.Source, settings.Format, settings.Sheet, read);
 
                 Stage("Laying out the data...");
                 string shown = read, note = string.Empty;
@@ -387,6 +437,7 @@ internal static class ExternalSourceDialog
                 Done($"Read {read.Length:N0} characters.");
             }, closing.Token, wrong =>
             {
+                ListSheets(exchange);
                 problem.Text = $"{wrong}\n\n{exchange.Describe(false)}".ReplaceLineEndings("\r\n");
                 problem.Select(0, 0);
                 problem.Visible = true;
@@ -398,13 +449,13 @@ internal static class ExternalSourceDialog
         {
             Stage("Working out the rows...");
             string text = fetched!.Value.Text;
-            var feed = await Task.Run(() => ExternalPull.Preview(text, settings, token), token);
+            var feed = await Task.Run(() => ExternalPull.Preview(text, settings with { Convert = Array.Empty<string>() }, token), token);
             if (form.IsDisposed) return;
-            Fill(feed);
-            Explain(null);
-            Done((feed.Rows.Count > PreviewRows
-                ? $"{feed.Rows.Count:N0} rows, the first {PreviewRows} shown."
-                : $"{feed.Rows.Count:N0} rows.") + Unmatched(feed));
+            raw = feed;
+            // A source that has been pulled stays as it was until the user says otherwise.
+            bool pulled = model.External is { Fields.Count: > 0 } before && settings.KeepingFields(before).Fields.Count > 0;
+            readings.ShowFor(feed, suggest: !pulled);
+            ShowFeed();
         }
 
         // The preview for the step that is open.
@@ -476,7 +527,7 @@ internal static class ExternalSourceDialog
                 await WorkAsync(async token =>
                 {
                     Unwrap();
-                    var settings = Entered();
+                    var settings = Entered() with { Convert = Array.Empty<string>() };
                     string text = fetched!.Value.Text;
                     string? wrong = Wrong(settings);
                     var (sample, values) = await ComposeAsync(settings, wrong, token);
@@ -565,6 +616,8 @@ internal static class ExternalSourceDialog
         write.Click += async (_, _) => await WriteAsync();
         copy.Click += async (_, _) => await CopyPromptAsync();
         format.SelectedIndexChanged += (_, _) => Choose();
+        source.TextChanged += (_, _) => FollowName();
+        readings.Changed += (_, _) => ShowFeed();
         form.KeyDown += async (_, e) =>
         {
             if (e.KeyData != Keys.F5 && !(e.KeyData == (Keys.Control | Keys.Enter) && transform.Focused)) return;
@@ -581,6 +634,7 @@ internal static class ExternalSourceDialog
             var at = error != null ? Step.Query : chosen.Source.Length == 0 ? Step.Source : Step.Table;
 
             error ??= chosen.Check();
+            error ??= readings.Undecided is { } column ? $"Say how {column} is written: it could be either." : null;
             if (error != null)
             {
                 steps.SelectedIndex = (int)at;

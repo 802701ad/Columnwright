@@ -2,7 +2,7 @@ using System.Data.SQLite;
 
 namespace Columnwright
 {
-    // Saved reports, and the export of calculated values for other report writers.
+    // Saved reports, and exports of calculated values: a table as CSV, or all of them for other report writers.
     public partial class MainForm
     {
         private void OpenReports()
@@ -54,6 +54,44 @@ namespace Columnwright
                 Reports.Store(model, name, sql);
             });
             return true;
+        }
+
+        private void ExportTableAsCsv()
+        {
+            if (!TryCommitAndGetActiveModel(out var model)) return;
+
+            string name = string.Concat(_tableTabs.SelectedTab!.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            using var dialog = new SaveFileDialog
+            {
+                Title = "Export This Table as CSV",
+                Filter = "CSV files (*.csv)|*.csv",
+                DefaultExt = "csv",
+                InitialDirectory = GetInitialDialogDirectory(),
+                FileName = name + ".csv"
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            if (_document.IsFile(dialog.FileName))
+            {
+                MessageBox.Show(this, "Choose a different file: the export would replace this one, with all its tables.",
+                    "Export as CSV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            ExecuteSqlQuietly(); // so that cells filled by SQL() have their answers
+            try
+            {
+                var (csv, rows, errors) = CsvExport.Build(model);
+                File.WriteAllText(dialog.FileName, csv, CsvExport.FileEncoding);
+                int hidden = model.View.IsActive ? model.RowCount - model.View.Count : 0;
+                _hint.Text = $"Exported {rows:N0} rows to {Path.GetFileName(dialog.FileName)}" +
+                    (hidden > 0 ? ", also those the filter hides" : string.Empty) +
+                    (errors > 0 ? $"; {errors:N0} cell(s) hold errors." : ".");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, $"Could not write the file:\n{ex.Message}", "Export as CSV",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private void ExportForReporting()

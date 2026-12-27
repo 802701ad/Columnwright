@@ -24,7 +24,7 @@ What has been read about Grist, not tried: it can [import from a URL](https://su
 
 They already have access to ChatGPT, Claude, Gemini or Copilot in a browser.
 
-Not for: editing an existing application's database, Mac or Linux users, teams editing together, or people who need charts or `.xlsx` round-trips. Say so on the download page.
+Not for: editing an existing application's database, Mac or Linux users, teams editing together, or people who need charts or `.xlsx` round-trips (it reads `.xlsx`, but writes CSV). Say so on the download page.
 
 ## 2. Message
 

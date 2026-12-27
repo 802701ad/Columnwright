@@ -9,18 +9,27 @@ namespace Columnwright;
 /// </summary>
 internal sealed record ExternalSource
 {
-    public static readonly string[] Formats = { "json", "xml", "toml", "csv" };
+    public static readonly string[] Formats = { "json", "xml", "toml", "csv", "xlsx" };
     public static readonly string[] Modes = { "upsert", "add", "purge" };
 
     /// <summary>A file path or http(s) URL; or, starting with '=', a formula that gives one.</summary>
     public string Source { get; init; } = string.Empty;
     public string Format { get; init; } = "json";
 
+    /// <summary>The sheet of an Excel workbook to read; blank for the first.</summary>
+    public string Sheet { get; init; } = string.Empty;
+
     /// <summary>
-    /// The SQL query that makes the rows from the data. JSON and XML need one; CSV and TOML are taken as they are
+    /// The SQL query that makes the rows from the data. JSON and XML need one; CSV, sheets and TOML are taken as they are
     /// without it.
     /// </summary>
     public string Transform { get; init; } = string.Empty;
+
+    /// <summary>
+    /// How dates and amounts are written in columns that hold them in another way than a cell does, one entry a column,
+    /// such as <c>Date: day first</c>. See <see cref="ColumnReading"/>.
+    /// </summary>
+    public IReadOnlyList<string> Convert { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Key { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Order { get; init; } = Array.Empty<string>();
     public string Mode { get; init; } = "upsert";
@@ -33,6 +42,11 @@ internal sealed record ExternalSource
     {
         if (Source.Trim().Length == 0) return "Give a source: a file path or a URL.";
         if (!Formats.Contains(Format)) return $"The format must be one of: {string.Join(", ", Formats)}.";
+        if (Sheet.Length > 0 && Format != "xlsx") return "Only the xlsx format has sheets.";
+        if (Convert.FirstOrDefault(c => ColumnReading.Parse(c) == null) is { } unclear)
+            return $"'{unclear}' in convert should be a column, a colon and one of: {ColumnReading.AllNames}.";
+        if (Convert.GroupBy(c => ColumnReading.Parse(c)!.Value.Column, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
+            return $"convert names the column '{twice.Key}' more than once.";
         if (!Modes.Contains(Mode)) return $"The mode must be one of: {string.Join(", ", Modes)}.";
         if (Mode == "upsert" && Key.Count == 0) return "Upsert needs a key: the columns that identify a row.";
         if (Key.Any(RowIds.IsIdColumn))
@@ -45,7 +59,8 @@ internal sealed record ExternalSource
     /// the same data is read the same way.
     /// </summary>
     public ExternalSource KeepingFields(ExternalSource? before) =>
-        before != null && before.Source == Source && before.Format == Format && before.Transform == Transform
+        before != null && before.Source == Source && before.Format == Format &&
+        before.Sheet == Sheet && before.Transform == Transform
             ? this with { Fields = before.Fields }
             : this with { Fields = Array.Empty<string>() };
 
@@ -86,7 +101,9 @@ internal sealed record ExternalSource
         {
             ("Source", RedactedSource()),
             ("Format", Format),
+            ("Sheet", Sheet),
             ("Query", Transform),
+            ("Convert", string.Join(", ", Convert)),
             ("Key", string.Join(", ", Key)),
             ("Order by", string.Join(", ", Order)),
             ("Mode", Mode)
@@ -118,7 +135,9 @@ internal sealed record ExternalSource
 
         Text("source", Source);
         Text("format", Format);
+        Text("sheet", Sheet);
         Text("transform", Transform);
+        List("convert", Convert);
         List("key", Key);
         List("order", Order);
         Text("mode", Mode);

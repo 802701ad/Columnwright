@@ -546,7 +546,9 @@ internal static class AiEdits
             {
                 Source = source,
                 Format = Setting("format", old.Format).ToLowerInvariant(),
+                Sheet = Setting("sheet", old.Sheet),
                 Transform = Setting("transform", old.Transform),
+                Convert = List("convert", old.Convert),
                 Key = List("key", old.Key),
                 Order = List("order", old.Order),
                 Mode = Setting("mode", old.Mode).ToLowerInvariant()
@@ -562,7 +564,8 @@ internal static class AiEdits
         {
             static IEnumerable<(string Key, string Value)> Settings(ExternalSource s) => new[]
             {
-                ("source", s.Source), ("format", s.Format), ("transform", s.Transform), ("key", string.Join(", ", s.Key)),
+                ("source", s.Source), ("format", s.Format), ("sheet", s.Sheet), ("transform", s.Transform),
+                ("convert", string.Join(", ", s.Convert)), ("key", string.Join(", ", s.Key)),
                 ("order", string.Join(", ", s.Order)), ("mode", s.Mode)
             };
 

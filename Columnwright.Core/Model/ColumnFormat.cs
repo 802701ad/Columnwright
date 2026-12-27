@@ -184,7 +184,8 @@ public sealed record ColumnFormat(string Type, string Format)
         };
     }
 
-    private static string Iso(DateTime date)
+    /// <summary>How a cell stores a date.</summary>
+    internal static string Iso(DateTime date)
     {
         string pattern = date.TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd"
             : date.Second == 0 ? "yyyy-MM-dd HH:mm"

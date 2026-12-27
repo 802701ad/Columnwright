@@ -216,7 +216,8 @@ public sealed partial class GridModel
         _rowOrder != null ? Array.Empty<string>() : FunctionsGoingByRows();
 
     /// <summary>The functions among these calls that go by the order of the table. A custom function counts for what it uses.</summary>
-    private IEnumerable<string> OrderFunctionsIn(IEnumerable<CallNode> calls)
+    /// <param name="ownGroups">Include calls with a BY of their own, which start over where the table may not.</param>
+    private IEnumerable<string> OrderFunctionsIn(IEnumerable<CallNode> calls, bool ownGroups = true)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // custom functions looked into
         IEnumerable<string> In(IEnumerable<CallNode> some)
@@ -225,7 +226,7 @@ public sealed partial class GridModel
             {
                 if (AnalyticFunctions.TryGet(call.Name, out var analytic))
                 {
-                    if (analytic.FollowsOrder && call.Order == null) yield return analytic.Name;
+                    if (analytic.FollowsOrder && call.Order == null && (ownGroups || call.By == null)) yield return analytic.Name;
                 }
                 else if (_engine.Functions.TryGet(call.Name, out var custom) && custom.UsesAnalytics && seen.Add(custom.Name))
                 {
@@ -241,12 +242,17 @@ public sealed partial class GridModel
         ? Array.Empty<string>()
         : OrderFunctionsIn(_engine.GetFormula(source).Calls).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-    private (int Generation, IReadOnlyList<string> Names)? _goingByRows;
+    private (int Generation, IReadOnlyList<string> Names, IReadOnlyList<string> Plain)? _goingByRows;
 
     /// <summary>The functions that go by the order of the table, whether or not it has been declared.</summary>
-    internal IReadOnlyList<string> FunctionsGoingByRows()
+    internal IReadOnlyList<string> FunctionsGoingByRows() => FindFunctionsGoingByRows().Names;
+
+    /// <summary>Those that go by the order of the table and nothing else, so that <see cref="ExampleOf(TableOrder)"/> is true of them.</summary>
+    internal IReadOnlyList<string> FunctionsForExample() => FindFunctionsGoingByRows().Plain;
+
+    private (IReadOnlyList<string> Names, IReadOnlyList<string> Plain) FindFunctionsGoingByRows()
     {
-        if (_goingByRows is { } known && known.Generation == _generation) return known.Names;
+        if (_goingByRows is { } known && known.Generation == _generation) return (known.Names, known.Plain);
 
         var sources = new HashSet<string>(StringComparer.Ordinal);
         for (int r = 0; r < _rows.Count; r++)
@@ -259,9 +265,11 @@ public sealed partial class GridModel
             }
         }
         foreach (var (_, validation) in _validations) sources.Add(AsFormula(validation));
-        var names = sources.SelectMany(source => OrderFunctionsIn(_engine.GetFormula(source).Calls))
+        List<string> Find(bool ownGroups) => sources.SelectMany(source => OrderFunctionsIn(_engine.GetFormula(source).Calls, ownGroups))
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
-        _goingByRows = (_generation, names);
-        return names;
+        var names = Find(true);
+        var plain = names.Count == 0 ? names : Find(false);
+        _goingByRows = (_generation, names, plain);
+        return (names, plain);
     }
 }

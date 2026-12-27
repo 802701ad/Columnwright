@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Columnwright;
 
-/// <summary>A table from a CSV file or a pasted block whose first row holds the column names.</summary>
+/// <summary>A table from the rows of a CSV file, a sheet or a pasted block, the first of which holds the column names.</summary>
 internal static class CsvImport
 {
     /// <summary>The text of a file: by its byte order mark, else UTF-8, else Windows-1252 (what Excel's plain CSV uses).</summary>
@@ -20,11 +20,20 @@ internal static class CsvImport
         }
     }
 
+    /// <summary>A file's contents, also while Excel has it open, which keeps others from opening it the usual way.</summary>
+    public static byte[] ReadFile(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var bytes = new MemoryStream();
+        file.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
     /// <summary>
-    /// Builds the table. Every value stays text exactly as it is, so one starting with '=' is escaped rather than run as a
-    /// formula. A column called ID is renamed, because another program's numbers would clash with row IDs.
+    /// The column names and rows, every value as it was written. A column called ID is renamed, because another program's
+    /// numbers would clash with row IDs.
     /// </summary>
-    public static GridModel Build(IReadOnlyList<string[]> rows)
+    public static Feed Read(IReadOnlyList<string[]> rows)
     {
         // Lines with nothing on them are not rows.
         var used = rows.Where(r => r.Any(v => v.Trim().Length > 0)).ToList();
@@ -33,8 +42,7 @@ internal static class CsvImport
         int width = used.Max(r => r.Length);
         while (width > 1 && used.All(r => r.Length < width || r[width - 1].Trim().Length == 0)) width--;
 
-        var model = new GridModel();
-        model.BeginUpdate();
+        var names = new List<string>(width);
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int c = 0; c < width; c++)
         {
@@ -43,14 +51,34 @@ internal static class CsvImport
             if (RowIds.IsIdColumn(header)) header = "Source ID";
             string name = header;
             for (int i = 2; !taken.Add(name); i++) name = $"{header} {i}";
-
-            model.AddColumn(name);
+            names.Add(name);
         }
-        foreach (var row in used.Skip(1))
-            model.AddRow(row.Take(width).Select(v => v.StartsWith('=') ? "=" + v : v).ToArray());
+        return new Feed(names, used.Skip(1)
+            .Select(row => Enumerable.Range(0, width).Select(c => c < row.Length ? row[c] : string.Empty).ToArray()).ToList());
+    }
+
+    /// <summary>Builds the table. Text that starts with '=' is escaped rather than run as a formula.</summary>
+    /// <param name="typedDates">Whether the file says which cells are dates, as a workbook does: those columns are shown as such.</param>
+    public static GridModel Build(Feed feed, bool typedDates = false)
+    {
+        var model = new GridModel();
+        model.BeginUpdate();
+        for (int c = 0; c < feed.Columns.Count; c++)
+        {
+            int at = c;
+            model.AddColumn(feed.Columns[c]);
+            if (feed.Formats.TryGetValue(feed.Columns[c], out var format)) model.SetColumnFormat(c, format);
+            else if (typedDates && feed.Rows.Any(r => r[at].Length > 0) &&
+                     feed.Rows.All(r => r[at].Length == 0 || ColumnReading.Read(r[at], Reading.YearFirst) == r[at]))
+                model.SetColumnFormat(c, ColumnFormat.Date());
+        }
+        foreach (var row in feed.Rows)
+            model.AddRow(row.Select(v => v.StartsWith('=') ? "=" + v : v).ToArray());
         model.EndUpdate();
         return model;
     }
+
+    public static GridModel Build(IReadOnlyList<string[]> rows) => Build(Read(rows));
 
     /// <summary>A table name made from <paramref name="wanted"/> that is free and has no special meaning.</summary>
     public static string TableName(string wanted, IEnumerable<string> existing)

@@ -102,6 +102,7 @@ UI/                                other controls of the window
   ValidationBanner.cs              the red banner over a table that fails its validations
   HintLabel.cs                     the hint in the status bar
   AiRequestBar.cs                  the request box, Ask AI and Copy Prompt, shared by the AI windows
+  ReadingsList.cs                  asks how incoming dates and amounts are written, shared by importing and External Source
 
 Dialogs/                           they ask, and the caller applies the answer
   InputDialog.cs                   small prompt with validation
@@ -114,6 +115,7 @@ Dialogs/                           they ask, and the caller applies the answer
   RowTextDialog.cs                 one row as text
   SqlQueryDialog.cs                "Query with SQL"
   ReportsDialog.cs                 running and exporting saved reports
+  ImportDialog.cs                  which sheet to import, and how its dates and amounts are written
   ExternalSourceDialog.cs          setting up where a table is pulled from
   PullDialog.cs                    progress and results of a pull
   AiWizardDialog.cs                request, reply and review of AI edits to the workbook
@@ -137,8 +139,8 @@ Model/                             no UI, no storage
     GridModel.Values.cs            named values: evaluation, loops, editing
     GridModel.Validation.cs        validations and checking them
     GridModel.ValidationGuess.cs   suggesting one from names and data
-    GridModel.TableOrder.cs        keeping rows in the declared order, numbering them, giving it to the formulas
-    GridModel.OrderGuess.cs        guessing the order from the rows as entered
+    GridModel.TableOrder.cs        keeping rows in the declared order, numbering them, giving it to the formulas, an example of what it means
+    GridModel.OrderGuess.cs        guessing the order from the rows as entered, or proposing columns
     GridModel.RowOrder.cs          which columns may build on themselves; what goes by table order
     GridModel.Pick.cs              what a cell clicked on is called in the formula being typed
     GridModel.Sources.cs           which cells of other rows a formula reads
@@ -150,6 +152,7 @@ Model/                             no UI, no storage
     GridModel.Sql.cs               whether anything here calls SQL()
   GridColumn.cs                    record: header, format, formula, default, chosen width
   ColumnFormat.cs                  how a column is shown, and how typed dates are read
+  ColumnReading.cs                 how incoming dates and amounts are written: guessing it, and converting them
   TableLinks.cs                    the tables that can see each other; finding rows by ID
   RowIds.cs                        the ID column
   RowView.cs                       which rows the grid shows, in what order
@@ -215,10 +218,12 @@ Data/                              reading and writing
     DataDictionary.cs              tables and columns as SQL comments
   External/                        data from elsewhere
     ExternalPull.cs                fetching sources, and merging them into copies of the tables
-    FeedReader.cs                  JSON, XML, TOML or CSV -> fields and rows
+    FeedReader.cs                  JSON, XML, TOML or CSV -> fields and rows (a Feed)
     FeedTransform.cs               the source's own query over what was fetched
     Exchange.cs                    what a pull asked for and got, for looking into problems
-    CsvImport.cs                   a table from a CSV file or pasted block
+    CsvImport.cs                   a table from the rows of a CSV file, a sheet or a pasted block
+    XlsxReader.cs                  the sheets of an Excel workbook -> rows
+    CsvExport.cs                   a table's calculated values as CSV
   Ai/                              everything sent to or read from AI
     AiClient.cs                    the service: its settings, and sending a conversation
     SqlAssistant.cs                asks for a query
@@ -277,7 +282,7 @@ Data/                              reading and writing
 | **Analytic function** | A function that looks down a column (`RUNNING_SUM`, `LAG`, `RANK`...). Computed once per call site for the whole table. |
 | **Table order** | What decides which row comes first: `GridModel.RowOrder`, a `TableOrder` naming columns, chosen by the user. The rows are really kept in it, so row numbers, the Text view, SQL and exports agree. Null until chosen. |
 | **Custom function** | A user-defined function belonging to one table: `price, cost => (price - cost) / price`. |
-| **Getting data in and restructuring** | `DelimitedText` parses pasted blocks and CSV; `GridModel.PasteBlock` writes a block and notifies once (`GridModel.Replay` is its undo and redo); `Data/External/CsvImport.cs` builds a table; `GridModel.ExtractInto` turns a column into a linked table; `AddLinkSummary` writes `CountByID` / `SumByID` column formulas. The window side is `MainForm.Relational.cs`: changes to tables or columns go through `RunReversibly` (see Undo/redo in the grid section). |
+| **Getting data in and restructuring** | `DelimitedText` parses pasted blocks and CSV; `GridModel.PasteBlock` writes a block and notifies once (`GridModel.Replay` is its undo and redo); `Data/External/CsvImport.cs` builds a table, from CSV or from what `XlsxReader` reads; `Model/ColumnReading.cs` guesses how dates and amounts are written, and `ImportDialog` asks when there is something to convert or several sheets; `GridModel.ExtractInto` turns a column into a linked table; `AddLinkSummary` writes `CountByID` / `SumByID` column formulas. The window side is `MainForm.Relational.cs`: changes to tables or columns go through `RunReversibly` (see Undo/redo in the grid section). |
 | **Library** | A table named `Library` whose rows (`Function`, `Definition`) define functions shared by every table. An ordinary table, not a special store. |
 | **Validation** | A named formula in one table that must be true (see below). |
 | **Value** | A named formula belonging to one table rather than a row: `Subtotal = COLUMN_SUM(Amount)` (see below). |
@@ -350,7 +355,7 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 **Suggest validations** (`Data/Ai/ValidationAssistant.cs`, `SuggestValidationsDialog.cs`) is a longer conversation with the same service. The reply is JSON holding the whole list; each validation is tried on a copy of the workbook, unusable ones are sent back (at most twice), and only ticked validations reach the model.
 
-**Reports** (`Data/Sql/Reports.cs`, `ReportsDialog.cs`, `MainForm.Reports.cs`) are the rows of an ordinary table named `Reports`, so they need no storage of their own. `Reports.Split` cuts a script into titled statements and `Reports.Run` runs them in order on a fresh snapshot, with `ATTACH` and `DETACH` refused. **Export for Reporting** is `ValueDatabase.Export`: the same tables written to a file.
+**Reports** (`Data/Sql/Reports.cs`, `ReportsDialog.cs`, `MainForm.Reports.cs`) are the rows of an ordinary table named `Reports`, so they need no storage of their own. `Reports.Split` cuts a script into titled statements and `Reports.Run` runs them in order on a fresh snapshot, with `ATTACH` and `DETACH` refused. **Export for Reporting** is `ValueDatabase.Export`: the same tables written to a file. **This Table as CSV** is `CsvExport.Build`: every row of one table, results only.
 
 ---
 
@@ -372,7 +377,9 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 `ExternalPull.Apply` changes nothing. It copies the workbook (`AiEdits.Copy`), reads the text into fields and rows (`Data/External/FeedReader.cs`), merges into a clone of the table by key, sorts, gives out IDs, then compares validation failures before and after. The window puts the returned models in place through `RunReversibly`, so Ctrl+Z works.
 
-To add a format, add it to `ExternalSource.Formats` and give `FeedTransform.Body` or `FeedReader` a way to read it. JSON and XML become rows only through the source's query (`transform`), which `Data/External/FeedTransform.cs` runs in an in-memory SQLite database that may only read; CSV (parsed by `Model/DelimitedText.cs`, as file import does) and TOML are rows already. `ExternalPull.Preview` gives `ExternalSourceDialog` its preview.
+To add a format, add it to `ExternalSource.Formats` and give `FeedTransform.Body` or `FeedReader` a way to read it. JSON and XML become rows only through the source's query (`transform`), which `Data/External/FeedTransform.cs` runs in an in-memory SQLite database that may only read; CSV (parsed by `Model/DelimitedText.cs`, as file import does) and TOML are rows already. `ExternalPull.FetchAsync` turns the chosen sheet of an `xlsx` source into CSV text, so everything after it deals with text only. `ExternalPull.Preview` gives `ExternalSourceDialog` its preview.
+
+`Feed.Converted` applies the source's `convert` list, after the query and before the merge, so keys are compared as they are stored. `ColumnReading.Guess` never settles an ambiguous date: its `Suggested` is null, and `ReadingsList` makes the user choose.
 
 ---
 
@@ -478,7 +485,7 @@ These sections are in files of their own:
 | **Lexical rules, no lookups** | A name is a column and a call is a function purely by how it's written, so typos fail loudly instead of becoming text. |
 | **Analytic results as per-call vectors** | Linear time for running totals and ranks; shared by all identical formulas. |
 | **Column-level acyclicity for analytics** | Keeps ordering simple and fast. `LAG`/`LEAD` recurrences are the one exception, and need no cell-level graph because the order of the rows is known from the data. |
-| **The user declares the order of a table** | SQLite promises none without `ORDER BY`, and spreadsheet users don't expect to write it in formulas. Declared once, it is in the data, serves every formula, and shows when it is ambiguous. It is guessed from the rows and asked for when needed, at the latest on saving, but never blocks typing. |
+| **The user declares the order of a table** | SQLite promises none without `ORDER BY`, and spreadsheet users don't expect to write it in formulas. Declared once, it is in the data, serves every formula, and shows when it is ambiguous. It is guessed from the rows and asked for when needed, at the latest on saving, but never blocks typing. Where the rows show none, columns are proposed; a column of row numbers is the last resort, and saving never moves rows on a mere guess. |
 | **Generation counter for invalidation** | Any change can alter any analytic result; a counter plus a per-row "used analytics" flag invalidates precisely and lazily, with O(1) work per edit. |
 | **Parse cache by source text** | Thousands of identical formulas parse once, and the shared tree identifies a call site. |
 | **Escape-free TOML dialect** | Users edit this text; backslash escapes are hostile. Heredocs for the rare awkward value. |

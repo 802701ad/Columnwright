@@ -12,15 +12,23 @@ namespace Columnwright
             bool InGrid() => HasColumn() && !IsTextViewActive;
             bool OnRow() => InGrid() && CurrentModel!.RowCount > 0;
 
+            var export = DropDown("&Export",
+                Item("This &Table as CSV...", ExportTableAsCsv, enabled: HasTable),
+                Item("All Tables for &Reporting (SQLite)...", ExportForReporting),
+                Item("All Tables for A&I (Text)...", ExportForAi));
+            export.Tag = (Func<bool>)Open;
+
             var file = DropDown("&File",
                 Item("&New", NewDocument, "Ctrl+N"),
                 Item("New from Sa&mples", NewFromSamples),
                 Item("&Open...", OpenDocument, "Ctrl+O"),
                 _recentMenu,
-                Item("&Import CSV...", ImportCsv),
                 new ToolStripSeparator(),
                 Item("&Save", () => SaveDocument(), "Ctrl+S", Open),
                 Item("Save &As...", () => SaveDocumentAs(), "Ctrl+Shift+S", Open),
+                new ToolStripSeparator(),
+                Item("&Import as New Table...", ImportFile),
+                export,
                 new ToolStripSeparator(),
                 Item("&Close", () => CloseDocument(), "Ctrl+W", Open),
                 Item("E&xit", Close, "Alt+F4"));
@@ -101,10 +109,8 @@ namespace Columnwright
                 Item("Run &SQL", ExecuteSql, "F9", Open),
                 Item("&Query with SQL...", OpenSqlDialog, enabled: Open),
                 Item("&Reports...", OpenReports, enabled: Open),
-                Item("Export &for Reporting...", ExportForReporting, enabled: Open),
                 new ToolStripSeparator(),
-                Item("As&k AI...", AskAi, enabled: Open),
-                Item("Export for A&I...", ExportForAi, enabled: Open));
+                Item("As&k AI...", AskAi, enabled: Open));
 
             var view = DropDown("&View",
                 Item("&Grid", () => PerspectiveTabs.SelectedTab = tabPageGrid),

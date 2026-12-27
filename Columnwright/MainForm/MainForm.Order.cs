@@ -48,7 +48,7 @@ namespace Columnwright
                     UpdateStatus();
                     break;
                 case OrderAction.UseSort:
-                    ChooseOrder(OrderOfSort(model));
+                    ChooseOrder(model.OrderAsSorted());
                     break;
                 case OrderAction.GoTo when status.Row >= 0:
                     _grid.SelectCell(status.Row, _grid.CurrentColumn);
@@ -72,33 +72,17 @@ namespace Columnwright
             FocusActiveView();
         }
 
-        /// <summary>The order the table is sorted by for now, with what decided before for the rows it leaves equal.</summary>
-        private static TableOrder OrderOfSort(GridModel model)
-        {
-            var sorts = model.View.Sorts;
-            var sorted = sorts.Select(s => model.Columns[s.Column].Header).ToList();
-            var before = model.RowOrder ?? model.GuessRowOrder()?.Order;
-            var by = sorted.Concat(before?.By.Where(name => !sorted.Contains(name)) ?? Array.Empty<string>()).Take(3).ToList();
-            return new TableOrder
-            {
-                By = by,
-                LastFirst = sorts[0].Descending,
-                First = before?.First,
-                Numbered = before is { Numbered: true } && by[^1] == before.By[^1]
-            };
-        }
-
         /// <summary>Table > Row Order: opens the dialog, on the order the table has or seems to have.</summary>
         private void ChooseOrder() => ChooseOrder(null);
 
-        private void ChooseOrder(TableOrder? start, string? reason = null)
+        private void ChooseOrder(TableOrder? start, string? reason = null, int row = -1)
         {
             if (_askingOrder || !TryCommitAndGetActiveModel(out var model) || model.ColumnCount == 0) return;
             _askingOrder = true;
             try
             {
                 _grid.SettleRow();
-                if (OrderDialog.Prompt(this, model, start ?? model.RowOrder ?? model.SuggestRowOrder(), reason) is { } order)
+                if (OrderDialog.Prompt(this, model, start ?? model.RowOrder ?? model.SuggestRowOrder(), reason, row) is { } order)
                     DeclareOrder(model, order);
             }
             finally
@@ -133,7 +117,8 @@ namespace Columnwright
         }
 
         /// <summary>After a formula was entered: if it goes by the order of the table and nobody has chosen one, asks.</summary>
-        private void AskForOrder(GridModel model, string? formula)
+        /// <param name="row">The row it was entered in, which is then the example of what an order means; -1 for a whole column.</param>
+        private void AskForOrder(GridModel model, string? formula, int row = -1)
         {
             if (formula == null || model.RowOrder != null || _askingOrder || !IsHandleCreated ||
                 _askedOrder.TryGetValue(model, out _) || CurrentModel != model ||
@@ -145,7 +130,7 @@ namespace Columnwright
             BeginInvoke(() => // when the edit is over and the current cell has moved on
             {
                 if (CurrentModel == model && model.RowOrder == null)
-                    ChooseOrder(null, $"{functions[0]} looks at other rows, so this table needs an order.");
+                    ChooseOrder(null, $"{functions[0]} looks at other rows, so this table needs an order.", row);
             });
         }
 

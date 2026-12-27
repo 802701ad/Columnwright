@@ -16,6 +16,9 @@ internal sealed class Exchange
     private string? _url, _file, _status, _body, _failure;
     private readonly List<(string Name, string Value)> _sent = new(), _received = new();
 
+    /// <summary>The sheets of the workbook that came, if one did.</summary>
+    public IReadOnlyList<string> Sheets { get; set; } = Array.Empty<string>();
+
     public void Request(HttpRequestMessage request)
     {
         _url = request.RequestUri!.AbsoluteUri;

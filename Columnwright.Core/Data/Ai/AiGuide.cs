@@ -69,8 +69,9 @@ internal static class AiGuide
         EXTERNAL TABLES
         A table's [external] says where its rows are pulled from. Edits only set it up; I pull (Data → Pull). Before writing one, ask me for a sample of the data unless you have seen it: don't guess field names. Never ask for my key.
         - source: a URL (plain GET; no headers or POST) or a file path, relative to the workbook's folder; or "=formula" using built-in and Library functions (URLENCODE for URL values).
-        - format: json (default), xml, toml ([[rows]]) or csv (first line names the columns).
-        - transform: one SQLite SELECT that makes the rows; its column names become the table's columns. Required for json and xml; without it csv and toml are imported as they are. JSON is @body (json_each, json_extract); XML is @body turned into JSON (attributes "@name", text "#text", any element with attributes or children is an array); CSV and TOML are a table called data. Make dates yyyy-mm-dd text and blanks or missing-value markers NULL; don't return a column called ID.
+        - format: json (default), xml, toml ([[rows]]), csv (first line names the columns) or xlsx (an Excel workbook; sheet = "name", or its first sheet).
+        - transform: one SQLite SELECT that makes the rows; its column names become the table's columns. Required for json and xml; without it csv, xlsx and toml are imported as they are. JSON is @body (json_each, json_extract); XML is @body turned into JSON (attributes "@name", text "#text", any element with attributes or children is an array); CSV, XLSX and TOML are a table called data. Make dates yyyy-mm-dd text and blanks or missing-value markers NULL; don't return a column called ID.
+        - convert: for dates and amounts not written as yyyy-mm-dd or 1234.50, one entry per column: ["Date: day first", "Amount: 1.234,50"]. Readings: "month first", "day first", "year first", "1,234.50", "1.234,50". If 3/4/2026 could be either, ask me.
         - mode: upsert (default, needs key), add (new keys only) or purge (replace all). key, order: lists of imported column names.
         - HIDDEN in a source stands for what may be a key: leave source out of the edit to keep it. In a new source write YOUR_KEY and tell me to replace it.
         """;
@@ -115,7 +116,7 @@ internal static class AiGuide
         """;
 
     private const string ExternalOps = """
-        set_external: any of source, format, transform, key, order, mode; those left out stay, "" or [] clears | delete_external
+        set_external: any of source, format, sheet, transform, convert, key, order, mode; those left out stay, "" or [] clears | delete_external
         """;
 
     private static readonly Lazy<string> Whole = new(() => Build(AiTopics.All));

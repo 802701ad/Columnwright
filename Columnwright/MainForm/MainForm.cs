@@ -1,4 +1,4 @@
-﻿using System.Data.SQLite;
+using System.Data.SQLite;
 using CsToml;
 using CsToml.Error;
 
@@ -1101,7 +1101,7 @@ namespace Columnwright
             UpdateStatus();
             if (sender is GridModel model && e.Row < model.RowCount && e.Column < model.ColumnCount)
             {
-                AskForOrder(model, model.GetEffectiveSource(e.Row, e.Column));
+                AskForOrder(model, model.GetEffectiveSource(e.Row, e.Column), e.Row);
                 // Just typed: said once the current cell has moved on, which rewrites the status bar.
                 if (_grid.IsEditing && ReferenceEquals(model, _grid.Model) && IsHandleCreated &&
                     LoneColumnHint(model, model.GetEffectiveSource(e.Row, e.Column)) is { } hint)
