@@ -241,7 +241,7 @@ internal static class ExternalPull
             try { named = Encoding.GetEncoding(charset.Trim('"', ' ')); }
             catch (ArgumentException) { /* an unknown name: as if none were given */ }
         }
-        if (named == null && ansiFallback) return CsvImport.Decode(bytes);
+        if (named == null && ansiFallback) return IncomingData.Decode(bytes);
         using var reader = new StreamReader(new MemoryStream(bytes), named ?? Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();
     }

@@ -161,11 +161,7 @@ internal static class Reports
     /// </summary>
     public static ReportRun Run(SQLiteConnection connection, string script)
     {
-        connection.Authorize += (_, e) =>
-        {
-            if (e.ActionCode is SQLiteAuthorizerActionCode.Attach or SQLiteAuthorizerActionCode.Detach)
-                e.ReturnCode = SQLiteAuthorizerReturnCode.Deny;
-        };
+        SqliteRules.RefuseOtherFiles(connection);
 
         var results = new List<ReportResult>();
         foreach (var (title, sql) in Split(script))

@@ -27,7 +27,7 @@ namespace Columnwright
                     return;
                 }
 
-                string text = CsvImport.Decode(bytes);
+                string text = IncomingData.Decode(bytes);
                 char delimiter = Path.GetExtension(dialog.FileName).Equals(".tsv", StringComparison.OrdinalIgnoreCase)
                     ? '\t'
                     : DelimitedText.DetectDelimiter(TextLines.NormalizeNewlines(text));

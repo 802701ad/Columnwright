@@ -26,8 +26,7 @@ public sealed partial class GridModel
     /// <summary>Whether the cell can hold more than one row.</summary>
     internal bool TakesSeveral(int column) => IsMultiLink(column) || IsBacklinks(column);
 
-    internal static List<string> SplitLinks(string value) =>
-        value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+    internal static List<string> SplitLinks(string value) => IdList.Split(value);
 
     private static bool Holds(IEnumerable<string> ids, string id) => ids.Contains(id, StringComparer.OrdinalIgnoreCase);
 

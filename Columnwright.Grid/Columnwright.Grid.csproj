@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What a grid and its data say to each other, and the text handling the grid needs. No Windows Forms, so that a data
+    source can be written and tested without a window. The control itself is in Columnwright.Controls.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Columnwright</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Columnwright.Tests" />
+  </ItemGroup>
+
+</Project>

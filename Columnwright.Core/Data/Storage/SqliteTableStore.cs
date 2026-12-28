@@ -156,29 +156,18 @@ internal static class SqliteTableStore
         {
             string directory = Path.GetDirectoryName(databasePath) ?? AppContext.BaseDirectory;
             Directory.CreateDirectory(directory);
-            string tempPath = Path.Combine(directory, $".{Path.GetFileName(databasePath)}.{Guid.NewGuid():N}.tmp");
 
-            try
+            using var file = new FileReplacement(databasePath);
+            using (var tempConnection = OpenConnection(file.TemporaryPath))
             {
-                using (var tempConnection = OpenConnection(tempPath))
+                using (var mark = tempConnection.CreateCommand())
                 {
-                    using (var mark = tempConnection.CreateCommand())
-                    {
-                        mark.CommandText = $"PRAGMA application_id = {ApplicationId}";
-                        mark.ExecuteNonQuery();
-                    }
-                    WriteTablesToConnection(tempConnection, tables, replaceExistingTables: true);
+                    mark.CommandText = $"PRAGMA application_id = {ApplicationId}";
+                    mark.ExecuteNonQuery();
                 }
-                File.Move(tempPath, databasePath, overwrite: true);
+                WriteTablesToConnection(tempConnection, tables, replaceExistingTables: true);
             }
-            catch
-            {
-                if (File.Exists(tempPath))
-                {
-                    try { File.Delete(tempPath); } catch { /* best-effort cleanup */ }
-                }
-                throw;
-            }
+            file.Commit();
             return;
         }
 
@@ -207,13 +196,13 @@ internal static class SqliteTableStore
             if (now == old) continue;
             if (now == null)
             {
-                Execute($"DROP TABLE IF EXISTS {QuoteIdentifier(old)}");
+                Execute($"DROP TABLE IF EXISTS {SqliteRules.QuoteIdentifier(old)}");
             }
             else if (ReadColumnNames(connection, transaction, old).Count > 0)
             {
                 string between = $"{old} {Guid.NewGuid():N}"; // SQLite refuses to go straight to a name that differs only in capitals
-                Execute($"ALTER TABLE {QuoteIdentifier(old)} RENAME TO {QuoteIdentifier(between)}");
-                Execute($"ALTER TABLE {QuoteIdentifier(between)} RENAME TO {QuoteIdentifier(now)}");
+                Execute($"ALTER TABLE {SqliteRules.QuoteIdentifier(old)} RENAME TO {SqliteRules.QuoteIdentifier(between)}");
+                Execute($"ALTER TABLE {SqliteRules.QuoteIdentifier(between)} RENAME TO {SqliteRules.QuoteIdentifier(now)}");
             }
         }
     }
@@ -259,7 +248,7 @@ internal static class SqliteTableStore
 
         model.BeginUpdate();
         using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM {QuoteIdentifier(tableName)} LIMIT 0";
+        command.CommandText = $"SELECT * FROM {SqliteRules.QuoteIdentifier(tableName)} LIMIT 0";
         using (var names = command.ExecuteReader())
             for (int column = 0; column < names.FieldCount; column++)
                 model.AddColumn(names.GetName(column));
@@ -267,9 +256,9 @@ internal static class SqliteTableStore
         // SQLite lets a column hold anything, whatever type it was declared with, but the reader converts a value to that
         // type: a DATE is written another way, a large INT comes out wrong, and text in either can fail. An expression has
         // no declared type, so the + (which does nothing else) has every value come as it is stored.
-        string stored = string.Join(", ", model.Columns.Select(c => "+" + QuoteIdentifier(c.Header)));
+        string stored = string.Join(", ", model.Columns.Select(c => "+" + SqliteRules.QuoteIdentifier(c.Header)));
         // In the order the rows were written, where the table has rowids; without this SQLite may give any order.
-        command.CommandText = $"SELECT {stored} FROM {QuoteIdentifier(tableName)}{(RowIdName(connection, tableName) is { } id ? $" ORDER BY {id}" : string.Empty)}";
+        command.CommandText = $"SELECT {stored} FROM {SqliteRules.QuoteIdentifier(tableName)}{(RowIdName(connection, tableName) is { } id ? $" ORDER BY {id}" : string.Empty)}";
 
         using var reader = command.ExecuteReader();
         while (reader.Read())
@@ -301,7 +290,7 @@ internal static class SqliteTableStore
             try
             {
                 using var probe = connection.CreateCommand();
-                probe.CommandText = $"SELECT {name} FROM {QuoteIdentifier(tableName)} LIMIT 0";
+                probe.CommandText = $"SELECT {name} FROM {SqliteRules.QuoteIdentifier(tableName)} LIMIT 0";
                 probe.ExecuteNonQuery();
                 return name;
             }
@@ -322,7 +311,7 @@ internal static class SqliteTableStore
         {
             if (model.ColumnCount == 0) continue;
 
-            string quotedTable = QuoteIdentifier(tableName);
+            string quotedTable = SqliteRules.QuoteIdentifier(tableName);
             bool preserveSchema = !replaceExistingTables &&
                 (TableColumnsMatch(connection, transaction, tableName, model) ||
                  TryAddIdColumn(connection, transaction, tableName, model));
@@ -341,14 +330,14 @@ internal static class SqliteTableStore
                 dropCommand.CommandText = $"DROP TABLE IF EXISTS {quotedTable}";
                 dropCommand.ExecuteNonQuery();
 
-                string columnDefs = string.Join(", ", model.Columns.Select(c => $"{QuoteIdentifier(c.Header)} TEXT"));
+                string columnDefs = string.Join(", ", model.Columns.Select(c => $"{SqliteRules.QuoteIdentifier(c.Header)} TEXT"));
                 using var createCommand = connection.CreateCommand();
                 createCommand.Transaction = transaction;
                 createCommand.CommandText = $"CREATE TABLE {quotedTable} ({columnDefs})";
                 createCommand.ExecuteNonQuery();
             }
 
-            string columnList = string.Join(", ", model.Columns.Select(c => QuoteIdentifier(c.Header)));
+            string columnList = string.Join(", ", model.Columns.Select(c => SqliteRules.QuoteIdentifier(c.Header)));
             string paramList = string.Join(", ", Enumerable.Range(0, model.ColumnCount).Select(i => $"@p{i}"));
 
             using var insertCommand = connection.CreateCommand();
@@ -377,7 +366,7 @@ internal static class SqliteTableStore
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"PRAGMA table_info({QuoteIdentifier(MetaTableName)})";
+        command.CommandText = $"PRAGMA table_info({SqliteRules.QuoteIdentifier(MetaTableName)})";
         using var reader = command.ExecuteReader();
 
         var columns = new List<string>();
@@ -395,7 +384,7 @@ internal static class SqliteTableStore
     {
         using var command = connection.CreateCommand();
         command.CommandText =
-            $"SELECT table_name, key, value FROM {QuoteIdentifier(MetaTableName)} WHERE section = @section ORDER BY table_name, key";
+            $"SELECT table_name, key, value FROM {SqliteRules.QuoteIdentifier(MetaTableName)} WHERE section = @section ORDER BY table_name, key";
         command.Parameters.AddWithValue("@section", section);
 
         using var reader = command.ExecuteReader();
@@ -438,7 +427,7 @@ internal static class SqliteTableStore
         bool anyRules = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
             t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.RowOrder != null || t.Model.Columns.Any(GridTomlSerializer.HasRules));
         bool anyEntries = anyRules || written.Any(t => t.Model.Columns.Any(GridTomlSerializer.HasSettings));
-        string meta = QuoteIdentifier(MetaTableName);
+        string meta = SqliteRules.QuoteIdentifier(MetaTableName);
         bool reordered = StoredOrderDiffers(connection, transaction, written);
 
         switch (GetMetaTableState(connection, transaction))
@@ -503,7 +492,7 @@ internal static class SqliteTableStore
         SQLiteConnection connection, SQLiteTransaction transaction, string tableName, string section,
         IReadOnlyList<KeyValuePair<string, string>> entries)
     {
-        string meta = QuoteIdentifier(MetaTableName);
+        string meta = SqliteRules.QuoteIdentifier(MetaTableName);
         using (var delete = connection.CreateCommand())
         {
             delete.Transaction = transaction;
@@ -542,7 +531,7 @@ internal static class SqliteTableStore
 
         using var alter = connection.CreateCommand();
         alter.Transaction = transaction;
-        alter.CommandText = $"ALTER TABLE {QuoteIdentifier(tableName)} ADD COLUMN {QuoteIdentifier(last)} TEXT";
+        alter.CommandText = $"ALTER TABLE {SqliteRules.QuoteIdentifier(tableName)} ADD COLUMN {SqliteRules.QuoteIdentifier(last)} TEXT";
         alter.ExecuteNonQuery();
         return true;
     }
@@ -555,7 +544,7 @@ internal static class SqliteTableStore
     {
         using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
-        cmd.CommandText = $"PRAGMA table_info({QuoteIdentifier(tableName)})";
+        cmd.CommandText = $"PRAGMA table_info({SqliteRules.QuoteIdentifier(tableName)})";
         using var reader = cmd.ExecuteReader();
 
         var existingColumns = new List<string>();
@@ -587,7 +576,4 @@ internal static class SqliteTableStore
             throw;
         }
     }
-
-    internal static string QuoteIdentifier(string identifier) =>
-        $"\"{identifier.Replace("\"", "\"\"")}\"";
 }

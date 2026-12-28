@@ -261,7 +261,7 @@ internal static class ImportTests
         var other = new MemoryStream();
         using (var zip = new ZipArchive(other, ZipArchiveMode.Create, leaveOpen: true)) zip.CreateEntry("a.txt");
         Says("xlsx: another ZIP file", Fails(() => new XlsxReader(other.ToArray())), "not an Excel workbook");
-        Says("csv: a workbook", Fails(() => FeedReader.Read(CsvImport.Decode(Workbook("", ("S", "", ""))), new ExternalSource { Format = "csv" })),
+        Says("csv: a workbook", Fails(() => FeedReader.Read(IncomingData.Decode(Workbook("", ("S", "", ""))), new ExternalSource { Format = "csv" })),
             "not CSV", "set the format to xlsx");
         string bomb = "<!DOCTYPE x [<!ENTITY a \"aaaa\">]>";
         Says("xlsx: no entities", Fails(() =>

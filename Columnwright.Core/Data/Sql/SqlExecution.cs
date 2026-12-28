@@ -82,13 +82,7 @@ internal static class SqlExecution
                 throw;
             }
 
-            _connection.Authorize += (_, e) =>
-            {
-                if (e.ActionCode is SQLiteAuthorizerActionCode.Select or SQLiteAuthorizerActionCode.Read
-                    or SQLiteAuthorizerActionCode.Function or SQLiteAuthorizerActionCode.Recursive) return;
-                _refused = true;
-                e.ReturnCode = SQLiteAuthorizerReturnCode.Deny;
-            };
+            SqliteRules.AllowOnlyReading(_connection, () => _refused = true);
         }
 
         /// <summary>The one value a query gives (blank if it finds nothing), or an error saying what is wrong.</summary>

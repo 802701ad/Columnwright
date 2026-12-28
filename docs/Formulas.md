@@ -4,7 +4,7 @@ Part of the [Columnwright Code Guide](../CodeGuide.md), whose section numbers go
 
 ## 7. The formula engine
 
-`Model/Formulas/`. Everything here is `internal`.
+`Columnwright.Formulas/`, a library that knows nothing of tables: the program that uses it implements `IReferenceResolver`, `ILookupHost`, `ISqlHost` and `IAnalyticHost`.
 
 ### Pipeline
 

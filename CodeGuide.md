@@ -30,7 +30,7 @@ A map of the code for someone who is about to change it. It explains how the pie
 |---|---|
 | **What it is** | A Windows desktop editor for SQLite databases, with spreadsheet-style formulas |
 | **Language / UI** | C#, Windows Forms, owner-drawn grid |
-| **Projects** | `Columnwright` (the window, `net10.0-windows`), `Columnwright.Core` (model, formulas and data, plain `net10.0`), and the tests |
+| **Projects** | `Columnwright` (the window) and `Columnwright.Core` (model and data), on three libraries that know nothing of them: `Columnwright.Controls` (grid and tab bar), `Columnwright.Grid` (what a grid and its data say to each other) and `Columnwright.Formulas` (the formula engine); and the tests |
 | **Settings** | Nullable reference types on, implicit usings on |
 | **NuGet packages** | `CsToml` 1.8.6 (TOML parsing), `System.Data.SQLite.Core` 1.0.119 (SQLite) |
 | **Namespace** | `Columnwright` for every file |
@@ -46,7 +46,7 @@ Three ideas explain most of the design:
 
 ## 2. Repository layout
 
-In the text of this guide, paths that start with `Model/` or `Data/` are in `Columnwright.Core/`; other paths are in `Columnwright/`. Every source file is listed here, which a test checks.
+In the text of this guide, paths that start with `Model/` or `Data/` are in `Columnwright.Core/`; other paths that don't name a project are in `Columnwright/`. Every source file is listed here, which a test checks.
 
 ### `Columnwright/`: the application, everything with a user interface
 
@@ -74,27 +74,12 @@ MainForm/                          the window; one class in many files
   MainForm.Reports.cs              saved reports, and the export for other report writers
   MainForm.Ai.cs                   the AI wizard, and applying its edits
 
-Grid/                              the owner-drawn grid; one class in many files
-  GridEditor.cs                    state, events and the public API; answering changes in the model
-  GridEditor.Layout.cs             where rows and columns are, scrolling, hit tests
-  GridEditor.Painting.cs           drawing the cells, headers and in-cell editor
-  GridEditor.Keyboard.cs           what the keys do
-  GridEditor.Mouse.cs              what the mouse does: selecting, resizing, filling
-  GridEditor.Editing.cs            beginning an edit, keeping up with its text, writing it to the model
-  GridEditor.Selection.cs          the block of selected cells, and what is done to it
-  GridEditor.Clipboard.cs          copying and pasting
-  GridEditor.Undo.cs               following undo and redo: going to the cells that changed
-  GridEditor.Picking.cs            clicking on cells to name them in a formula
-  GridEditor.Links.cs              link cells: choosing rows, and drawing them as chips
-  GridEditor.Hover.cs              hover tips
-  GridEditor.Rename.cs             renaming a column in its header
-  GridEditor.Bar.cs                what the formula bar and the cell window need of the grid
-  LinkPicker.cs                    the list that drops down from a link cell
-  ColumnContextMenuEventArgs.cs    event data for the right-click menu
+Grid/
+  TableGrid.cs                     the grid control as the window uses it: showing tables, and what only tables have
 
 UI/                                other controls of the window
-  Theme.cs                         colours and the monospace font
-  SheetTabBar.cs                   the table tabs along the bottom
+  Theme.cs                         colours and the monospace font, for the window
+  TabMarks.cs                      the icons on the Library and Reports tabs
   FormulaBar.cs                    the line above the column headers with what the current cell holds
   OrderBar.cs                      the line above the grid about the table's order
   FindBar.cs                       the line above the table tabs that Ctrl+F opens
@@ -120,7 +105,8 @@ Dialogs/                           they ask, and the caller applies the answer
   PullDialog.cs                    progress and results of a pull
   AiWizardDialog.cs                request, reply and review of AI edits to the workbook
   SuggestValidationsDialog.cs      talking over and picking suggested validations
-  UserGuideDialog.cs               shows the embedded UserGuide.md
+  MarkdownDialog.cs                a window that shows a Markdown document
+  UserGuideDialog.cs               shows the embedded UserGuide.md in one
 ```
 
 ### `Columnwright.Core/`: the library, without Windows Forms, so that the tests can use it
@@ -158,42 +144,20 @@ Model/                             no UI, no storage
   RowView.cs                       which rows the grid shows, in what order
   TableOrder.cs                    record: the order declared for a table
   OrderStatus.cs                   what the order bar says and offers
-  SortKey.cs                       what a cell counts as when ordering; month and weekday names
-  NaturalText.cs                   "Year 2" before "Year 10"
   Finder.cs                        what Ctrl+F finds and Ctrl+H may change
   ExternalSource.cs                record: the [external] settings
   ChangeHistory.cs                 states to go back to and forward again, for undo
-  DelimitedText.cs                 rows and cells from pasted text or CSV, and back
   EditHistory.cs                   the steps taken in the grid, and undoing and redoing them
-  EditBuffer.cs                    the text of a cell being edited: caret, selection, words and lines
-  TextLines.cs                     line counting and newline helpers
+  MarkdownHtml.cs                  Markdown -> an HTML page
   TextWrap.cs                      the lines of the formula bar, and finding a place in them
   TOMLHeredoc.cs                   the escape-free TOML value syntax (class HeredocToml)
   CellChangedEventArgs.cs          event data
   StructureChangedEventArgs.cs     event data
 
-  Formulas/                        the formula engine
-    FormulaSyntax.cs               what makes text a formula; names; which words are keywords where
-    FormulaLexer.cs                text -> tokens
-    CaseWords.cs                   which tokens are the words of a CASE
-    FormulaNode.cs                 the syntax tree (records)
-    FormulaParser.cs               tokens -> tree; also function definitions
-    FormulaValue.cs                the value type (blank / number / text / error) and error codes
-    FormulaEvaluator.cs            tree -> value
-    FormulaEngine.cs               parse cache + function table
-    FormulaRewriter.cs             renames columns inside formula text
-    BuiltIns.cs                    the registry, and the most common functions
-    BuiltIns.Logic.cs              IFS, SWITCH, CHOOSE...
-    BuiltIns.Numbers.cs            rounding, trigonometry, statistics
-    BuiltIns.Text.cs               finding, replacing, TEXT, TEXTJOIN...
-    BuiltIns.Dates.cs              DATE, YEAR, TODAY...
-    FormulaDates.cs                Excel-style date serial numbers
-    FormulaFormat.cs               the formatting behind TEXT(value, format)
-    Analytics.cs                   the analytic functions and their algorithms
-    FunctionTable.cs               a table's custom functions, validated as a set
-    SqlStatement.cs                a query made by SQL(...), and the answers to them
-    FunctionCatalog.cs             documentation for every function; "did you mean"
-    FormulaHelp.cs                 which call is the caret in; where a picked cell can go
+Grid/                              a table as the data of the grid
+  TableGridSource.cs               what cells look like, and writing them
+  TableGridSource.Rows.cs          rows, blocks, pasting, the table's order, and undo
+  TableGridSource.Typing.cs        entering a cell: links, naming cells in formulas, tips
 
 Data/                              reading and writing
   Workbook/                        the tables of a document as a whole
@@ -209,6 +173,8 @@ Data/                              reading and writing
     AppFolder.cs                   where the program keeps its own files, moved from the folder of its old name
     FileTypes.cs                   the extensions of our own files, and the ones they used to have
     FileFingerprint.cs             whether a file is still the one that was read
+    WorkSlot.cs                    a place for unfinished work, held by a lock file while someone is on it
+    FileReplacement.cs             writing a file beside its place, to the disk, and then putting it there
     RecentFiles.cs                 the list of recently used files
     RecoveryCopy.cs                one window's copy of unsaved work: writing it, and finding those left behind
   Sql/                             queries over calculated values
@@ -216,7 +182,9 @@ Data/                              reading and writing
     SqlExecution.cs                answers the SQL() queries, step by step
     Reports.cs                     saved queries: running them, and CSV and HTML of the results
     DataDictionary.cs              tables and columns as SQL comments
+    SqliteRules.cs                 quoting names, and connections that may only read
   External/                        data from elsewhere
+    IncomingData.cs                decoding text from elsewhere, and saying what arrived
     ExternalPull.cs                fetching sources, and merging them into copies of the tables
     FeedReader.cs                  JSON, XML, TOML or CSV -> fields and rows (a Feed)
     FeedTransform.cs               the source's own query over what was fetched
@@ -225,13 +193,77 @@ Data/                              reading and writing
     XlsxReader.cs                  the sheets of an Excel workbook -> rows
     CsvExport.cs                   a table's calculated values as CSV
   Ai/                              everything sent to or read from AI
-    AiClient.cs                    the service: its settings, and sending a conversation
+    AiClient.cs                    an OpenAI-compatible service: its settings, and sending a conversation
+    AiDefaults.cs                  Columnwright's own service and where its settings are
     SqlAssistant.cs                asks for a query
     ValidationAssistant.cs         asks for validations
     TransformAssistant.cs          asks for the query of an external source
     WorkbookExport.cs              the workbook as one text
     AiGuide.cs                     what the AI is told about formulas and edits
     AiEdits.cs                     reads a reply's edits, and applies them to a copy
+```
+
+### `Columnwright.Controls/`: the grid and the tab bar, for any program
+
+```
+GridEditor.cs                      state, events and the public API; answering changes in the source
+GridEditor.Layout.cs               where rows and columns are, scrolling, hit tests
+GridEditor.Painting.cs             drawing the cells, headers and in-cell editor
+GridEditor.Keyboard.cs             what the keys do
+GridEditor.Mouse.cs                what the mouse does: selecting, resizing, filling
+GridEditor.Editing.cs              beginning an edit, keeping up with its text, writing it to the source
+GridEditor.Selection.cs            the block of selected cells, and what is done to it
+GridEditor.Clipboard.cs            copying and pasting
+GridEditor.Undo.cs                 following undo and redo: going to the cells that changed
+GridEditor.Picking.cs              clicking on cells to name them in what is being typed
+GridEditor.Links.cs                cells chosen from a list, and drawing what is chosen as chips
+GridEditor.Hover.cs                hover tips
+GridEditor.Rename.cs               renaming a column in its header
+GridEditor.Bar.cs                  for a second view of the edit, such as a formula bar
+LinkPicker.cs                      the list that drops down from a cell that is chosen from one
+ColumnContextMenuEventArgs.cs      event data for the right-click menu
+SheetTabBar.cs                     tabs along the bottom
+GridStyle.cs                       the colours and the monospace font
+```
+
+### `Columnwright.Grid/`: what a grid and its data say to each other, without Windows Forms
+
+```
+GridSource.cs                      the data behind a grid: five members to write, and the rest to override
+GridTypes.cs                       the small records and events that pass between the two
+MemoryGridSource.cs                a grid of texts in memory, the simplest source
+EditBuffer.cs                      the text of a cell being edited: caret, selection, words and lines
+TextLines.cs                       line counting and newline helpers
+DelimitedText.cs                   rows and cells from pasted text or CSV, and back
+```
+
+### `Columnwright.Formulas/`: the formula engine, for any program
+
+```
+FormulaSyntax.cs                   what makes text a formula; names; which words are keywords where
+FormulaLexer.cs                    text -> tokens
+CaseWords.cs                       which tokens are the words of a CASE
+FormulaNode.cs                     the syntax tree (records)
+FormulaParser.cs                   tokens -> tree; also function definitions
+FormulaValue.cs                    the value type (blank / number / text / error) and error codes
+FormulaEvaluator.cs                tree -> value, and the interfaces of the program that uses it
+FormulaEngine.cs                   parse cache + function table
+FormulaRewriter.cs                 renames columns inside formula text
+BuiltIns.cs                        the registry, and the most common functions
+BuiltIns.Logic.cs                  IFS, SWITCH, CHOOSE...
+BuiltIns.Numbers.cs                rounding, trigonometry, statistics
+BuiltIns.Text.cs                   finding, replacing, TEXT, TEXTJOIN...
+BuiltIns.Dates.cs                  DATE, YEAR, TODAY...
+FormulaDates.cs                    Excel-style date serial numbers
+FormulaFormat.cs                   the formatting behind TEXT(value, format)
+Analytics.cs                       the analytic functions and their algorithms
+FunctionTable.cs                   a table's custom functions, validated as a set
+SqlStatement.cs                    a query made by SQL(...), and the answers to them
+FunctionCatalog.cs                 documentation for every function; "did you mean"
+FormulaHelp.cs                     which call is the caret in; where a picked cell can go
+SortKey.cs                         what a value counts as when ordering; month and weekday names
+NaturalText.cs                     "Year 2" before "Year 10"
+IdList.cs                          several IDs in one value
 ```
 
 ### `Columnwright.Tests/`: the tests
@@ -263,7 +295,7 @@ Data/                              reading and writing
                          └───────────────────────┘
 ```
 
-**Dependencies point downwards.** The model knows nothing about Windows Forms, SQLite or TOML. The persistence classes know the model. The UI knows everything. The compiler enforces the line between the UI and the rest: the model and persistence layers are the `Columnwright.Core` project, which has no Windows Forms and can't refer to the app. The line between model and persistence is a convention, as both are in that project. This is why everything below the UI can be tested in a plain console project.
+**Dependencies point downwards.** The model knows nothing about Windows Forms, SQLite or TOML. The persistence classes know the model. The UI knows everything. The compiler enforces the line between the UI and the rest: the model and persistence layers are the `Columnwright.Core` project, which has no Windows Forms and can't refer to the app. Below both are the libraries, which know nothing of Columnwright's tables: the formula engine, and the grid. The grid control draws and takes input, and asks a `GridSource` for everything else; `TableGridSource` in Core answers for a `GridModel`. The line between model and persistence is a convention, as both are in that project. This is why everything below the UI can be tested in a plain console project.
 
 ---
 
@@ -300,18 +332,18 @@ Data/                              reading and writing
 
 ```
 key press                         GridEditor.OnKeyPress / OnKeyDown
-  → BeginEdit                     _edit.Start(GetEffectiveSource(cell))  (a formula is edited as typed)
+  → BeginEdit                     _edit.Start(GetEditText(cell))      (a formula is edited as typed)
   → ChangeText / SetCaret         EditBuffer changes → AfterCaretMoved → raises EditTextChanged
                                        └→ MainForm.UpdateStatus
                                             └→ FormulaHelp.Describe(EditText, EditCaret, functions)
                                             └→ ShowHelp  (signature in the status bar)
-Enter / Tab / click elsewhere     GridEditor.CommitEdit → ApplyEdit(row, col, text)
+Enter / Tab / click elsewhere     GridEditor.CommitEdit → TableGridSource.Write(row, col, text)
   → EditHistory.Record            (old and new *source*)
   → _looseRow = row               (the row may now belong elsewhere)
   → GridModel.SetCell(row, col, text)
         updates formula counts, drops the row's cached results,
         bumps the generation (see §6), raises CellChanged
-  → GridEditor.Model_CellChanged  RefreshRowHeight(row); Invalidate()
+  → GridEditor.Source_CellChanged RefreshRowHeight(row); Invalidate()
   → Document.OnCellChanged        refreshes the library if it is in it; MarkDirty(); raises CellChanged
 leaving the row                   GridEditor.SelectCell → SettleRow → GridModel.PlaceOf / MoveRow
 paint                             GridEditor.OnPaint → GridModel.GetCell → (re)evaluates the row if needed
@@ -558,7 +590,7 @@ dotnet publish Columnwright/Columnwright.csproj -c Release -r win-x64 -p:DebugTy
 
 ## 15. Tests
 
-`Columnwright.Tests/` is a console project (no test framework needed) that refers to `Columnwright.Core`, and sees its internals. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once it is in the list of groups in `FormulaTests.cs`. `GuideTests` fails when a source file is missing from the [layout](#2-repository-layout) in this guide, or is listed there but gone. From the `Columnwright.Tests` folder:
+`Columnwright.Tests/` is a console project (no test framework needed) that refers to `Columnwright.Core`, and sees its internals and the libraries'. It doesn't need the app to be built. A new test file is compiled without being listed in the project, but its class runs only once it is in the list of groups in `FormulaTests.cs`. `GuideTests` fails when a source file is missing from the [layout](#2-repository-layout) in this guide, or is listed there but gone. From the `Columnwright.Tests` folder:
 
 ```
 dotnet run
@@ -587,14 +619,14 @@ The second runs only the groups with one of those words in their name. Either pr
 | Table order | arranging, numbering, formulas following it (400 random tables give the same results however they are stored), guessing, the bar's texts, saving, pulls and AI edits |
 | Library | every sample library entry is valid, every example gives its stated result, and sharing: borrow, override, edit, add, break, remove |
 
-**Not covered by the repository's tests:** the Windows Forms code in `Columnwright`. Logic that is worth testing belongs in `Columnwright.Core`.
+**Not covered by the repository's tests:** the Windows Forms code in `Columnwright` and `Columnwright.Controls`. Logic that is worth testing belongs in `Columnwright.Core`.
 
 ---
 
 ## 16. Conventions and gotchas
 
 * **Line endings** are CRLF in every checkout (`.gitattributes`, `.editorconfig`). Some files start with a BOM and some don't; it makes no difference.
-* **Everything is in namespace `Columnwright`**, whatever its folder; most formula types are `internal`, the UI and `GridModel` are `public`. Visual Studio may suggest a namespace named for the folder in a new file: change it. (In the folders `MainForm` and `GridModel` it would clash with the class.)
+* **Everything is in namespace `Columnwright`**, whatever its folder; what the libraries offer and `GridModel` are `public`. Visual Studio may suggest a namespace named for the folder in a new file: change it. (In the folders `MainForm` and `GridModel` it would clash with the class.)
 * **The model is not thread-safe**, as it reuses a scope object for row evaluation (`_evalScope`). The open tables are used on the UI thread only. Work in the background, such as a pull, gets a copy of the workbook.
 * **Source vs display.** Anything that edits, undoes, copies between cells, or saves must use `GetSource`; anything that draws, measures or exports values uses `GetCell`. Mixing them up is the easiest way to break formulas.
 * **Don't evaluate in loops that hold stale assumptions.** `GetCell` may evaluate a row (and, if needed, compute analytic vectors). Calling it for every cell right after every edit is fine; calling `SetCell` while iterating over results is not.
@@ -608,7 +640,7 @@ The second runs only the groups with one of those words in their name. Either pr
 
 Behaviours and limits to be aware of (several are deliberate trade-offs):
 
-* **Sort and filter are not saved**, and are lost when a table's model is replaced (Text view edits, pulls, AI edits). Rows are inserted one at a time (`GridEditor.InsertRow`, `MainForm.Rows.cs`), and only one block can be selected.
+* **Sort and filter are not saved**, and are lost when a table's model is replaced (Text view edits, pulls, AI edits). Rows are inserted one at a time (`TableGridSource.InsertRow`, `MainForm.Rows.cs`), and only one block can be selected.
 * **A year can start in another month only for columns of month names**, not month numbers, and an order can't mix ascending and descending columns. Local dates typed as text into a column without a date format sort as text.
 * **Recurrences work only through `LAG`/`LEAD`** in a known order (the table's, or `ORDER BY`), one direction and one order per loop (see [section 8](docs/Formulas.md#8-analytic-functions)). A loop that also goes through `LookupByID` gives `#CYCLE!`.
 * **Row heights of other rows can lag** one relayout behind a change to a multi-line analytic result.

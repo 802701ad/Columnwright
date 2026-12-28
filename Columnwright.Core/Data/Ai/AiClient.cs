@@ -7,31 +7,25 @@ using System.Text.Json.Nodes;
 namespace Columnwright;
 
 /// <summary>The AI service that every window asks: any OpenAI-compatible chat endpoint that needs no key.</summary>
-internal sealed record AiSettings(string Url, string Model)
+internal sealed partial record AiSettings(string Url, string Model)
 {
-    /// <summary>
-    /// Kilo Gateway's free models, which need no account. They may log what is sent, which the window says.
-    /// </summary>
-    public static readonly AiSettings Default = new("https://ai-gateway.kilo.ai/api/v1", "kilo-auto/free");
-
     /// <summary>Whether the service is one whose free models may keep what is sent to them.</summary>
     public bool MayLog => new Uri(Url).Host.EndsWith("kilo.ai", StringComparison.OrdinalIgnoreCase);
 
-    public static string FilePath => AppFolder.PathOf("ai.json");
 
     /// <summary>
-    /// The defaults, changed by the user's own file <c>{"url": "...", "model": "..."}</c> if there is one. A file that
+    /// The fallback, changed by the user's own file <c>{"url": "...", "model": "..."}</c> if there is one. A file that
     /// can't be used is an error and not ignored: it may name a local server so that nothing leaves the machine.
     /// The settings are never read from the open database, which may be someone else's.
     /// </summary>
-    public static (AiSettings? Settings, string? Error) Load(string path)
+    public static (AiSettings? Settings, string? Error) Load(string path, AiSettings fallback)
     {
-        if (!File.Exists(path)) return (Default, null);
+        if (!File.Exists(path)) return (fallback, null);
         try
         {
             var json = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-            string url = json["url"]?.GetValue<string>() ?? Default.Url;
-            string model = json["model"]?.GetValue<string>() ?? Default.Model;
+            string url = json["url"]?.GetValue<string>() ?? fallback.Url;
+            string model = json["model"]?.GetValue<string>() ?? fallback.Model;
 
             // plain http only to this machine
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
@@ -48,10 +42,8 @@ internal sealed record AiSettings(string Url, string Model)
 }
 
 /// <summary>Sends conversations to the AI service. What to say, and what to make of the reply, is up to the callers.</summary>
-internal static class AiClient
+internal static partial class AiClient
 {
-    public const string CopyInstead = "You can also use Copy Prompt to copy the request to your own assistant.";
-
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 
     // Redirects are not followed, so the question and table names only go to the address that is shown.

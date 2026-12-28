@@ -3,57 +3,57 @@ namespace Columnwright;
 /// <summary>Colors and fonts shared by the custom controls and the main form.</summary>
 internal static class Theme
 {
-    public const string MonoFontFamily = "Consolas";
-    public const float MonoFontSize = 10.5f;
+    public const string MonoFontFamily = GridStyle.MonoFontFamily;
+    public const float MonoFontSize = GridStyle.MonoFontSize;
 
     /// <summary>Grid lines and bar borders.</summary>
-    public static readonly Color Border = Color.FromArgb(218, 220, 224);
+    public static readonly Color Border = GridStyle.Default.Border;
 
     /// <summary>Background of header strips and the sheet tab bar.</summary>
-    public static readonly Color ChromeBack = Color.FromArgb(243, 244, 246);
+    public static readonly Color ChromeBack = GridStyle.Default.ChromeBack;
 
-    public static readonly Color Accent = Color.FromArgb(0, 120, 212);
+    public static readonly Color Accent = GridStyle.Default.Accent;
 
     /// <summary>Secondary text: headers and inactive tabs.</summary>
-    public static readonly Color MutedText = Color.FromArgb(60, 64, 67);
+    public static readonly Color MutedText = GridStyle.Default.MutedText;
 
     /// <summary>Primary text.</summary>
-    public static readonly Color Text = Color.FromArgb(32, 33, 36);
+    public static readonly Color Text = GridStyle.Default.Text;
 
     /// <summary>The result of a formula cell.</summary>
-    public static readonly Color FormulaText = Color.FromArgb(0, 90, 158);
+    public static readonly Color FormulaText = GridStyle.Default.FormulaText;
 
-    public static readonly Color ViewRowNumber = Color.FromArgb(0, 90, 190); // while sorted or filtered, as spreadsheets do
+    public static readonly Color ViewRowNumber = GridStyle.Default.ViewRowNumber; // while sorted or filtered, as spreadsheets do
 
     /// <summary>A formula cell that shows an error (#NAME?, #DIV/0!, #CYCLE!, ...).</summary>
-    public static readonly Color ErrorText = Color.FromArgb(192, 0, 0);
+    public static readonly Color ErrorText = GridStyle.Default.ErrorText;
 
     /// <summary>A formula cell whose query has not been run yet (#SQL?): nothing is wrong, so it isn't red.</summary>
-    public static readonly Color WaitingText = Color.FromArgb(112, 117, 122);
+    public static readonly Color WaitingText = GridStyle.Default.WaitingText;
 
     /// <summary>A cell that does not follow its column's formula.</summary>
-    public static readonly Color ExceptionBack = Color.FromArgb(255, 241, 204);
+    public static readonly Color ExceptionBack = GridStyle.Default.OverrideBack;
 
-    public static readonly Color ExceptionMark = Color.FromArgb(214, 124, 0);
+    public static readonly Color ExceptionMark = GridStyle.Default.OverrideMark;
 
     /// <summary>A cell with the text that Find is looking for.</summary>
-    public static readonly Color FoundBack = Color.FromArgb(255, 235, 100);
+    public static readonly Color FoundBack = GridStyle.Default.FoundBack;
 
     /// <summary>The header and cells of the reserved Name column.</summary>
-    public static readonly Color NameHeaderBack = Color.FromArgb(94, 53, 177);
+    public static readonly Color NameHeaderBack = GridStyle.Default.TitleHeaderBack;
 
-    public static readonly Color NameBack = Color.FromArgb(243, 238, 252);
+    public static readonly Color NameBack = GridStyle.Default.TitleBack;
 
     /// <summary>A link to a row of another table, and the background of one that leads nowhere.</summary>
-    public static readonly Color LinkText = Color.FromArgb(0, 118, 110);
+    public static readonly Color LinkText = GridStyle.Default.LinkText;
 
-    public static readonly Color ChipBack = Color.FromArgb(218, 241, 238);
+    public static readonly Color ChipBack = GridStyle.Default.ChipBack;
 
-    public static readonly Color BrokenLinkBack = Color.FromArgb(253, 226, 226);
+    public static readonly Color BrokenLinkBack = GridStyle.Default.BrokenLinkBack;
 
     /// <summary>The validation banner, and the row numbers of rows that break a validation.</summary>
-    public static readonly Color ValidationBack = Color.FromArgb(196, 0, 0);
+    public static readonly Color ValidationBack = GridStyle.Default.FlagBack;
 
     /// <summary>The fixed-pitch font used for cell text and the Text view (the cell editor assumes monospace).</summary>
-    public static Font CreateMonoFont() => new(MonoFontFamily, MonoFontSize);
+    public static Font CreateMonoFont() => GridStyle.CreateMonoFont();
 }

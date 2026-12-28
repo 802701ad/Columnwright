@@ -23,26 +23,24 @@ internal sealed class RecoveryCopy : IDisposable
     private const string StateEntry = "recovery.json";
 
     private readonly string _folder;
+    private readonly WorkSlot _slot;
     private readonly object _gate = new();
-    private FileStream? _lock;
     private int _turn;  // goes up when the copy is no longer wanted, also one that is still being written
     private bool _kept; // there is a copy
 
     /// <summary>A place for the copy of a window. Nothing is written until there is something to keep.</summary>
-    public RecoveryCopy(string folder) : this(folder, Guid.NewGuid().ToString("N"))
+    public RecoveryCopy(string folder) : this(folder, new WorkSlot(folder))
     {
     }
 
-    private RecoveryCopy(string folder, string id) => (_folder, Id) = (folder, id);
+    private RecoveryCopy(string folder, WorkSlot slot) => (_folder, _slot) = (folder, slot);
 
-    public string Id { get; }
+    public string Id => _slot.Id;
 
     /// <summary>For a copy that was found: what it says of itself.</summary>
     public RecoveryState? State { get; private set; }
 
-    private string CopyPath => Path.Combine(_folder, Id + FileTypes.Archive);
-    private string TempPath => Path.Combine(_folder, Id + ".tmp");
-    private string LockPath => Path.Combine(_folder, Id + ".lock");
+    private string CopyPath => _slot.PathFor(FileTypes.Archive);
 
     /// <summary>
     /// Writes the copy over the one before, in the background. The tables must be the copy's own (see
@@ -51,30 +49,30 @@ internal sealed class RecoveryCopy : IDisposable
     public Task Write(RecoveryState state, IReadOnlyList<TableEntry> tables)
     {
         Directory.CreateDirectory(_folder);
-        _lock ??= Lock();
+        _slot.Hold();
         int turn;
         lock (_gate) turn = _turn;
 
         return Task.Run(() =>
         {
+            using var copy = new FileReplacement(CopyPath, _slot.TemporaryPath);
             using (var memory = new MemoryStream())
             {
                 memory.Write(TomlArchiveStore.SaveToBytes(tables));
                 using (var archive = new ZipArchive(memory, ZipArchiveMode.Update, leaveOpen: true))
                 using (var entry = archive.CreateEntry(StateEntry).Open())
                     JsonSerializer.Serialize(entry, state);
-                using var file = new FileStream(TempPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                using var file = new FileStream(copy.TemporaryPath, FileMode.Create, FileAccess.Write, FileShare.None);
                 memory.WriteTo(file);
-                file.Flush(flushToDisk: true); // or it could be put in place empty when the power fails
             }
+            copy.Flush(); // outside the lock, which Discard waits for
             lock (_gate)
             {
                 if (turn == _turn)
                 {
-                    File.Move(TempPath, CopyPath, overwrite: true);
+                    copy.Commit();
                     _kept = true;
                 }
-                else File.Delete(TempPath);
             }
         });
     }
@@ -99,11 +97,7 @@ internal sealed class RecoveryCopy : IDisposable
     }
 
     /// <summary>Lets go of the copy. If it wasn't discarded, it is there to be found again.</summary>
-    public void Dispose()
-    {
-        _lock?.Dispose();
-        _lock = null;
-    }
+    public void Dispose() => _slot.Dispose();
 
     /// <summary>The copies left by windows that are gone, newest first. They are held until they are disposed of.</summary>
     public static IReadOnlyList<RecoveryCopy> Find(string folder)
@@ -111,8 +105,7 @@ internal sealed class RecoveryCopy : IDisposable
         try
         {
             if (!Directory.Exists(folder)) return Array.Empty<RecoveryCopy>();
-            return Directory.GetFiles(folder).Select(file => Path.GetFileNameWithoutExtension(file)!).Distinct()
-                .Select(id => Claim(folder, id)).OfType<RecoveryCopy>()
+            return WorkSlot.Ids(folder).Select(id => Claim(folder, id)).OfType<RecoveryCopy>()
                 .OrderByDescending(copy => copy.State!.Time).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -124,12 +117,10 @@ internal sealed class RecoveryCopy : IDisposable
     /// <summary>Takes over a copy; null if a window has it, or it isn't there or can't be read.</summary>
     public static RecoveryCopy? Claim(string folder, string id)
     {
-        if (!Guid.TryParseExact(id, "N", out _)) return null;
-        var copy = new RecoveryCopy(folder, id);
+        if (WorkSlot.Claim(folder, id) is not { } slot) return null;
+        var copy = new RecoveryCopy(folder, slot);
         try
         {
-            copy._lock = copy.Lock();
-            File.Delete(copy.TempPath); // the program stopped while writing it
             if (File.Exists(copy.CopyPath))
             {
                 using var archive = ZipFile.OpenRead(copy.CopyPath);
@@ -148,7 +139,4 @@ internal sealed class RecoveryCopy : IDisposable
     }
 
     public IReadOnlyList<TableEntry> LoadTables() => TomlArchiveStore.Load(CopyPath);
-
-    private FileStream Lock() =>
-        new(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
 }

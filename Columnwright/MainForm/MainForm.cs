@@ -22,8 +22,8 @@ namespace Columnwright
             "SQLite databases (*.sqlite;*.db;*.sqlite3)|*.sqlite;*.db;*.sqlite3|" +
             "All files (*.*)|*.*";
 
-        private readonly GridEditor _grid = new() { Dock = DockStyle.Fill };
-        private readonly SheetTabBar _tableTabs = new() { Dock = DockStyle.Bottom };
+        private readonly TableGrid _grid = new() { Dock = DockStyle.Fill };
+        private readonly SheetTabBar _tableTabs = new() { Dock = DockStyle.Bottom, ItemName = "table", MarkOf = TabMarks.Of };
         private readonly ValidationBanner _validationBanner = new() { Dock = DockStyle.Top };
         private readonly FormulasPanel _formulasPanel = new();
         private readonly Splitter _formulasSplitter = new() { Dock = DockStyle.Right, Width = 4, MinSize = 180, MinExtra = 240 };

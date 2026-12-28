@@ -1,4 +1,4 @@
-﻿using System.Data.SQLite;
+using System.Data.SQLite;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -44,7 +44,7 @@ internal static class FeedTransform
         }
         catch (Exception ex) when (ex is JsonException or XmlException)
         {
-            throw new FormatException($"The data is not valid {format.ToUpperInvariant()}: {ex.Message}{FeedReader.Received(text, format)}", ex);
+            throw new FormatException($"The data is not valid {format.ToUpperInvariant()}: {ex.Message}{IncomingData.Received(text, format)}", ex);
         }
     }
 
@@ -90,12 +90,7 @@ internal static class FeedTransform
             db.Open();
             if (table != null) Load(db, table);
 
-            // From here on, only reading: no other files, no settings, no changes.
-            db.Authorize += (_, e) => e.ReturnCode =
-                e.ActionCode is SQLiteAuthorizerActionCode.Select or SQLiteAuthorizerActionCode.Read
-                    or SQLiteAuthorizerActionCode.Function or SQLiteAuthorizerActionCode.Recursive
-                    ? SQLiteAuthorizerReturnCode.Ok
-                    : SQLiteAuthorizerReturnCode.Deny;
+            SqliteRules.AllowOnlyReading(db);
 
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             limit.CancelAfter(TimeLimit);
@@ -151,11 +146,9 @@ internal static class FeedTransform
     {
         var names = rows.SelectMany(r => r.Select(f => f.Item1)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (names.Count == 0) names.Add("Column1");
-        static string Quote(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
-
         using var transaction = db.BeginTransaction();
         using var command = db.CreateCommand();
-        command.CommandText = $"CREATE TABLE data ({string.Join(", ", names.Select(n => Quote(n) + " TEXT"))})";
+        command.CommandText = $"CREATE TABLE data ({string.Join(", ", names.Select(n => SqliteRules.QuoteIdentifier(n) + " TEXT"))})";
         command.ExecuteNonQuery();
 
         command.CommandText = $"INSERT INTO data VALUES ({string.Join(", ", names.Select((_, i) => "@p" + i))})";

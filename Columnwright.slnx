@@ -1,5 +1,8 @@
 <Solution>
   <Project Path="Columnwright/Columnwright.csproj" />
+  <Project Path="Columnwright.Controls/Columnwright.Controls.csproj" />
   <Project Path="Columnwright.Core/Columnwright.Core.csproj" />
+  <Project Path="Columnwright.Formulas/Columnwright.Formulas.csproj" />
+  <Project Path="Columnwright.Grid/Columnwright.Grid.csproj" />
   <Project Path="Columnwright.Tests/Columnwright.Tests.csproj" />
 </Solution>

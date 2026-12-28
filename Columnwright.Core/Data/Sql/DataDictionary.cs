@@ -41,9 +41,9 @@ internal static class DataDictionary
             var columns = ReadColumns(connection, name);
             if (columns.Count == 0) continue;
 
-            text.AppendLine($"-- {type.ToUpperInvariant()} {Quote(name)} ({CountRows(connection, name):N0} rows)");
+            text.AppendLine($"-- {type.ToUpperInvariant()} {SqliteRules.QuoteIdentifier(name)} ({CountRows(connection, name):N0} rows)");
 
-            int nameWidth = columns.Max(c => Quote(c.Name).Length);
+            int nameWidth = columns.Max(c => SqliteRules.QuoteIdentifier(c.Name).Length);
             int typeWidth = columns.Max(c => DisplayType(c).Length);
             foreach (var column in columns)
             {
@@ -51,7 +51,7 @@ internal static class DataDictionary
                 if (column.PrimaryKey) notes.Add("primary key");
                 if (column.NotNull) notes.Add("not null");
 
-                string line = $"--   {Quote(column.Name).PadRight(nameWidth)}  {DisplayType(column).PadRight(typeWidth)}";
+                string line = $"--   {SqliteRules.QuoteIdentifier(column.Name).PadRight(nameWidth)}  {DisplayType(column).PadRight(typeWidth)}";
                 if (notes.Count > 0)
                     line += "  " + string.Join(", ", notes);
 
@@ -78,7 +78,7 @@ internal static class DataDictionary
     {
         var columns = new List<ColumnInfo>();
         using var command = connection.CreateCommand();
-        command.CommandText = $"PRAGMA table_info({Quote(table)});";
+        command.CommandText = $"PRAGMA table_info({SqliteRules.QuoteIdentifier(table)});";
         using var reader = command.ExecuteReader();
         int nameOrdinal = reader.GetOrdinal("name");
         int typeOrdinal = reader.GetOrdinal("type");
@@ -99,17 +99,17 @@ internal static class DataDictionary
     {
         var keys = new List<string>();
         using var command = connection.CreateCommand();
-        command.CommandText = $"PRAGMA foreign_key_list({Quote(table)});";
+        command.CommandText = $"PRAGMA foreign_key_list({SqliteRules.QuoteIdentifier(table)});";
         using var reader = command.ExecuteReader();
         int targetTable = reader.GetOrdinal("table");
         int fromColumn = reader.GetOrdinal("from");
         int toColumn = reader.GetOrdinal("to");
         while (reader.Read())
         {
-            string reference = Quote(reader.GetString(targetTable));
+            string reference = SqliteRules.QuoteIdentifier(reader.GetString(targetTable));
             if (!reader.IsDBNull(toColumn))
-                reference += "." + Quote(reader.GetString(toColumn));
-            keys.Add($"{Quote(reader.GetString(fromColumn))} -> {reference}");
+                reference += "." + SqliteRules.QuoteIdentifier(reader.GetString(toColumn));
+            keys.Add($"{SqliteRules.QuoteIdentifier(reader.GetString(fromColumn))} -> {reference}");
         }
         return keys;
     }
@@ -117,7 +117,7 @@ internal static class DataDictionary
     private static long CountRows(SQLiteConnection connection, string table)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT COUNT(*) FROM {Quote(table)};";
+        command.CommandText = $"SELECT COUNT(*) FROM {SqliteRules.QuoteIdentifier(table)};";
         return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
@@ -126,7 +126,7 @@ internal static class DataDictionary
         var samples = new List<string>();
         using var command = connection.CreateCommand();
         command.CommandText =
-            $"SELECT DISTINCT {Quote(column)} FROM {Quote(table)} WHERE {Quote(column)} IS NOT NULL LIMIT {SampleValueCount};";
+            $"SELECT DISTINCT {SqliteRules.QuoteIdentifier(column)} FROM {SqliteRules.QuoteIdentifier(table)} WHERE {SqliteRules.QuoteIdentifier(column)} IS NOT NULL LIMIT {SampleValueCount};";
         using var reader = command.ExecuteReader();
         while (reader.Read())
             samples.Add(FormatSample(reader.GetValue(0)));
@@ -151,7 +151,4 @@ internal static class DataDictionary
 
     private static string DisplayType(ColumnInfo column) =>
         string.IsNullOrWhiteSpace(column.Type) ? "ANY" : column.Type.ToUpperInvariant();
-
-    private static string Quote(string identifier) =>
-        "\"" + identifier.Replace("\"", "\"\"") + "\"";
 }

@@ -5,21 +5,6 @@ namespace Columnwright;
 /// <summary>A table from the rows of a CSV file, a sheet or a pasted block, the first of which holds the column names.</summary>
 internal static class CsvImport
 {
-    /// <summary>The text of a file: by its byte order mark, else UTF-8, else Windows-1252 (what Excel's plain CSV uses).</summary>
-    public static string Decode(byte[] bytes)
-    {
-        using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, throwOnInvalidBytes: true),
-            detectEncodingFromByteOrderMarks: true);
-        try
-        {
-            return reader.ReadToEnd();
-        }
-        catch (DecoderFallbackException)
-        {
-            return CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetString(bytes);
-        }
-    }
-
     /// <summary>A file's contents, also while Excel has it open, which keeps others from opening it the usual way.</summary>
     public static byte[] ReadFile(string path)
     {

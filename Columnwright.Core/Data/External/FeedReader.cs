@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using CsToml.Error;
 
 namespace Columnwright;
@@ -127,26 +127,6 @@ internal static class FeedReader
 
     // ── Messages ────────────────────────────────────────────────────────
 
-    private static bool LooksLikeWebPage(string text)
-    {
-        string start = text.TrimStart();
-        return start.StartsWith("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) ||
-               start.StartsWith("<html", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>What arrived, for data that couldn't be read: its beginning, and the format it looks to be.</summary>
-    internal static string Received(string text, string format)
-    {
-        string start = string.Join(' ', text[..Math.Min(text.Length, 400)].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (start.Length == 0) return "\nNothing was received.";
-        if (start.Length > 120) start = start[..120] + "...";
-        string hint = LooksLikeWebPage(text) ? "\nThat is a web page, not data: check the source address."
-            : text.StartsWith("PK", StringComparison.Ordinal) && format != "xlsx" ? "\nThat looks like an Excel workbook: set the format to xlsx."
-            : start[0] == '<' && format != "xml" ? "\nThat looks like XML: set the format to xml, or ask the service for another."
-            : start[0] == '{' && format != "json" ? "\nThat looks like JSON: set the format to json."
-            : string.Empty;
-        return $"\nThe data begins: {start}{hint}";
-    }
     // ── CSV ─────────────────────────────────────────────────────────────
 
     /// <summary>The first line names the columns; commas, semicolons or tabs separate them, whichever it has most of.</summary>
@@ -154,8 +134,8 @@ internal static class FeedReader
     {
         text = text.TrimStart('\r', '\n');
         // Any text parses as CSV, so a web page (an error or sign-in page, say) has to be caught by its start.
-        if (delimiter == null && (LooksLikeWebPage(text) || text.StartsWith("PK\u0003\u0004", StringComparison.Ordinal)))
-            throw new FormatException("The data is not CSV." + Received(text, "csv"));
+        if (delimiter == null && (IncomingData.LooksLikeWebPage(text) || text.StartsWith("PK\u0003\u0004", StringComparison.Ordinal)))
+            throw new FormatException("The data is not CSV." + IncomingData.Received(text, "csv"));
         var lines = DelimitedText.Parse(text, delimiter ?? DelimitedText.DetectDelimiter(TextLines.NormalizeNewlines(text)))
             .Where(line => line.Any(v => v.Trim().Length > 0)) // lines with nothing on them are not rows
             .ToList();
@@ -202,7 +182,7 @@ internal static class FeedReader
         catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException)
         {
             throw new FormatException(
-                "The data is not valid TOML: " + GridTomlSerializer.FormatErrorMessage(ex) + Received(text, "toml"), ex);
+                "The data is not valid TOML: " + GridTomlSerializer.FormatErrorMessage(ex) + IncomingData.Received(text, "toml"), ex);
         }
     }
 }

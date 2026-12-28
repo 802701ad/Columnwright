@@ -18,6 +18,10 @@ internal sealed class XlsxReader
 
     private enum Shown { Plain, Date, Time, Elapsed }
 
+    // Excel numbers days from here; the last one it has is 31 December 9999.
+    private static readonly DateTime Epoch = new(1899, 12, 30);
+    private const double LastDay = 2958465;
+
     private sealed record Sheet(string Name, string Part, bool Visible);
 
     private readonly byte[] _bytes;
@@ -44,7 +48,7 @@ internal sealed class XlsxReader
                 "an .xlsx workbook without a password.");
         if (!IsWorkbook(bytes))
             throw new FormatException("This is not an Excel workbook (.xlsx)." +
-                FeedReader.Received(CsvImport.Decode(bytes[..Math.Min(bytes.Length, 1000)]), "xlsx"));
+                IncomingData.Received(IncomingData.Decode(bytes[..Math.Min(bytes.Length, 1000)]), "xlsx"));
         _bytes = bytes;
 
         _from1904 = Guard(() =>
@@ -160,7 +164,7 @@ internal sealed class XlsxReader
             case "e":
                 return stored;
             case "d":
-                return ColumnReading.Read(stored, Reading.YearFirst) ?? stored;
+                return ReadDate(stored) ?? stored;
         }
 
         if (!double.TryParse(stored, NumberStyles.Float, CultureInfo.InvariantCulture, out double number)) return stored;
@@ -195,7 +199,7 @@ internal sealed class XlsxReader
         if (_from1904) seconds += 1462 * 86400.0;
         else if (seconds < 60 * 86400.0) seconds += 86400; // Excel counts a 29 February 1900 that never was
         double day = seconds / 86400;
-        return day <= FormulaDates.LastSerial + 1 ? ColumnFormat.Iso(FormulaDates.ToDateTime(0).AddSeconds(seconds)) : null;
+        return day <= LastDay + 1 ? IncomingData.IsoDate(Epoch.AddSeconds(seconds)) : null;
     }
 
     /// <summary>The text of a shared or inline string, whose parts may each have a font of their own. Reading aids are left out.</summary>
@@ -206,6 +210,22 @@ internal sealed class XlsxReader
             "r" => string.Concat(e.Elements().Where(t => t.Name.LocalName == "t").Select(t => t.Value)),
             _ => string.Empty
         })));
+
+    // A cell of type "d" holds a date written the ISO way.
+    private static string? ReadDate(string text)
+    {
+        var match = Regex.Match(text.Trim(), @"^(\d{4})-(\d{1,2})-(\d{1,2})(?:T(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$");
+        if (!match.Success) return null;
+        int Part(int i) => match.Groups[i].Success ? int.Parse(match.Groups[i].Value, CultureInfo.InvariantCulture) : 0;
+        try
+        {
+            return IncomingData.IsoDate(new DateTime(Part(1), Part(2), Part(3), Part(4), Part(5), Part(6)));
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
 
     // Characters XML can't hold are written _x000D_.
     private static string Unescape(string text) =>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The formula engine on its own: text to tree to value. It knows nothing of tables, files or windows. A program that
+    uses it says what names, lookups, analytic columns and queries mean, by implementing the host interfaces.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Columnwright</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Columnwright.Core" />
+    <InternalsVisibleTo Include="Columnwright" />
+    <InternalsVisibleTo Include="Columnwright.Tests" />
+  </ItemGroup>
+
+</Project>

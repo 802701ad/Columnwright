@@ -80,10 +80,10 @@ internal sealed class FormulaBar : Control
     /// <param name="link">What the link about the column's formula says; blank for none.</param>
     public void ShowCell(string link)
     {
-        var model = _grid.Model;
-        bool any = model.RowCount > 0 && _grid.CurrentColumn < model.ColumnCount;
+        var data = _grid.Source;
+        bool any = data.RowCount > 0 && _grid.CurrentColumn < data.ColumnCount;
         var cell = (_grid.CurrentRow, _grid.CurrentColumn);
-        string name = _grid.CurrentColumn < model.ColumnCount ? model.Columns[_grid.CurrentColumn].Header : string.Empty;
+        string name = _grid.CurrentColumn < data.ColumnCount ? data.Header(_grid.CurrentColumn) : string.Empty;
         string text = any ? _grid.TextInBar : string.Empty;
         bool formula = any && FormulaSyntax.IsFormula(text);
 

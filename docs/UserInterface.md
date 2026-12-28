@@ -18,13 +18,15 @@ The coordinator. It owns the menu bar, a `TabControl` for the *Grid / Text* view
 
 A custom control that draws everything itself, so it can handle large tables, multi-line cells and per-cell colours. It is one class in a file per subject: `GridEditor.cs` has the state and the public API, and the others are named for what they do (see [Repository layout](../CodeGuide.md#2-repository-layout)).
 
+It is in `Columnwright.Controls`, which knows nothing of Columnwright's tables. Everything it shows and changes comes from a `GridSource` (`Columnwright.Grid`): a source writes `ColumnCount`, `RowCount`, `Header`, `GetText` and `Write`, and overrides more for what its data can do besides, such as inserting rows, sorting, undo, chips, pick lists and tips. It raises `CellChanged` and `StructureChanged`, and the grid follows. `MemoryGridSource` is the smallest one. `TableGridSource` (`Columnwright.Core/Grid/`) is the one for a `GridModel`, so that what an entry, a paste or an undo does to a table is there, without a window, and tested. The window uses `TableGrid`, a `GridEditor` with that source and the few things only tables have (`Model`, `ArrangeRows`, `TakeHistory`). Where this section names a model method, the grid reaches it through the source.
+
 #### Layout and scrolling
 
-Code: `GridEditor.Layout.cs`. Column left-edges and row tops are precomputed arrays (`_colLeft`, `_rowTop`); `RecalcColumns` / `RecalcRows(first)` refresh them from the model. Row heights come from `GetRowLines`, up to `MaxAutoLines`, unless set by the user.
+Code: `GridEditor.Layout.cs`. Column left-edges and row tops are precomputed arrays (`_colLeft`, `_rowTop`); `RecalcColumns` / `RecalcRows(first)` refresh them from the source. Row heights come from `GetRowLines`, up to `MaxAutoLines`, unless set by the user.
 
 #### Painting
 
-Code: `GridEditor.Painting.cs`. Only visible rows and columns are drawn. Formula cells use `Theme.FormulaText`, error cells `Theme.ErrorText`; a column with formulas gets an `ƒ` in its header (`GetFormulaCount`).
+Code: `GridEditor.Painting.cs`. Only visible rows and columns are drawn. `GetKind` says what colour a cell has, such as `GridStyle.FormulaText` or `ErrorText`; a column with formulas gets an `ƒ` in its header (`HasFormulaMark`).
 
 #### Several cells
 
@@ -32,7 +34,7 @@ Code: `GridEditor.Selection.cs`. A block around the current cell, as two corners
 
 #### The current cell and editing
 
-Code: `GridEditor.Editing.cs`, `Model/EditBuffer.cs`. One current cell. The *in-cell editor* is also hand-drawn. `EditBuffer` (`_edit`) holds the text, caret and selection, and knows what typing, deleting and moving by character, word or line do to them; it has no UI, so it is tested. The grid turns keys and the mouse into calls to it, and scrolls and draws. After every such call comes `AfterCaretMoved()`, which scrolls to the caret and raises `EditTextChanged`; a change of the text goes through `ChangeText`, which does that and fits the row's height.
+Code: `GridEditor.Editing.cs`, `Columnwright.Grid/EditBuffer.cs`. One current cell. The *in-cell editor* is also hand-drawn. `EditBuffer` (`_edit`) holds the text, caret and selection, and knows what typing, deleting and moving by character, word or line do to them; it has no UI, so it is tested. The grid turns keys and the mouse into calls to it, and scrolls and draws. After every such call comes `AfterCaretMoved()`, which scrolls to the caret and raises `EditTextChanged`; a change of the text goes through `ChangeText`, which does that and fits the row's height.
 
 #### The formula bar
 
@@ -52,11 +54,11 @@ New tables have columns `Column1` to `Column10`, not letters, which would sugges
 
 #### Picking cells
 
-Code: `GridEditor.Picking.cs`. While a formula is typed, a click (`TryPick`) or an arrow key (`PickNeighbour`) writes a cell's name. `FormulaHelp.FindPick` says whether a name can go at the caret, and `GridModel.PickFor` what to write, counting rows as `LAG` does in the declared order. `_picked` remembers the text written, so that the next pick replaces it; any other change of text or caret ends that.
+Code: `GridEditor.Picking.cs`. While a formula is typed, a click (`TryPick`) or an arrow key (`PickNeighbour`) writes a cell's name. `FormulaHelp.FindPick` says whether a name can go at the caret, and `GridModel.PickFor` (both through the source) what to write, counting rows as `LAG` does in the declared order. `_picked` remembers the text written, so that the next pick replaces it; any other change of text or caret ends that.
 
 #### Undo/redo
 
-Code: `Model/EditHistory.cs`, `GridEditor.Undo.cs`. `EditHistory` holds two stacks of `EditStep`s and changes the tables when one is undone or redone; it has no UI, so it is tested. The grid makes a change, records it (`Record`), and after an undo goes to the cells that `StepsTaken` names. A step is one of: cell changes within one row (holding **source** text), changes to a block (`Pasted`: a paste, clear or fill, replayed by `GridModel.Replay`, which notifies once, not per cell; `Area` is selected again), an inserted row, deleted rows, cells changed through a link, maybe in another table (`Linked`), or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Each step knows its table, and undoing one of another table shows that table first (`ShowTable`). An ID column appended by `RowIds.Ensure` leaves the steps alone; any other column-schema change clears them (`EditHistory.ColumnsChanged`).
+Code: `Model/EditHistory.cs`, `TableGridSource.Rows.cs`, `GridEditor.Undo.cs`. `EditHistory` holds two stacks of `EditStep`s and changes the tables when one is undone or redone; it has no UI, so it is tested. The source makes a change and records it (`Record`), and after an undo the grid goes to the cells that the `GridUndo` it gets back names. A step is one of: cell changes within one row (holding **source** text), changes to a block (`Pasted`: a paste, clear or fill, replayed by `GridModel.Replay`, which notifies once, not per cell; `Area` is selected again), an inserted row, deleted rows, cells changed through a link, maybe in another table (`Linked`), or rows moved to their places. A `Chained` step is undone and redone along with the one before it. Each step knows its table, and undoing one of another table shows that table first (`ShowTable`). An ID column appended by `RowIds.Ensure` leaves the steps alone; any other column-schema change clears them (`EditHistory.ColumnsChanged`).
 
 #### Undoing everything else
 
@@ -64,7 +66,7 @@ Code: `MainForm.Undo.cs`, `Document.Change`, `Model/ChangeHistory.cs`. A change 
 
 #### Keeping rows in order
 
-A changed row is `_looseRow` until the user leaves it, so that it isn't pulled away while being filled in; `SettleRow` then moves it. Whatever changes many rows calls `ArrangeRows`. Undoing leaves rows where they were, and the order bar offers to put them right.
+A changed row is `TableGridSource._looseRow` until the user leaves it, so that it isn't pulled away while being filled in; `SettleRow` then moves it (`GridSource.Settle`). Whatever changes many rows calls `ArrangeRows`. Undoing leaves rows where they were, and the order bar offers to put them right.
 
 #### Clipboard
 
@@ -72,11 +74,11 @@ Code: `GridEditor.Clipboard.cs`. `CopyCell` puts the *display* on the clipboard 
 
 #### Hover tips
 
-Code: `GridEditor.Hover.cs`. A timer (about 450 ms) plus a `ToolTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
+Code: `GridEditor.Hover.cs`, `TableGridSource.Typing.cs`. A timer (about 450 ms) plus a `ToolTip`, with the text from `GetTip`: over a formula cell it shows formula and result (or the error); over a header with formulas, how many cells are formulas.
 
 #### Find
 
-Code: `MainForm.Find.cs`, `UI/FindBar.cs`. `Model/Finder.cs` does the searching. It gives sorted lists of *places*, numbers in the order things are gone through: position × columns + column in a table, the character in text. So `Finder.Step` serves both views. `UpdateStatus` calls `RefreshFind`, which costs nothing while the bar is closed; results are kept per table until `GridModel.ShownStamp` changes. The grid asks `Finder.Matches` for each cell it paints (`GridEditor.Highlighted`) rather than looking in the list.
+Code: `MainForm.Find.cs`, `UI/FindBar.cs`. `Model/Finder.cs` does the searching. It gives sorted lists of *places*, numbers in the order things are gone through: position × columns + column in a table, the character in text. So `Finder.Step` serves both views. `UpdateStatus` calls `RefreshFind`, which costs nothing while the bar is closed; results are kept per table until `GridModel.ShownStamp` changes. The grid asks `GridSource.Matches`, which is `Finder.Matches`, for each cell it paints (`GridEditor.Highlighted`) rather than looking in the list.
 
 #### Replace
 
@@ -92,7 +94,7 @@ Code: `GridEditor.Keyboard.cs`. Windows goes to the menu bar when Alt is let go 
 
 #### Sorting and filtering
 
-`GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. A click on a header raises `HeaderClicked`, and `RowView.ClickSort` decides what comes next (up, down, off); it leaves the current cell at its place on the screen (`ChangeView` with `stay`), where the menu commands keep it on its row. The commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
+`GridModel.View` (`Model/RowView.cs`) says which rows are shown and in what order; `InsertRow`, `RemoveRow` and column changes keep it in step. In the grid, row numbers passed around (`_curRow`, hit tests, `CellRect`, undo steps) are always *table* rows; `_rowTop` and the painting loop work in *positions*, converted with `PositionOf` / `RowShownAt`. A click on a header raises `HeaderClicked`, and `RowView.ClickSort` decides what comes next (up, down, off); it leaves the current cell at its place on the screen (`TableGrid.ChangeView` with `stay`), where the menu commands keep it on its row. The commands are in `MainForm.View.cs`, the value picker in `FilterDialog.cs`. Text is ordered by `Model/NaturalText.cs` ("Year 2" before "Year 10"), which `ExternalPull` uses too; comparisons inside formulas don't.
 
 #### Events
 
@@ -100,7 +102,7 @@ Events the owner uses: `CurrentCellChanged`, `SelectionChanged`, `EditingChanged
 
 ### `SheetTabBar`
 
-An owner-drawn, Excel-style tab strip: select, add (`+`), inline rename (double-click), drag to reorder, scroll buttons (repeating while held), a list of all tables when they overflow, context menu (which is where a table is deleted). It raises `NewTabRequested`, `DeleteTabRequested`, `TabsReordered`, `TabRenameRequested` (cancellable) and `TabSelecting` (cancellable, which `MainForm` uses to refuse leaving a Text view with invalid text). Each tab is a `SheetTabItem(Name, Tag)`. A tab's width depends only on its name, so selecting never moves its neighbours. `MainForm` handles Ctrl+Page Up / Down, and deletes through `RunReversibly` so Ctrl+Z restores the table.
+An owner-drawn, Excel-style tab strip: select, add (`+`), inline rename (double-click), drag to reorder, scroll buttons (repeating while held), a list of all tabs when they overflow, context menu (which is where a table is deleted). It is in `Columnwright.Controls`; the window says what a tab is called (`ItemName`) and which get an icon (`MarkOf`, `UI/TabMarks.cs`). It raises `NewTabRequested`, `DeleteTabRequested`, `TabsReordered`, `TabRenameRequested` (cancellable) and `TabSelecting` (cancellable, which `MainForm` uses to refuse leaving a Text view with invalid text). Each tab is a `SheetTabItem(Name, Tag)`. A tab's width depends only on its name, so selecting never moves its neighbours. `MainForm` handles Ctrl+Page Up / Down, and deletes through `RunReversibly` so Ctrl+Z restores the table.
 
 ### Dialogs
 
@@ -109,4 +111,4 @@ An owner-drawn, Excel-style tab strip: select, add (`+`), inline rename (double-
 
 ### `Theme`
 
-Colours and the monospace font.
+The window's colours and the monospace font. The values come from `GridStyle.Default` in `Columnwright.Controls`; a `GridStyle` with others can be given to the grid and the tab bar.

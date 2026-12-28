@@ -83,8 +83,8 @@ internal static class RelationalTests
         Check("import: formulas stay text", model.GetCell(0, 1), "=SUM(A)");
         Check("import: table name", CsvImport.TableName("Library", new[] { "Sheet1" }), "Library data");
         Check("import: taken name", CsvImport.TableName("sheet1", new[] { "Sheet1" }), "sheet1 2");
-        Check("import: utf-8", CsvImport.Decode(new byte[] { 0xC3, 0xA9 }), "\u00E9");
-        Check("import: ansi", CsvImport.Decode(new byte[] { 0xE9 }), "\u00E9");
+        Check("import: utf-8", IncomingData.Decode(new byte[] { 0xC3, 0xA9 }), "\u00E9");
+        Check("import: ansi", IncomingData.Decode(new byte[] { 0xE9 }), "\u00E9");
     }
 
     private static void Extract()

@@ -20,7 +20,7 @@ internal static class GuideTests
         // The first word of a line is a file in the lists.
         var listed = Regex.Matches(guide[start..end], @"^ *([\w.]+\.cs)\b", RegexOptions.Multiline)
             .Select(m => m.Groups[1].Value).ToList();
-        var files = new[] { "Columnwright", "Columnwright.Core" }
+        var files = new[] { "Columnwright", "Columnwright.Controls", "Columnwright.Core", "Columnwright.Formulas", "Columnwright.Grid" }
             .SelectMany(project => Directory.EnumerateFiles(Path.Combine(root.FullName, project), "*.cs", SearchOption.AllDirectories)
                 .Where(path => !Regex.IsMatch(Path.GetRelativePath(root.FullName, path), @"[\\/](bin|obj)[\\/]")))
             .Select(path => Path.GetFileName(path)).ToList();

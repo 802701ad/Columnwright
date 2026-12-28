@@ -127,21 +127,11 @@ internal static class TomlArchiveStore
             directory = AppContext.BaseDirectory;
         Directory.CreateDirectory(directory);
 
-        string tempPath = Path.Combine(directory, $".{Path.GetFileName(archivePath)}.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            File.WriteAllBytes(tempPath, bytes);
-            check?.Invoke();
-            File.Move(tempPath, archivePath, overwrite: true);
-        }
-        catch
-        {
-            if (File.Exists(tempPath))
-            {
-                try { File.Delete(tempPath); } catch { /* best-effort cleanup */ }
-            }
-            throw;
-        }
+        using var file = new FileReplacement(archivePath);
+        File.WriteAllBytes(file.TemporaryPath, bytes);
+        file.Flush(); // before the check, so that little time passes between it and the replacing
+        check?.Invoke();
+        file.Commit();
     }
 
     private static string SerializeManifest(IReadOnlyList<TableSpec> tables)

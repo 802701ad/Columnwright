@@ -29,17 +29,11 @@ internal static class ValueDatabase
     /// <returns>The number of exported cells that show an error.</returns>
     public static int Export(string path, IReadOnlyList<TableEntry> tables)
     {
-        string fullPath = Path.GetFullPath(path);
-        string temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
-        try
+        using (var file = new FileReplacement(path))
         {
-            using (var connection = SqliteTableStore.OpenConnection(temporary))
+            using (var connection = SqliteTableStore.OpenConnection(file.TemporaryPath))
                 Fill(connection, tables);
-            File.Move(temporary, fullPath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            file.Commit();
         }
 
         int errors = 0;
@@ -53,8 +47,8 @@ internal static class ValueDatabase
 
     private static void Create(SQLiteConnection connection, SQLiteTransaction transaction, string tableName, GridModel model)
     {
-        string table = SqliteTableStore.QuoteIdentifier(tableName);
-        var columns = model.Columns.Select(c => SqliteTableStore.QuoteIdentifier(c.Header)).ToList();
+        string table = SqliteRules.QuoteIdentifier(tableName);
+        var columns = model.Columns.Select(c => SqliteRules.QuoteIdentifier(c.Header)).ToList();
 
         var values = new string[model.RowCount, columns.Count];
         for (int r = 0; r < model.RowCount; r++)

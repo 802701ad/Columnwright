@@ -185,13 +185,7 @@ public sealed record ColumnFormat(string Type, string Format)
     }
 
     /// <summary>How a cell stores a date.</summary>
-    internal static string Iso(DateTime date)
-    {
-        string pattern = date.TimeOfDay == TimeSpan.Zero ? "yyyy-MM-dd"
-            : date.Second == 0 ? "yyyy-MM-dd HH:mm"
-            : "yyyy-MM-dd HH:mm:ss";
-        return date.ToString(pattern, CultureInfo.InvariantCulture);
-    }
+    internal static string Iso(DateTime date) => IncomingData.IsoDate(date);
 
     internal static bool TryReadIso(string text, out DateTime date) =>
         DateTime.TryParseExact(text.Trim(), IsoPatterns, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
