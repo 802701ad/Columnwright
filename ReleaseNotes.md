@@ -2,7 +2,7 @@ The second beta of Columnwright.
 
 **New since the first beta**
 
-- **Charts** of your tables, which reports can include too.
+- **Charts** of your tables, and of the results of queries and reports: choose **Chart...** under a result.
 - **Edit a whole row** as a form (Shift+F2), with large boxes for long text and lists to choose links from. The row as text is still on the **Row** menu.
 - **Help → About** says which version you have.
 

@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Columnwright;
 
-/// <summary>Picks a saved report, runs it, and exports what it gave.</summary>
+/// <summary>Picks a saved report, runs it, and charts or exports what it gave.</summary>
 internal sealed class ReportsDialog : Form
 {
     private readonly Func<SQLiteConnection> _openData;
@@ -14,12 +14,18 @@ internal sealed class ReportsDialog : Form
     private readonly TabControl _results = new() { Dock = DockStyle.Fill };
     private readonly Button _csv = new() { Text = "Save Tab as &CSV...", AutoSize = true, MinimumSize = new Size(90, 28) };
     private readonly Button _html = new() { Text = "Save Report as &HTML...", AutoSize = true, MinimumSize = new Size(90, 28) };
+    private readonly Button _chart = new() { AutoSize = true, MinimumSize = new Size(90, 28) };
+    private readonly Func<IWin32Window, SavedReport, string, bool> _save;
     private SavedReport? _report;
+    private bool _loading;
     private ReportRun? _run;
 
     /// <param name="openData">Gives a fresh copy of the data for each run.</param>
-    public ReportsDialog(IReadOnlyList<SavedReport> reports, Func<SQLiteConnection> openData, string exportDirectory)
+    /// <param name="save">Gives a report other SQL; false if that couldn't be done.</param>
+    public ReportsDialog(IReadOnlyList<SavedReport> reports, Func<SQLiteConnection> openData, string exportDirectory,
+        Func<IWin32Window, SavedReport, string, bool> save)
     {
+        _save = save;
         _openData = openData;
         _exportDirectory = exportDirectory;
 
@@ -36,10 +42,12 @@ internal sealed class ReportsDialog : Form
         var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(75, 28) };
         _csv.Click += (_, _) => SaveCsv();
         _html.Click += (_, _) => SaveHtml();
+        _chart.Click += (_, _) => ChooseChart();
+        _results.SelectedIndexChanged += (_, _) => UpdateButtons();
         CancelButton = close;
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        buttons.Controls.AddRange(new Control[] { run, _csv, _html, close });
+        buttons.Controls.AddRange(new Control[] { run, _chart, _csv, _html, close });
 
         var right = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
         right.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
@@ -61,7 +69,10 @@ internal sealed class ReportsDialog : Form
 
         foreach (var report in reports)
             _list.Items.Add(report);
-        _list.SelectedIndexChanged += (_, _) => RunSelected();
+        _list.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_loading) RunSelected();
+        };
         Shown += (_, _) =>
         {
             _list.Focus();
@@ -104,31 +115,8 @@ internal sealed class ReportsDialog : Form
             Cursor.Current = Cursors.Default;
         }
 
-        foreach (var (title, table, chart) in _run.Results)
-        {
-            var grid = new DataGridView
-            {
-                Dock = DockStyle.Fill,
-                ReadOnly = true,
-                AllowUserToAddRows = false,
-                AllowUserToDeleteRows = false,
-                RowHeadersVisible = false,
-                DataSource = table
-            };
-            // a & in a tab's text would be taken as an access key mark
-            Control content = grid;
-            if (chart != null)
-            {
-                // the chart, over the rows it draws
-                var parts = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-                parts.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
-                parts.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-                parts.Controls.Add(new ChartView { Dock = DockStyle.Fill, Data = chart with { Title = string.Empty } }, 0, 0);
-                parts.Controls.Add(grid, 0, 1);
-                content = parts;
-            }
-            _results.TabPages.Add(new TabPage(title.Replace("&", "&&")) { Controls = { content } });
-        }
+        foreach (var result in _run.Results)
+            _results.TabPages.Add(new ResultPage(result.Title, result.Data, result.Statement, result.Chart));
 
         _status.ForeColor = _run.Error == null ? Theme.MutedText : Theme.ErrorText;
         _status.Text = _run.Error ?? string.Join("; ", _run.Results.Select(r => $"{r.Title}: {r.Data.Rows.Count:N0} row(s)"));
@@ -138,6 +126,28 @@ internal sealed class ReportsDialog : Form
     private void UpdateButtons()
     {
         _csv.Enabled = _html.Enabled = _run is { Results.Count: > 0 };
+        var page = _results.SelectedTab as ResultPage;
+        _chart.Enabled = page != null;
+        _chart.Text = page?.Chart == null ? "Char&t..." : "Edit Char&t...";
+    }
+
+    /// <summary>Asks for the chart of the result shown, and writes it in the report.</summary>
+    private void ChooseChart()
+    {
+        if (_report is not { } report || _results.SelectedTab is not ResultPage page) return;
+
+        string? line = ReportCharts.LineOf(Reports.Split(report.Sql)[page.Statement].Sql);
+        if (!ResultChartDialog.Choose(this, page.Title, page.Data, line, out string? chosen)) return;
+        string sql = ReportCharts.Put(report.Sql, page.Statement, chosen);
+        if (!_save(this, report, sql)) return;
+
+        int tab = _results.SelectedIndex;
+        _loading = true;
+        _list.Items[_list.SelectedIndex] = report with { Sql = sql };
+        _loading = false;
+        RunSelected();
+        _results.SelectedIndex = Math.Min(tab, _results.TabPages.Count - 1);
+        if (_run?.Error == null) _status.Text = "Changed the report. Save the file to keep it.";
     }
 
     private void SaveCsv()

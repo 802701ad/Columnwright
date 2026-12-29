@@ -20,8 +20,19 @@ namespace Columnwright
                 return;
             }
 
-            using var dialog = new ReportsDialog(reports, _document.CreateSqlSnapshot, GetInitialDialogDirectory());
+            using var dialog = new ReportsDialog(reports, _document.CreateSqlSnapshot, GetInitialDialogDirectory(), SaveSql);
             dialog.ShowDialog(this);
+
+            bool SaveSql(IWin32Window owner, SavedReport report, string sql)
+            {
+                var model = _document.Tables.First(t => Reports.IsReports(t.Name)).Model;
+                bool saved = false;
+                RunReversibly($"change report \"{report.Name}\"", () => saved = Reports.Replace(model, report, sql));
+                if (!saved)
+                    MessageBox.Show(owner, "A formula works out this report's SQL. Add the chart line to the formula, in the Reports table.",
+                        "Reports", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return saved;
+            }
         }
 
         /// <summary>Saves a query as a report, creating the Reports table if there is none. False if nothing was saved.</summary>

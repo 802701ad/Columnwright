@@ -41,11 +41,8 @@ internal sealed class ChartWindow : Form
     private readonly Label _nameLabel = Caption("name");
     private readonly Button _saveButton = new() { AutoSize = true };
     private readonly Button _deleteButton = new() { Text = "&Delete", AutoSize = true };
-    private readonly ChartView _view = new() { Dock = DockStyle.Fill, AxisTitles = false, Margin = Padding.Empty };
-    // What goes up and what goes across sit where they show: at the side and under the chart. Bars swap them.
-    private readonly FlowLayoutPanel _side = Spot(FlowDirection.TopDown, new Size(170, 0));
-    private readonly FlowLayoutPanel _under = Spot(FlowDirection.LeftToRight, Size.Empty);
-    private readonly Label _sideLabel = Caption(string.Empty), _underLabel = Caption(string.Empty);
+    private readonly ChartFrame _frame = new();
+    private readonly ChartView _view;
     private readonly Label _table = Caption(string.Empty);
     private readonly Button _undo = new() { Text = "&Undo", AutoSize = true, Visible = false };
     private readonly Stack<ChartDefinition> _before = new();  // the chart as it was before each choice
@@ -73,6 +70,7 @@ internal sealed class ChartWindow : Form
     public ChartWindow(Func<GridModel?> find, Func<string> tableName, string name, ChartDefinition chart, bool isNew,
         Func<string?, string, ChartDefinition, bool> save, Action<string> delete, Action<GridModel, int, string> goToRow)
     {
+        _view = _frame.View;
         _find = find;
         _tableName = tableName;
         _save = save;
@@ -110,15 +108,7 @@ internal sealed class ChartWindow : Form
         bottom.Controls.Add(hint, 0, 0);
         bottom.Controls.Add(keep, 1, 0);
 
-        var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = Color.White };
-        frame.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        frame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        frame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        frame.Controls.Add(_side, 0, 0);
-        frame.Controls.Add(_view, 1, 0);
-        frame.Controls.Add(_under, 1, 1);
-        _parts.Panel1.Controls.Add(frame);
+        _parts.Panel1.Controls.Add(_frame);
         _parts.Panel2.Controls.Add(_rows);
         _parts.Panel2.Controls.Add(_rowsLabel);
         // Docking is applied from the last control to the first.
@@ -176,13 +166,7 @@ internal sealed class ChartWindow : Form
         ? _touched
         : _name.Text.Trim() != _savedName || !_chart.Equals(_savedChart);
 
-    private static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(6, 7, 0, 0) };
-
-    private static FlowLayoutPanel Spot(FlowDirection direction, Size least) => new()
-    {
-        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = direction, WrapContents = false,
-        Anchor = AnchorStyles.None, MinimumSize = least, Margin = new Padding(3)
-    };
+    private static Label Caption(string text) => ChartFrame.Caption(text);
 
     private static ComboBox Choice(int width, IReadOnlyList<string>? items = null)
     {
@@ -345,24 +329,6 @@ internal sealed class ChartWindow : Form
         Draw(model);
     }
 
-    /// <summary>Puts each axis's control beside the axis it chooses for.</summary>
-    private void PlaceAxisControls()
-    {
-        bool sideways = _chart.Type == "bar";
-        Control side = sideways ? _x : _y, under = sideways ? _y : _x;
-        // The order goes wherever the names are.
-        var names = sideways ? _side : _under;
-        _sideLabel.Text = sideways ? "down the side" : "up";
-        _underLabel.Text = "across";
-        if (side.Parent == _side && under.Parent == _under) return;
-
-        _side.Controls.Clear();
-        _under.Controls.Clear();
-        _side.Controls.AddRange(new[] { _sideLabel, side });
-        _under.Controls.AddRange(new[] { _underLabel, under });
-        names.Controls.AddRange(new Control[] { _orderLabel, _order });
-    }
-
     /// <summary>The columns, ticked where the chart is filtered by them; each opens a list of its values.</summary>
     private void ShowFilterMenu()
     {
@@ -406,7 +372,7 @@ internal sealed class ChartWindow : Form
         var model = _find();
         bool scatter = _chart.Type == "scatter";
         _y.Text = (_chart.Y.Count == 0 ? "(number of rows)" : string.Join(", ", _chart.Y).Replace("&", "&&")) + "  ▾";
-        PlaceAxisControls();
+        _frame.Place(_chart.Type == "bar", _x, _y, _orderLabel, _order);
         _undo.Visible = _before.Count > 0;
         _filter.Text = _chart.Only.Count == 0 ? "&Filter  ▾" : $"&Filter ({_chart.Only.Count})  ▾";
 

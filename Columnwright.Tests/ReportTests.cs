@@ -11,6 +11,9 @@ internal static class ReportTests
         check("reports: titles", string.Join(",", parts.Select(p => p.Title)), "One,Two");
         check("reports: without dictionary", Reports.WithoutDictionary("-- x\n" + Reports.StarterMarker + "\nSELECT 1;"), "SELECT 1;");
 
+        const string trigger = "CREATE TEMP TRIGGER t AFTER INSERT ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; DELETE FROM b; END";
+        check("reports: a trigger is one statement", string.Join("|", Reports.Split(trigger + "; SELECT 1").Select(p => p.Sql)), trigger + ";|SELECT 1");
+
         var samples = SampleTables.Create();
         var saved = Reports.Read(samples);
         check("reports: samples", saved.Count, 2);
@@ -55,6 +58,12 @@ internal static class ReportTests
         Reports.Store(store, "B", "SELECT 3");
         check("reports: saved rows", store.RowCount, 2);
         check("reports: replaced by name", Reports.Read(new[] { new TableEntry("reports", store) })[0].Sql, "SELECT 2");
+
+        var first = Reports.Read(new[] { new TableEntry("Reports", store) })[0];
+        check("reports: other SQL", Reports.Replace(store, first, "SELECT 4") && store.GetCell(first.Row, 2) == "SELECT 4", true);
+        store.SetCell(first.Row, 2, "=\"SELECT \" & 5");
+        first = Reports.Read(new[] { new TableEntry("Reports", store) })[0];
+        check("reports: a formula is not lost", Reports.Replace(store, first, "SELECT 6"), false);
 
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".sqlite");
         try

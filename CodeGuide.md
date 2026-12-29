@@ -90,6 +90,8 @@ UI/                                other controls of the window
   AiRequestBar.cs                  the request box, Ask AI and Copy Prompt, shared by the AI windows
   ReadingsList.cs                  asks how incoming dates and amounts are written, shared by importing and External Source
   ChartView.cs                     draws a chart, with tips, and clicks on its bars and points
+  ChartFrame.cs                    a chart with the controls for its axes beside them, shared by the chart windows
+  ResultPage.cs                    the tab of one query result: its rows, under its chart if it has one
 
 Dialogs/                           they ask, and the caller applies the answer
   InputDialog.cs                   small prompt with validation
@@ -104,6 +106,7 @@ Dialogs/                           they ask, and the caller applies the answer
   SqlQueryDialog.cs                "Query with SQL"
   ReportsDialog.cs                 running and exporting saved reports
   ChartWindow.cs                   one chart of a table: its settings, the picture, the rows behind a bar
+  ResultChartDialog.cs             the chart of a query's or report's result
   ImportDialog.cs                  which sheet to import, and how its dates and amounts are written
   ExternalSourceDialog.cs          setting up where a table is pulled from
   PullDialog.cs                    progress and results of a pull
@@ -401,6 +404,8 @@ Switching to *Text* commits any cell edit and fills the text box with `GridTomlS
 
 **Reports** (`Data/Sql/Reports.cs`, `ReportsDialog.cs`, `MainForm.Reports.cs`) are the rows of an ordinary table named `Reports`, so they need no storage of their own. `Reports.Split` cuts a script into titled statements and `Reports.Run` runs them in order on a fresh snapshot, with `ATTACH` and `DETACH` refused. **Export for Reporting** is `ValueDatabase.Export`: the same tables written to a file. **This Table as CSV** is `CsvExport.Build`: every row of one table, results only.
 
+A result's chart is stored only as the `-- chart:` line in its statement, which `ReportCharts` reads (`Parse`), writes (`Write`) and puts in a script (`Put`). **Chart...** in Query with SQL and in Reports opens `ResultChartDialog` and applies the line it gives. Both windows run a script statement by statement through `Reports.Split`, so that each result tab knows which statement to put its line above.
+
 ---
 
 ### Run SQL
@@ -586,7 +591,7 @@ git tag v0.1.0-beta.1
 git push origin v0.1.0-beta.1
 ```
 
-GitHub then runs `.github/workflows/release.yml`: it stops if the tag and the version differ or a test fails, and otherwise publishes a release with `Columnwright.exe` and its SHA-256 checksum. A version with a hyphen is marked as a pre-release. The `.exe` contains .NET and the native SQLite library, so nothing needs installing. To build the same thing here:
+GitHub then runs `.github/workflows/release.yml`: it stops if the tag and the version differ or a test fails, and otherwise publishes a release with `Columnwright.exe` and its SHA-256 checksum. A version with a hyphen is marked as a pre-release. If the tag has a release already, because it was moved to another commit and pushed with `--force`, that release gets the new files and text; do this only while nobody has downloaded it. The `.exe` contains .NET and the native SQLite library, so nothing needs installing. To build the same thing here:
 
 ```
 dotnet publish Columnwright/Columnwright.csproj -c Release -r win-x64 -p:DebugType=embedded -o artifacts/release

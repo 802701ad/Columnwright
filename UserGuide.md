@@ -1118,6 +1118,7 @@ There are two ways, and both only **look**: neither changes your tables. `SQL()`
 **Using the window**
 
 - Type SQL in the top box and press **F5** (or Ctrl+Enter, or click **Run**) to run it. You can run several statements at once; each result set gets its own tab (`Result 1`, `Result 2`, ...). The bottom line reports errors or rows affected.
+- **Chart...** draws the result you are looking at; see [Charts in reports](#charts-in-reports).
 - The **Tables** tab shows every table of the snapshot, read-only.
 - When the window opens it runs its starter query straight away, so you immediately see your table names.
 - The editor starts with a **data dictionary** of your tables, columns written as comments, followed by a starter query. It holds no sample values.
@@ -1160,7 +1161,7 @@ SELECT Region, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY R
 
 **Saving the results.** **Save Tab as CSV...** writes the tab you are looking at, for a spreadsheet. **Save Report as HTML...** writes every result to one page that you can print from a browser.
 
-A `-- chart:` line above a statement draws its result; see [Charts](#charts).
+**Charts.** Choose **Chart...** to draw the tab you are looking at over its rows; see [Charts in reports](#charts-in-reports).
 
 The sample tables (**File → New from Samples**) include two reports.
 
@@ -1414,7 +1415,13 @@ In the [Text view](#7-the-text-view) a table's charts are its `[charts]` section
 
 `only` lists, for each filtered column, its name and then the values kept, as the cells hold them. Charts name columns, not cells, so rows you add are included, and renaming a column renames it in the charts.
 
-**In reports**, put a `-- chart:` line above a statement to draw its result over the rows. **Save Report as HTML** includes the picture.
+### Charts in reports
+
+**Choose Chart... under a result**, in **Query with SQL** or in **Reports**. You get a chart at once: the first column across, and the columns of numbers up. Change it as you would a table's chart, then choose **Keep This Chart**. It is drawn over the rows, and **Save Report as HTML** includes the picture. **Edit Chart...** changes it or takes it out.
+
+The rows stay in the order the query gives them, so sort and filter in the SQL, with `ORDER BY` and `WHERE`. When you ask the AI for a query, you can ask for a chart too: *total sales by month as a line chart*.
+
+The chart is kept in the SQL, as a line above the statement. Other programs take it for a comment. You can also type it yourself:
 
 ```sql
 -- Totals by region
@@ -1422,7 +1429,7 @@ In the [Text view](#7-the-text-view) a table's charts are its `[charts]` section
 SELECT Region, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY Region ORDER BY Total DESC;
 ```
 
-The first column goes along the bottom and the columns of numbers after it are the series, in the order the query gives them. To say otherwise: `-- chart: line stacked x=Date y=Amount split=Region` (also `total=average`; quote a name with spaces, `y="Unit price"`).
+What the line leaves out is chosen for you, as above. To say otherwise: `-- chart: line stacked x=Date y=Amount split=Region` (also `total=average`; quote a name with spaces, `y="Unit price"`).
 
 ---
 

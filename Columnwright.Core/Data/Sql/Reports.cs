@@ -3,14 +3,23 @@ using System.Data.SQLite;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Columnwright;
 
 /// <summary>A saved query: one script, whose statements run in order.</summary>
-internal sealed record SavedReport(string Name, string Description, string Sql);
+internal sealed record SavedReport(string Name, string Description, string Sql)
+{
+    /// <summary>Its row in the Reports table.</summary>
+    public int Row { get; init; } = -1;
+}
 
 /// <summary>One result set of a report, with the chart asked for above its statement, if one was.</summary>
-internal sealed record ReportResult(string Title, DataTable Data, ChartData? Chart = null);
+internal sealed record ReportResult(string Title, DataTable Data, ChartData? Chart = null)
+{
+    /// <summary>Which of the statements gave it, as <see cref="Reports.Split"/> counts them.</summary>
+    public int Statement { get; init; }
+}
 
 /// <summary>What a report gave. After an error, <see cref="Results"/> holds what ran before it.</summary>
 internal sealed record ReportRun(IReadOnlyList<ReportResult> Results, string? Error);
@@ -19,7 +28,7 @@ internal sealed record ReportRun(IReadOnlyList<ReportResult> Results, string? Er
 /// Saved reports. They are the rows of an ordinary table called <c>Reports</c> (columns <c>Name</c>, <c>Description</c>
 /// and <c>SQL</c>), shared by the whole file and saved and edited like any other table, as the Library is.
 /// </summary>
-internal static class Reports
+internal static partial class Reports
 {
     public const string TableName = "Reports";
     public const string NameColumn = "Name";
@@ -48,7 +57,7 @@ internal static class Reports
         for (int row = 0; row < model.RowCount; row++)
         {
             var report = new SavedReport(model.GetCell(row, name).Trim(),
-                description < 0 ? string.Empty : model.GetCell(row, description), model.GetCell(row, sql));
+                description < 0 ? string.Empty : model.GetCell(row, description), model.GetCell(row, sql)) { Row = row };
             if (report.Name.Length > 0 && report.Sql.Trim().Length > 0)
                 reports.Add(report);
         }
@@ -71,10 +80,20 @@ internal static class Reports
         if (row < 0)
             row = model.AddRow();
 
-        // A leading = would make the text a formula; doubling it keeps it as written.
-        static string Literal(string text) => text.StartsWith('=') ? "=" + text : text;
         model.SetCell(row, name, Literal(reportName));
         model.SetCell(row, query, Literal(sql));
+    }
+
+    // A leading = would make the text a formula; doubling it keeps it as written.
+    private static string Literal(string text) => text.StartsWith('=') ? "=" + text : text;
+
+    /// <summary>Puts other SQL in the row of a report. False if its SQL is worked out by a formula, which would be lost.</summary>
+    public static bool Replace(GridModel model, SavedReport report, string sql)
+    {
+        int query = FindColumn(model, SqlColumn);
+        if (model.GetSource(report.Row, query) != Literal(report.Sql)) return false;
+        model.SetCell(report.Row, query, Literal(sql));
+        return true;
     }
 
     /// <summary>An empty table for reports.</summary>
@@ -94,21 +113,34 @@ internal static class Reports
         return (marker < 0 ? text : text[(marker + StarterMarker.Length)..]).Trim();
     }
 
+    [GeneratedRegex(@"\GCREATE\s+(TEMP(ORARY)?\s+)?TRIGGER\b", RegexOptions.IgnoreCase)]
+    private static partial Regex TriggerStart();
+
+    // nothing but END, and perhaps comments, since the last semicolon
+    [GeneratedRegex(@"^(\s|--[^\n]*\n|/\*.*?\*/)*END(\s|--[^\n]*\n|/\*.*?\*/)*$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex TriggerEnd();
+
     /// <summary>
     /// Splits a script at its semicolons (not those in quotes or comments). A statement's title is the last comment on a
-    /// line of its own before it.
+    /// line of its own before it, and Start is where its text begins in the script.
     /// </summary>
-    public static IReadOnlyList<(string? Title, string Sql)> Split(string script)
+    public static IReadOnlyList<(string? Title, string Sql, int Start)> Split(string script)
     {
-        var statements = new List<(string?, string)>();
+        var statements = new List<(string?, string, int)>();
         int start = 0;
         string? title = null;
         bool hasCode = false, lineIsBlank = true;
+        int part = -1; // in a trigger, which has semicolons of its own: where the statement inside it begins
 
         void End(int end)
         {
-            if (hasCode) statements.Add((title, script[start..end].Trim()));
+            if (hasCode)
+            {
+                string text = script[start..end].TrimStart();
+                statements.Add((title, text.TrimEnd(), end - text.Length));
+            }
             start = end;
+            part = -1;
             title = null;
             hasCode = false;
         }
@@ -138,10 +170,12 @@ internal static class Reports
             }
             else if (c == ';')
             {
-                End(i + 1);
+                if (part >= 0 && !TriggerEnd().IsMatch(script[part..i])) part = i + 1;
+                else End(i + 1);
             }
             else
             {
+                if (!hasCode && TriggerStart().IsMatch(script, i)) part = i;
                 hasCode = true;
                 char close = c == '[' ? ']' : c is '\'' or '"' or '`' ? c : '\0';
                 if (close == '\0') continue;
@@ -164,8 +198,10 @@ internal static class Reports
         SqliteRules.RefuseOtherFiles(connection);
 
         var results = new List<ReportResult>();
-        foreach (var (title, sql) in Split(script))
+        int statement = -1;
+        foreach (var (title, sql, _) in Split(script))
         {
+            statement++;
             try
             {
                 string? chart = ReportCharts.LineOf(sql);
@@ -178,7 +214,7 @@ internal static class Reports
                     {
                         string name = title ?? $"Result {results.Count + 1}";
                         var data = ReadResult(reader);
-                        results.Add(new ReportResult(name, data, chart == null ? null : ReportCharts.Build(name, chart, data)));
+                        results.Add(new ReportResult(name, data, chart == null ? null : ReportCharts.Build(name, chart, data)) { Statement = statement });
                     }
                 }
                 while (reader.NextResult());
@@ -191,7 +227,8 @@ internal static class Reports
         return new ReportRun(results, null);
     }
 
-    private static DataTable ReadResult(SQLiteDataReader reader)
+    /// <summary>The rows of the result a reader is at, with a name of its own for each column.</summary>
+    public static DataTable ReadResult(SQLiteDataReader reader)
     {
         var table = new DataTable { Locale = CultureInfo.InvariantCulture };
         for (int column = 0; column < reader.FieldCount; column++)

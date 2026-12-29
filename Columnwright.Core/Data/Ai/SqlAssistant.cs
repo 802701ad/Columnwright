@@ -12,6 +12,10 @@ internal static class SqlAssistant
     private const string Instructions =
         "You write SQLite queries. Reply with one SQLite SELECT statement answering the question, and nothing else. " +
         "Use only the tables and columns in the data dictionary, and double-quote every identifier. " +
+        "Only if the question asks for a chart, put one line above the statement such as " +
+        "-- chart: line x=Month y=Total split=\"Sales region\" " +
+        "(the type is column, bar, line or scatter; stacked may follow it; x, y and split name columns of the result, y one or " +
+        "more separated by commas, and split is optional and needs a single y), and order the rows as the chart should show them. " +
         "If the question can't be answered from them, reply with only a SQL comment saying why.";
 
     /// <summary>Cancelling <paramref name="cancel"/> throws; every other failure is reported in the answer.</summary>

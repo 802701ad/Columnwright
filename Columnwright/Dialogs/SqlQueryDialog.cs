@@ -11,6 +11,8 @@ internal sealed class SqlQueryDialog : Form
     private readonly TextBox _sqlEditor;
     private readonly TabControl _results;
     private readonly Label _status;
+    private readonly Button _chart = new() { AutoSize = true, MinimumSize = new Size(90, 28) };
+    private string _ran = string.Empty; // the text whose results are shown
     private readonly Font _sqlFont = Theme.CreateMonoFont();
 
     private const string StarterQuery = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;";
@@ -60,6 +62,9 @@ internal sealed class SqlQueryDialog : Form
             MinimumSize = new Size(90, 28)
         };
         executeButton.Click += (_, _) => ExecuteSql();
+        _chart.Click += (_, _) => ChooseChart();
+        _results.SelectedIndexChanged += (_, _) => UpdateChartButton();
+        UpdateChartButton();
 
         var saveButton = new Button
         {
@@ -89,7 +94,7 @@ internal sealed class SqlQueryDialog : Form
         var commandBar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 4,
+            ColumnCount = 5,
             RowCount = 1,
             Padding = new Padding(0, 4, 0, 0)
         };
@@ -99,8 +104,10 @@ internal sealed class SqlQueryDialog : Form
         commandBar.Controls.Add(executeButton, 0, 0);
         commandBar.Controls.Add(_status, 1, 0);
         commandBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        commandBar.Controls.Add(saveButton, 2, 0);
-        commandBar.Controls.Add(closeButton, 3, 0);
+        commandBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        commandBar.Controls.Add(_chart, 2, 0);
+        commandBar.Controls.Add(saveButton, 3, 0);
+        commandBar.Controls.Add(closeButton, 4, 0);
 
         var layout = new TableLayoutPanel
         {
@@ -130,6 +137,7 @@ internal sealed class SqlQueryDialog : Form
             _sqlEditor.Focus();
             _sqlEditor.SelectAll();
             ExecuteSql();
+            _results.SelectedIndex = 0; // the tables, to begin with
         };
         FormClosed += (_, _) => _asking?.Cancel();
         Disposed += (_, _) => _sqlFont.Dispose();
@@ -151,60 +159,38 @@ internal sealed class SqlQueryDialog : Form
         if (Regex.IsMatch(_sqlEditor.Text, "^```", RegexOptions.Multiline))
             PutQuery(SqlAssistant.ExtractSql(Reports.WithoutDictionary(_sqlEditor.Text)));
 
-        string sql = _sqlEditor.Text.Trim();
-        if (sql.Length == 0)
+        if (string.IsNullOrWhiteSpace(_sqlEditor.Text))
         {
             _status.Text = "Enter a SQL statement to run.";
-            _status.ForeColor = Color.FromArgb(185, 35, 35);
+            _status.ForeColor = Theme.ErrorText;
             return;
         }
 
+        int shown = Math.Max(1, _results.SelectedIndex);
         ClearResults();
+        _ran = _sqlEditor.Text;
         try
         {
-            using var command = _connection.CreateCommand();
-            command.CommandText = sql;
-            using var reader = command.ExecuteReader();
-
-            int resultCount = 0;
-            do
+            int resultCount = 0, affected = -1, statement = -1;
+            foreach (var (_, sql, _) in Reports.Split(_ran))
             {
-                if (reader.FieldCount == 0) continue;
-
-                var table = new DataTable();
-                for (int column = 0; column < reader.FieldCount; column++)
+                statement++;
+                string? line = ReportCharts.LineOf(sql);
+                using var command = _connection.CreateCommand();
+                command.CommandText = sql;
+                using var reader = command.ExecuteReader();
+                do
                 {
-                    string name = reader.GetName(column);
-                    if (string.IsNullOrEmpty(name)) name = $"Column {column + 1}";
-                    string uniqueName = name;
-                    int suffix = 2;
-                    while (table.Columns.Contains(uniqueName))
-                        uniqueName = $"{name} ({suffix++})";
-                    table.Columns.Add(uniqueName, typeof(object));
+                    if (reader.FieldCount == 0) continue;
+                    string title = $"Result {++resultCount}";
+                    var data = Reports.ReadResult(reader);
+                    _results.TabPages.Add(new ResultPage(title, data, statement,
+                        line == null ? null : ReportCharts.Build(title, line, data)));
                 }
-
-                while (reader.Read())
-                {
-                    var values = new object[reader.FieldCount];
-                    reader.GetValues(values);
-                    table.Rows.Add(values);
-                }
-
-                var grid = new DataGridView
-                {
-                    Dock = DockStyle.Fill,
-                    ReadOnly = true,
-                    AllowUserToAddRows = false,
-                    AllowUserToDeleteRows = false,
-                    AutoGenerateColumns = true,
-                    RowHeadersVisible = false,
-                    DataSource = table
-                };
-                _results.TabPages.Add(new TabPage($"Result {++resultCount}") { Controls = { grid } });
+                while (reader.NextResult());
+                if (reader.RecordsAffected >= 0) affected = Math.Max(affected, 0) + reader.RecordsAffected;
             }
-            while (reader.NextResult());
 
-            int affected = reader.RecordsAffected;
             _status.ForeColor = Theme.MutedText;
             _status.Text = resultCount == 0
                 ? affected >= 0 ? $"Executed successfully; {affected:N0} row(s) affected." : "Executed successfully."
@@ -214,9 +200,53 @@ internal sealed class SqlQueryDialog : Form
         }
         catch (SQLiteException ex)
         {
-            _status.ForeColor = Color.FromArgb(185, 35, 35);
+            _status.ForeColor = Theme.ErrorText;
             _status.Text = $"SQL error: {ex.Message}";
         }
+        _results.SelectedIndex = Math.Min(shown, _results.TabPages.Count - 1);
+        UpdateChartButton();
+    }
+
+    private void UpdateChartButton()
+    {
+        var page = _results.SelectedTab as ResultPage;
+        _chart.Enabled = page != null;
+        _chart.Text = page?.Chart == null ? "Char&t..." : "Edit Char&t...";
+    }
+
+    /// <summary>Asks for the chart of the result shown, and writes it above the statement that gave it.</summary>
+    private void ChooseChart()
+    {
+        if (_results.SelectedTab is not ResultPage page) return;
+        _status.ForeColor = Theme.MutedText;
+        if (_sqlEditor.Text != _ran)
+        {
+            _status.Text = "The SQL has changed since it ran. Press F5 first.";
+            return;
+        }
+
+        string? line = ReportCharts.LineOf(Reports.Split(_ran)[page.Statement].Sql);
+        if (!ResultChartDialog.Choose(this, page.Title, page.Data, line, out string? chosen)) return;
+
+        ChangeText(ReportCharts.Put(_ran, page.Statement, chosen));
+        _ran = _sqlEditor.Text;
+        page.Chart = chosen == null ? null : ReportCharts.Build(page.Title, chosen, page.Data);
+        _status.Text = chosen == null ? "Took out the chart line." : "Added the chart to the SQL. Save as Report keeps it.";
+        UpdateChartButton();
+    }
+
+    // Replaces only what differs, as typing would, so that Ctrl+Z takes it back.
+    private void ChangeText(string text)
+    {
+        string old = _sqlEditor.Text;
+        int same = 0, least = Math.Min(old.Length, text.Length);
+        while (same < least && old[same] == text[same]) same++;
+        int after = 0;
+        while (after < least - same && old[^(after + 1)] == text[^(after + 1)]) after++;
+
+        _sqlEditor.Select(same, old.Length - same - after);
+        _sqlEditor.Paste(text[same..^after]);
+        _sqlEditor.ScrollToCaret();
     }
 
     // The editor starts out holding a data dictionary written as "--" comments, followed by a

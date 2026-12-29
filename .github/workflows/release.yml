@@ -40,5 +40,14 @@ jobs:
           "$hash  Columnwright.exe" | Set-Content out/Columnwright.exe.sha256
           $options = @('--title', "Columnwright $($env:GITHUB_REF_NAME.TrimStart('v'))", '--notes-file', 'ReleaseNotes.md', '--verify-tag')
           if ($env:GITHUB_REF_NAME.Contains('-')) { $options += '--prerelease' }
-          gh release create $env:GITHUB_REF_NAME out/Columnwright.exe out/Columnwright.exe.sha256 @options
+          # A tag that was moved to another commit has a release already, which gets the new program and text.
+          $existing = gh release list --limit 1000 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($existing -contains $env:GITHUB_REF_NAME) {
+            gh release upload $env:GITHUB_REF_NAME out/Columnwright.exe out/Columnwright.exe.sha256 --clobber
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            gh release edit $env:GITHUB_REF_NAME @options
+          } else {
+            gh release create $env:GITHUB_REF_NAME out/Columnwright.exe out/Columnwright.exe.sha256 @options
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

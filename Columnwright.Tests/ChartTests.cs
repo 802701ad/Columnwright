@@ -149,6 +149,30 @@ internal static class ChartTests
         check("chart: report mistake is said", run.Results[0].Chart!.Problem?.Contains("pie"), true);
         check("chart: none unless asked", Reports.Run(snapshot, "SELECT 1").Results[0].Chart, null);
 
+        // chart lines, written and put in a script
+        var odd = new ChartDefinition { Type = "bar", Stacked = true, X = "Unit price", Y = new[] { "a \"b\"", "c,d", "Qty" }, Total = "average" };
+        string written = ReportCharts.Write(odd);
+        check("chart line: written", written, "bar stacked x=\"Unit price\" y=\"a \"\"b\"\"\",\"c,d\",Qty total=average");
+        check("chart line: read back", ReportCharts.Parse(written).Chart, odd);
+        check("chart line: an empty name is no name", ReportCharts.Parse("line y=\"\"").Problem != null, true);
+
+        const string two = "-- One\r\nSELECT 1;\r\n\r\n-- Two\r\n  SELECT 2;";
+        string both = ReportCharts.Put(ReportCharts.Put(two, 1, "line"), 0, "bar");
+        check("chart line: added", both, "-- One\r\n-- chart: bar\r\nSELECT 1;\r\n\r\n-- Two\r\n-- chart: line\r\n  SELECT 2;");
+        check("chart line: replaced", ReportCharts.Put(both, 1, "column"), both.Replace("line", "column"));
+        check("chart line: taken out", ReportCharts.Put(ReportCharts.Put(both, 0, null), 1, null), two);
+        check("chart line: keeps the titles", string.Join(",", Reports.Split(both).Select(s => s.Title)), "One,Two");
+        check("chart line: bare", ReportCharts.Put("SELECT 1", 0, "bar"), "-- chart: bar\r\nSELECT 1");
+        check("chart line: after another on its line", ReportCharts.Put("SELECT 1; SELECT 2", 1, "bar"), "SELECT 1; \r\n-- chart: bar\r\nSELECT 2");
+        check("chart line: after a remark on that line", ReportCharts.Put("SELECT 1; -- one\nSELECT 2", 1, "bar"), "SELECT 1; -- one\n-- chart: bar\nSELECT 2");
+        foreach (string script in new[] { both, "SELECT 1; SELECT 2", "SELECT 1; -- one\nSELECT 2", "SELECT 1; -- chart: bar\nSELECT 2" })
+            check($"chart line: found again in {script}", ReportCharts.LineOf(Reports.Split(ReportCharts.Put(script, 1, "scatter x=a"))[1].Sql), "scatter x=a");
+
+        ChartDefinition Suggest(string sql) => ReportCharts.Suggest(Reports.Run(snapshot, sql).Results[0].Data);
+        check("chart line: suggested", ReportCharts.Write(Suggest("SELECT Area, SUM(Total) AS Total FROM T GROUP BY Area")), "column x=Area y=Total");
+        check("chart line: dates make a line", Suggest("SELECT Date, Total FROM T WHERE Date <> ''").Type, "line");
+        check("chart line: no numbers, so rows", ReportCharts.Write(Suggest("SELECT Area FROM T")), "column x=Area total=count");
+
         // samples
         foreach (var (name, sample) in SampleTables.Create())
             foreach (var (title, definition) in sample.ChartDefinitions)
