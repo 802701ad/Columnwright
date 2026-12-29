@@ -78,7 +78,8 @@ namespace Columnwright
                 Item("Insert Row &Below", InsertRowBelow, "Ctrl+Enter", OnRow),
                 Item("Add Row at &End", AddRowAtEnd, enabled: InGrid),
                 new ToolStripSeparator(),
-                Item("Edit Row as &Text...", EditRowAsText, "Shift+F2", OnRow),
+                Item("Edit Ro&w...", EditRow, "Shift+F2", OnRow),
+                Item("Edit Row as &Text...", EditRowAsText, enabled: OnRow),
                 Item("&New Row as Text...", NewRowAsText, enabled: InGrid),
                 new ToolStripSeparator(),
                 deleteRows);

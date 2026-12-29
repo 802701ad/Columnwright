@@ -44,6 +44,10 @@ Code: `UI/FormulaBar.cs`, `GridEditor.Bar.cs`. The formula bar is a second view 
 
 Code: `CellTextDialog`, `MainForm.EditCellInWindow`. Opening a window takes the focus, which would commit the edit, so `SetEditAside` keeps it as a `Draft` first. OK goes through `SetCurrentCell`, like typing; Cancel goes on with the draft (`ResumeEdit`).
 
+#### A row in a window
+
+Code: `RowDialog`, `MainForm.EditRow`, `TableGridSource.EditRow`. The dialog hands back only the cells that were changed. Each is entered as `Write` enters a typed one (dates, names in link columns, changes to the other end of a link), and the steps are `Chained`, so that one Ctrl+Z takes back the row. `GridModel.HoldsLongText` decides which columns get a large box.
+
 #### Source cells
 
 The cells that the selected formula reads in other rows are outlined (`GridModel.SourcesOf`). The rows come from the vectors the results came from (`AnalyticVector.SourceOf`), so the outline can't disagree with the value. This, the "Calculated by / Shown by" of the order bar and the blue row numbers exist because the grid may show the rows in another order than formulas go through them.

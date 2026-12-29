@@ -139,7 +139,7 @@ public partial class GridEditor : Control
     /// <summary>A row was inserted or deleted, directly or by undo / redo. (Cell changes are reported by the source.)</summary>
     public event EventHandler? RowsChanged;
 
-    /// <summary>Shift+F2: the user wants to edit the current row as text.</summary>
+    /// <summary>Shift+F2: the user wants to edit the whole current row.</summary>
     public event EventHandler? EditRowRequested;
 
     /// <summary>Asks for the current cell, or the edit in progress, to be shown in a window of its own.</summary>

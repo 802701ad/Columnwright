@@ -59,6 +59,13 @@ internal sealed class TableGrid : GridEditor
     /// <summary>Goes to a row that a link cell lists.</summary>
     public void Follow(LinkItem item) => Follow(TableGridSource.ChipOf(item));
 
+    /// <inheritdoc cref="TableGridSource.EditRow"/>
+    public bool EditRow(int row, IReadOnlyList<(int Column, string Text)> cells)
+    {
+        CommitEdit();
+        return _tables.EditRow(row, cells);
+    }
+
     /// <summary>Gives up what the current cell holds of its own, so that it follows its column's formula again.</summary>
     public void UseColumnFormula()
     {

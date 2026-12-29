@@ -64,6 +64,19 @@ namespace Columnwright
             UpdateStatus();
         }
 
+        /// <summary>Edits the current row as a form. Cancel changes nothing.</summary>
+        private void EditRow()
+        {
+            if (!TryCommitAndGetActiveModel(out var model) || model.RowCount == 0 || model.ColumnCount == 0) return;
+
+            int row = _grid.CurrentRow;
+            using var dialog = new RowDialog(model, row, _grid.CurrentColumn);
+            bool accepted = dialog.ShowDialog(this) == DialogResult.OK;
+            FocusActiveView();
+            if (accepted) _grid.EditRow(row, dialog.Changes);
+            UpdateStatus();
+        }
+
         private void EditRowAsText()
         {
             if (!TryCommitAndGetActiveModel(out var model) || model.RowCount == 0 || model.ColumnCount == 0) return;
@@ -126,8 +139,9 @@ namespace Columnwright
                     { ShortcutKeyDisplayString = "Ctrl+Shift+Enter" });
                 items.Add(new ToolStripMenuItem("Insert Row Below", null, (_, _) => InsertRowBelow())
                     { ShortcutKeyDisplayString = "Ctrl+Enter" });
-                items.Add(new ToolStripMenuItem("Edit Row as Text...", null, (_, _) => EditRowAsText())
+                items.Add(new ToolStripMenuItem("Edit Row...", null, (_, _) => EditRow())
                     { ShortcutKeyDisplayString = "Shift+F2" });
+                items.Add(new ToolStripMenuItem("Edit Row as Text...", null, (_, _) => EditRowAsText()));
                 items.Add(new ToolStripMenuItem(DeleteRowsText("Delete Row", "Delete {0} Rows"), null, (_, _) => DeleteRow())
                     { ShortcutKeyDisplayString = "Ctrl+-" });
             }

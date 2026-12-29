@@ -265,8 +265,30 @@ internal sealed partial class TableGridSource
         return new GridUndo(step.Row, step.Column, area, taken.RowsChanged, taken.OthersInPlace);
     }
 
+    /// <summary>
+    /// Enters several cells of one row, each as <see cref="Write"/> would, and as one step to undo. What a link cell
+    /// is to list is given as IDs separated by commas.
+    /// </summary>
+    /// <returns>True if that changed anything.</returns>
+    public bool EditRow(int row, IReadOnlyList<(int Column, string Text)> cells)
+    {
+        if (row < 0 || row >= _model.RowCount) return false;
+
+        _together = 0;
+        try
+        {
+            foreach (var (column, text) in cells)
+                Write(row, column, EditBuffer.Clean(text));
+            return _together > 0;
+        }
+        finally { _together = -1; }
+    }
+
+    private int _together = -1; // how many steps EditRow has recorded so far; -1 = it isn't at work
+
     private void Record(EditStep step)
     {
+        if (_together >= 0 && _together++ > 0) step = step with { Chained = true };
         _history.Record(step);
         Recorded?.Invoke();
     }

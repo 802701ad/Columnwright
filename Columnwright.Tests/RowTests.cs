@@ -1,4 +1,4 @@
-namespace Columnwright;
+﻿namespace Columnwright;
 
 /// <summary>Inserting rows, and a row written as text.</summary>
 internal static class RowTests
@@ -12,6 +12,25 @@ internal static class RowTests
         NewValues();
         AsText();
         Filling();
+        Editing();
+    }
+
+    private static void Editing()
+    {
+        var source = new TableGridSource();
+        source.Model = Sheet(new[] { "Qty", "Net", "Note" },
+            new[] { "1", "=Qty * 2", "short" }, new[] { "2", "", "one\ntwo" });
+        var m = source.Model;
+        Check("row: long text is found in any row", m.HoldsLongText(2), true);
+        Check("row: formulas and short text are not long", m.HoldsLongText(0) || m.HoldsLongText(1), false);
+
+        Check("row: edited", source.EditRow(0, new[] { (0, "5"), (2, "a\r\nb") }), true);
+        Check("row: cells entered", $"{m.GetCell(0, 0)},{m.GetCell(0, 1)},{m.GetSource(0, 2)}", "5,10,a\nb");
+        source.Undo();
+        Check("row: one undo takes back all", $"{m.GetSource(0, 0)},{m.GetSource(0, 2)}", "1,short");
+        source.Redo();
+        Check("row: one redo does it again", $"{m.GetSource(0, 0)},{m.GetSource(0, 2)}", "5,a\nb");
+        Check("row: nothing changed", source.EditRow(0, new[] { (0, "5") }), false);
     }
 
     private static void Filling()

@@ -62,7 +62,7 @@ MainForm/                          the window; one class in many files
   MainForm.Recovery.cs             a copy of the unsaved work, in case the program stops, and offering it
   MainForm.Foreign.cs              warnings about databases that Columnwright didn't create
   MainForm.Undo.cs                 undo of whatever the grid can't take back: columns, tables, formulas
-  MainForm.Rows.cs                 adding rows, a row as text, a cell in a window
+  MainForm.Rows.cs                 adding rows, a row as a form or text, a cell in a window
   MainForm.View.cs                 sorting and filtering
   MainForm.Find.cs                 Ctrl+F and Ctrl+H in both views
   MainForm.Order.cs                the order bar: choosing a table's order, asking for it, arranging before a save
@@ -99,6 +99,7 @@ Dialogs/                           they ask, and the caller applies the answer
   MakeTableDialog.cs               making a linked table from a column
   DefinitionDialog.cs              the name and formula of a value, function or validation
   CellTextDialog.cs                one cell in a window, for a long text or formula
+  RowDialog.cs                     one row as a form
   RowTextDialog.cs                 one row as text
   SqlQueryDialog.cs                "Query with SQL"
   ReportsDialog.cs                 running and exporting saved reports

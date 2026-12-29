@@ -166,7 +166,7 @@ namespace Columnwright
             _grid.RenameColumn = RenameColumn;
             _grid.RowsChanged += OnGridRowsChanged;
             _grid.GoToRequested += GoToRow;
-            _grid.EditRowRequested += (_, _) => EditRowAsText();
+            _grid.EditRowRequested += (_, _) => EditRow();
             _grid.EditInWindowRequested += EditCellInWindow;
             _grid.Notice += message => _hint.Text = message;
             InitializeUndo();

@@ -152,7 +152,7 @@ public partial class GridEditor
 
         switch (e.KeyCode)
         {
-            // Shift+F2 finishes the edit and opens the whole row as text.
+            // Shift+F2 finishes the edit and opens the whole row.
             case Keys.F2 when shift:
                 CommitEdit();
                 EditRowRequested?.Invoke(this, EventArgs.Empty);

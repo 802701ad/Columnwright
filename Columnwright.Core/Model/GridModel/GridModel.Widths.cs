@@ -3,6 +3,13 @@ namespace Columnwright;
 // How wide the columns are, in characters: as chosen, or else fitted to what they hold.
 public sealed partial class GridModel
 {
+    /// <summary>Text with more than one line, or too long to read in a box of one line.</summary>
+    internal static bool IsLongText(string text) => text.Length > 60 || text.AsSpan().IndexOfAny('\r', '\n') >= 0;
+
+    /// <summary>Whether any row has long text typed in the column. Formulas don't count.</summary>
+    internal bool HoldsLongText(int column) =>
+        _rows.Any(row => IsLongText(row[column]) && !FormulaSyntax.IsFormula(row[column]));
+
     private const int MinFittedWidth = 8;
     private const int MaxFittedWidth = 40;   // wider than the 36 characters of an ID
     private const int FittedRows = 1000;     // how many of the first rows a column is fitted to

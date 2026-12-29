@@ -373,13 +373,20 @@ If the change was in another table, Columnwright goes there to show you. Changes
 | Insert a row below the current one | **Ctrl+Enter** |
 | Insert a row above the current one | **Ctrl+Shift+Enter** |
 | Add a row (it goes to its [place](#the-order-of-the-rows) when you leave it) | **Tab** from the last cell of the last row, or **Row → Add Row at End** |
-| Edit the current row as text | **Shift+F2**, or **Row → Edit Row as Text...** |
+| Edit the whole current row | **Shift+F2**, or **Row → Edit Row...** |
+| Edit the current row as text | **Row → Edit Row as Text...** |
 | Write a new row as text | **Row → New Row as Text...** (inserted below the current row) |
 | Delete the current row, or all the selected ones | **Ctrl+-**, or **Row → Delete Row** |
 
 The same commands are on the right-click menu of a cell or a row number. **Ctrl+Z** takes an added row out again, or brings a deleted one back.
 
 A new row starts blank. Columns with a [column formula](#column-formulas-and-default-values) calculate it as soon as you type something in it, and default values are filled in at the same moment. (In a column without either, a formula that other rows share with the current row is copied to the new one.)
+
+**Editing a whole row** opens a window with a box for each column. A column that holds long text or text of several lines in any row gets a large box. A link column gets a list to choose from, or boxes to check if it takes several rows. Formulas are shown as typed; point at one to see its result. The `ID` can't be changed.
+
+- **Ctrl+F2** opens the box you are in as a [larger window](#writing-a-long-text).
+- **Shift+Enter** starts a new line. **Enter** does too in a large box, and in a small one goes to the next box.
+- **Ctrl+Enter** or **OK** applies the changes, and **Esc** or **Cancel** discards them. One **Ctrl+Z** undoes the whole row.
 
 **Editing a row as text** is handy for long formulas, cells of several lines and wide tables. The dialog shows one `column = value` entry per cell, written as in the [Text view](#7-the-text-view). Press **Ctrl+Enter** to apply, or **Esc** to cancel. Removing a line clears that cell (the `ID` is kept). One Ctrl+Z undoes the whole change.
 
@@ -509,7 +516,7 @@ When you set up a link, **Also list them on ...** (ticked by default) adds a col
 
 For a link within one table that reads the same in both directions, such as friends or colleagues, tick **Same at both ends**. Adding Bob to Ann's friends shows Ann in Bob's, and removing it from either removes it from both. Nobody can be listed as their own friend.
 
-The friendship is recorded on one of the two rows. So the Text view, the row text editor (Shift+F2) and a saved .clrz file show it once, while formulas and the grid see it on both.
+The friendship is recorded on one of the two rows. So the Text view, the row text editor and a saved .clrz file show it once, while formulas and the grid see it on both.
 
 #### Keeping links intact
 
