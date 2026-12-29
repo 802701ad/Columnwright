@@ -72,6 +72,7 @@ MainForm/                          the window; one class in many files
   MainForm.Relational.cs           pasting and importing tables, a column into a linked table, summaries of linked rows
   MainForm.External.cs             pulling tables from a file or URL
   MainForm.Reports.cs              saved reports, and the export for other report writers
+  MainForm.Charts.cs               charts of tables: new, open, save, delete, and going to a row
   MainForm.Ai.cs                   the AI wizard, and applying its edits
 
 Grid/
@@ -88,6 +89,7 @@ UI/                                other controls of the window
   HintLabel.cs                     the hint in the status bar
   AiRequestBar.cs                  the request box, Ask AI and Copy Prompt, shared by the AI windows
   ReadingsList.cs                  asks how incoming dates and amounts are written, shared by importing and External Source
+  ChartView.cs                     draws a chart, with tips, and clicks on its bars and points
 
 Dialogs/                           they ask, and the caller applies the answer
   InputDialog.cs                   small prompt with validation
@@ -100,6 +102,7 @@ Dialogs/                           they ask, and the caller applies the answer
   RowTextDialog.cs                 one row as text
   SqlQueryDialog.cs                "Query with SQL"
   ReportsDialog.cs                 running and exporting saved reports
+  ChartWindow.cs                   one chart of a table: its settings, the picture, the rows behind a bar
   ImportDialog.cs                  which sheet to import, and how its dates and amounts are written
   ExternalSourceDialog.cs          setting up where a table is pulled from
   PullDialog.cs                    progress and results of a pull
@@ -136,6 +139,7 @@ Model/                             no UI, no storage
     GridModel.Extract.cs           turning a column into a linked table
     GridModel.External.cs          what a pulled table needs of the model
     GridModel.Sql.cs               whether anything here calls SQL()
+    GridModel.Charts.cs            a table's charts: keeping them, their numbers, and suggesting one
   GridColumn.cs                    record: header, format, formula, default, chosen width
   ColumnFormat.cs                  how a column is shown, and how typed dates are read
   ColumnReading.cs                 how incoming dates and amounts are written: guessing it, and converting them
@@ -153,6 +157,11 @@ Model/                             no UI, no storage
   TOMLHeredoc.cs                   the escape-free TOML value syntax (class HeredocToml)
   CellChangedEventArgs.cs          event data
   StructureChangedEventArgs.cs     event data
+  Charts/                          charts, apart from any screen
+    ChartDefinition.cs             record: what a chart draws
+    ChartData.cs                   rows -> categories and series: totals, dates, sorting, "Other"
+    ChartLayout.cs                 data -> rectangles, lines, dots and text
+    ChartSvg.cs                    the same shapes as SVG, for reports
 
 Grid/                              a table as the data of the grid
   TableGridSource.cs               what cells look like, and writing them
@@ -181,6 +190,7 @@ Data/                              reading and writing
     ValueDatabase.cs               writes what the tables show into a database
     SqlExecution.cs                answers the SQL() queries, step by step
     Reports.cs                     saved queries: running them, and CSV and HTML of the results
+    ReportCharts.cs                the "-- chart:" line of a report
     DataDictionary.cs              tables and columns as SQL comments
     SqliteRules.cs                 quoting names, and connections that may only read
   External/                        data from elsewhere

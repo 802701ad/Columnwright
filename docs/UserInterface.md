@@ -107,6 +107,7 @@ An owner-drawn, Excel-style tab strip: select, add (`+`), inline rename (double-
 ### Dialogs
 
 * `InputDialog.ShowPrompt(owner, title, prompt, initial, validate)` – a prompt with a validation callback that shows the message inline.
+* `ChartWindow` (modeless; `MainForm.Charts.cs` opens it) - one chart of a table. It holds the chart being chosen and saves it only when asked, through `RunReversibly`. A timer finds the table again by model or name, since undo and the Text view replace models, and redraws when `ShownStamp` or the saved charts change. `ChartView` draws the shapes `ChartLayout` makes; `ChartSvg` writes the same ones into reports.
 * `SqlQueryDialog` – editor, run button, a results `TabControl`, and a *Tables* tab. Its starter text is a **data dictionary** of the snapshot (tables and columns; `Data/Sql/DataDictionary.cs`) written as SQL comments. The rows above the editor (`AiRequestBar`) ask `SqlAssistant` for a query or copy the prompt.
 
 ### `Theme`

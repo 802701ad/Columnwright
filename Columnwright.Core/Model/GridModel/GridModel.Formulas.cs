@@ -1,7 +1,7 @@
 namespace Columnwright;
 
 /// <summary>Where a table can hold a formula.</summary>
-internal enum FormulaPlace { Cell, ColumnFormula, ColumnDefault, Value, Validation, Function }
+internal enum FormulaPlace { Cell, ColumnFormula, ColumnDefault, Value, Validation, Function, Chart }
 
 /// <summary>One formula of a table, and where it is.</summary>
 /// <param name="Index">The row of a cell, or the position in the list of values, validations or functions.</param>
@@ -9,8 +9,8 @@ internal enum FormulaPlace { Cell, ColumnFormula, ColumnDefault, Value, Validati
 /// <param name="Text">The formula as written. For a function, its whole definition.</param>
 internal readonly record struct FormulaSite(FormulaPlace Place, int Index, int Column, string Text)
 {
-    /// <summary>The text to parse: values and validations may be written without the '='.</summary>
-    public string Formula => Place is FormulaPlace.Value or FormulaPlace.Validation ? GridModel.AsFormula(Text) : Text;
+    /// <summary>The text to parse: values, validations and chart conditions may be written without the '='.</summary>
+    public string Formula => Place is FormulaPlace.Value or FormulaPlace.Validation or FormulaPlace.Chart ? GridModel.AsFormula(Text) : Text;
 
     /// <summary>What to store for a changed <see cref="Formula"/>: without the '=' if it was written without.</summary>
     public string Written(string changed) => Formula == Text ? changed : changed[1..];
@@ -20,9 +20,9 @@ internal readonly record struct FormulaSite(FormulaPlace Place, int Index, int C
 /// <param name="Cells">Cells with such a formula, their own or their column's.</param>
 /// <param name="Rules">Column defaults, and column formulas that no cell follows yet.</param>
 /// <param name="OtherTables">All of those in other tables, which look the column up by ID.</param>
-internal sealed record ColumnUses(int Cells, int Rules, int Values, int Validations, int Functions, int OtherTables)
+internal sealed record ColumnUses(int Cells, int Rules, int Values, int Validations, int Functions, int OtherTables, int Charts = 0)
 {
-    public bool Any => Cells + Rules + Values + Validations + Functions + OtherTables > 0;
+    public bool Any => Cells + Rules + Values + Validations + Functions + OtherTables + Charts > 0;
 }
 
 // Everything that has to look at, or rewrite, all the formulas of a table goes through the list here, so that none is
@@ -50,6 +50,8 @@ public sealed partial class GridModel
             FormulaPlace.Value => Named(_values),
             FormulaPlace.Validation => Named(_validations),
             FormulaPlace.Function => Named(_functionDefinitions),
+            FormulaPlace.Chart => _charts.Select((c, i) => new FormulaSite(place, i, -1, c.Value.Where))
+                .Where(s => s.Text.Length > 0),
             _ => throw new ArgumentOutOfRangeException(nameof(place))
         };
     }
@@ -155,7 +157,8 @@ public sealed partial class GridModel
             Validations: In(FormulaPlace.Validation),
             Functions: In(FormulaPlace.Function),
             OtherTables: lookups.Where(l => l.Table != this)
-                .Sum(l => l.Site.Place == FormulaPlace.ColumnFormula ? Math.Max(1, l.Table.CountFollowers(l.Site)) : 1));
+                .Sum(l => l.Site.Place == FormulaPlace.ColumnFormula ? Math.Max(1, l.Table.CountFollowers(l.Site)) : 1),
+            Charts: CountChartsUsing(column));
     }
 
     /// <summary>How many cells follow a column formula.</summary>
@@ -224,6 +227,11 @@ public sealed partial class GridModel
                 case FormulaPlace.Value: Put(ref values, _values, site.Index, text); break;
                 case FormulaPlace.Validation: Put(ref validations, _validations, site.Index, text); break;
                 case FormulaPlace.Function: Put(ref functions, _functionDefinitions, site.Index, text); break;
+                case FormulaPlace.Chart:
+                    var charts = _charts.ToList();
+                    charts[site.Index] = new(charts[site.Index].Key, charts[site.Index].Value with { Where = text });
+                    _charts = charts;
+                    break;
                 default: throw new ArgumentOutOfRangeException(nameof(edits));
             }
             inColumns |= site.Column >= 0;

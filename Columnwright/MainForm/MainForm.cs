@@ -757,6 +757,7 @@ namespace Columnwright
                 Warn(uses.Validations, "validation refers to this column and will fail", "validations refer to this column and will fail");
                 Warn(uses.Values, "value refers to this column and will show #NAME?", "values refer to this column and will show #NAME?");
                 Warn(uses.Functions, "function looks up this column and won't work", "functions look up this column and won't work");
+                Warn(uses.Charts, "chart draws this column or goes by it and will stop working", "charts draw this column or go by it and will stop working");
                 Warn(uses.OtherTables, "formula in another table looks up this column and won't work", "formulas in other tables look up this column and won't work");
 
                 var confirm = MessageBox.Show(
@@ -822,6 +823,10 @@ namespace Columnwright
                         (_, _) => { _grid.SelectCell(e.RowIndex, col); _grid.UseColumnFormula(); }));
                 _gridContextMenu.Items.Add(new ToolStripMenuItem("Total This Column", null,
                     (_, _) => TotalColumn(col)));
+                // of all the columns selected, when this is one of them
+                var (_, left, right) = _grid.SelectedCells();
+                _gridContextMenu.Items.Add(new ToolStripMenuItem("Chart...", null, (_, _) =>
+                    NewChart(col >= left && col <= right ? Enumerable.Range(left, right - left + 1).ToList() : new[] { col })));
                 if (model.CheckExtractable(col) == null)
                     _gridContextMenu.Items.Add(new ToolStripMenuItem("Make a Table from This Column...", null,
                         (_, _) => MakeTableFromColumn(col)));
@@ -1046,6 +1051,7 @@ namespace Columnwright
         private void ShowDocument(Document document)
         {
             DiscardRecovery();
+            CloseChartWindows();
             _grid.CancelEdit();
             _grid.ClearUndo();
             _document.DirtyChanged -= UpdateFileUiState;

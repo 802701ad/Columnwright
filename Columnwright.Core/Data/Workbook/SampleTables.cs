@@ -143,6 +143,11 @@ internal static class SampleTables
                 i < notes.Length ? notes[i] : "");
         }
         model.EndUpdate();
+        model.SetChartDefinitions(new[]
+        {
+            KeyValuePair.Create("Amount by region", new ChartDefinition { X = "Region", Y = new[] { "Amount" } }),
+            KeyValuePair.Create("Amount over time", new ChartDefinition { Type = "line", X = "Date", Y = new[] { "Amount" }, Split = "Region" }),
+        });
         return model;
     }
 
@@ -583,6 +588,7 @@ internal static class SampleTables
             -- Detail
             SELECT Region, Date, Amount FROM Analytics WHERE Region <> '' ORDER BY Region, Date;
             -- Totals by region
+            -- chart: column y=Total
             SELECT Region, COUNT(*) AS Entries, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY Region ORDER BY Total DESC;
             """);
         model.AddRow("Large orders", "A temporary table made by one statement and read by the next two.", """

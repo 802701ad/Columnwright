@@ -176,6 +176,7 @@ public sealed partial class GridModel
         // Names are resolved against the old headers, so the rewrite happens before the header changes.
         bool rewritten = Links.RewriteLookups(this, column, header);
         rewritten |= RenameInFormulas(ResolveColumn, column, header);
+        RenameInCharts(column, header);
 
         string oldHeader = _columns[column].Header;
         _columns[column] = _columns[column] with { Header = header };

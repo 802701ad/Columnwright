@@ -13,7 +13,7 @@ namespace Columnwright;
 /// <para>
 /// Per-table settings that aren't cell data live in one generic key/value table, <c>table_meta</c>, created only when
 /// there is something to put in it. Its sections are <c>columns</c> (column formats), <c>functions</c> (a table's custom functions) and
-/// <c>values</c> (its named values) and <c>validations</c> (its validations), one row per entry: key = name, value = formula text;
+/// <c>values</c> (its named values), <c>validations</c> (its validations) and <c>charts</c>, one row per entry: key = name, value = formula text;
 /// <c>external</c> and <c>row_order</c> hold the section of that kind in the Text view as one entry. A table that has this
 /// name but a different structure is left alone and is loaded as an ordinary sheet.
 /// </para>
@@ -29,6 +29,7 @@ internal static class SqliteTableStore
     private const string ValuesSection = "values";
     private const string ColumnsSection = "columns";
     private const string ExternalSection = "external";
+    private const string ChartsSection = "charts";
     private const string OrderSection = "order";        // where the table's tab is
     private const string RowOrderSection = "row_order"; // the order declared for its rows
     private static readonly string[] MetaColumns = { "table_name", "section", "key", "value" };
@@ -78,6 +79,7 @@ internal static class SqliteTableStore
         var columns = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var external = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         var rowOrders = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var charts = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
         if (GetMetaTableState(connection, null) == MetaTableState.Ours)
         {
             tableNames.RemoveAll(name => string.Equals(name, MetaTableName, StringComparison.OrdinalIgnoreCase));
@@ -86,6 +88,7 @@ internal static class SqliteTableStore
             ReadSection(connection, ValuesSection, values);
             ReadSection(connection, ColumnsSection, columns);
             ReadSection(connection, ExternalSection, external);
+            ReadSection(connection, ChartsSection, charts);
             ReadSection(connection, RowOrderSection, rowOrders);
 
             var order = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.OrdinalIgnoreCase);
@@ -107,6 +110,11 @@ internal static class SqliteTableStore
                 model.SetValidationDefinitions(ownValidations);
             if (columns.TryGetValue(tableName, out var formats))
                 ApplyColumnFormats(model, formats);
+            if (charts.TryGetValue(tableName, out var drawn))
+                model.SetChartDefinitions(drawn
+                    .Select(c => (c.Key, Chart: GridTomlSerializer.ParseChart(c.Value)))
+                    .Where(c => c.Chart != null)
+                    .Select(c => new KeyValuePair<string, ChartDefinition>(c.Key, c.Chart!)));
             if (external.TryGetValue(tableName, out var source))
                 model.External = GridTomlSerializer.ParseExternal(source[0].Value);
             if (rowOrders.TryGetValue(tableName, out var rowOrder))
@@ -425,7 +433,7 @@ internal static class SqliteTableStore
     {
         var written = tables.Where(t => t.Model.ColumnCount > 0).ToList();
         bool anyRules = written.Any(t => t.Model.FunctionDefinitions.Count > 0 || t.Model.ValidationDefinitions.Count > 0 ||
-            t.Model.ValueDefinitions.Count > 0 || t.Model.External != null || t.Model.RowOrder != null || t.Model.Columns.Any(GridTomlSerializer.HasRules));
+            t.Model.ValueDefinitions.Count > 0 || t.Model.ChartDefinitions.Count > 0 || t.Model.External != null || t.Model.RowOrder != null || t.Model.Columns.Any(GridTomlSerializer.HasRules));
         bool anyEntries = anyRules || written.Any(t => t.Model.Columns.Any(GridTomlSerializer.HasSettings));
         string meta = SqliteRules.QuoteIdentifier(MetaTableName);
         bool reordered = StoredOrderDiffers(connection, transaction, written);
@@ -435,7 +443,7 @@ internal static class SqliteTableStore
             case MetaTableState.Foreign:
                 if (anyRules) // widths alone are no reason to refuse
                     throw new InvalidOperationException(
-                        $"The column formats, row orders, custom functions, values and validations cannot be saved because the file already has a table named \"{MetaTableName}\" " +
+                        $"The column formats, row orders, custom functions, values, validations and charts cannot be saved because the file already has a table named \"{MetaTableName}\" " +
                         "with a different structure. Rename that table and save again.");
                 return;
 
@@ -457,6 +465,9 @@ internal static class SqliteTableStore
             WriteSection(connection, transaction, tableName, FunctionsSection, model.FunctionDefinitions);
             WriteSection(connection, transaction, tableName, ValidationsSection, model.ValidationDefinitions);
             WriteSection(connection, transaction, tableName, ValuesSection, model.ValueDefinitions);
+            WriteSection(connection, transaction, tableName, ChartsSection, model.ChartDefinitions
+                .Select(c => new KeyValuePair<string, string>(c.Key, c.Value.ToToml()))
+                .ToList());
             WriteSection(connection, transaction, tableName, ColumnsSection, model.Columns
                 .Where(GridTomlSerializer.HasSettings)
                 .Select(c => new KeyValuePair<string, string>(c.Header, GridTomlSerializer.SerializeColumnSettings(c)))

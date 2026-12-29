@@ -46,12 +46,12 @@ internal static class AiGuide
 
     private const string Reports = """
         REPORTS
-        Rows of the table Reports (columns Name, Description, SQL) are saved reports. SQL holds SQLite statements run in order, separated by ";"; a "-- title" line before a statement names its result. Every table can be read, with formulas calculated; link columns hold IDs, so join on ID to show names.
+        Rows of the table Reports (columns Name, Description, SQL) are saved reports. SQL holds SQLite statements run in order, separated by ";"; a "-- title" line before a statement names its result, and a "-- chart: column" line (or bar, line, scatter; then optionally stacked, x=Col, y=Col,Col2, split=Col, names with spaces quoted) draws it: by default the first column goes along the bottom and the numeric ones are series. Every table can be read, with formulas calculated; link columns hold IDs, so join on ID to show names.
         """;
 
     private const string Data = """
         DATA
-        Each table starts "#=== table: Name ===", then optional [columns] (per column: display format (type date; currency with format "symbol:decimals"; function with format = a one-argument custom function{linktype}), and formula or default, and declined = validations the user refused; currency cells stay plain numbers; date cells stay yyyy-mm-dd. A blank cell "" in a formula column shows that formula: leave it blank. A default is copied into new rows), [order] (what the rows go by: by = columns; separate = columns whose every value starts over; shown = "last first"; first = month a year starts with; numbered = true: the last by column numbers rows as entered), [functions], [values] (table-wide results) and [validations] (what must be true; met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
+        Each table starts "#=== table: Name ===", then optional [columns] (per column: display format (type date; currency with format "symbol:decimals"; function with format = a one-argument custom function{linktype}), and formula or default, and declined = validations the user refused; currency cells stay plain numbers; date cells stay yyyy-mm-dd. A blank cell "" in a formula column shows that formula: leave it blank. A default is copied into new rows), [order] (what the rows go by: by = columns; separate = columns whose every value starts over; shown = "last first"; first = month a year starts with; numbered = true: the last by column numbers rows as entered), [functions], [values] (table-wide results), [charts] (name = the settings of set_chart) and [validations] (what must be true; met when nonzero) as name = "formula", then one [[rows]] per row with Column = "cell". <<EOT, lines, EOT is a multi-line string. # lines are notes: columns, errors, query results, current values.
         """;
 
     private const string Links = """
@@ -113,6 +113,7 @@ internal static class AiGuide
         set_function: name, definition | delete_function: name
         set_value: name, formula | delete_value: name
         set_validation: name, formula | delete_validation: name
+        set_chart: name, type (column, bar, line or scatter), x = column, y = ["columns"] (none: rows are counted), [split = column], [total = sum, average or count], [stacked = true], [dates = day, month, quarter or year], [where = condition on the rows, written as a validation]; settings left out stay | delete_chart: name
         """;
 
     private const string ExternalOps = """

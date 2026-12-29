@@ -83,6 +83,7 @@ public static class FormulaTests
         (nameof(ValidationGuessTests), () => ValidationGuessTests.Run(Check)),
         (nameof(RecentFilesTests), () => RecentFilesTests.Run(Check)),
         (nameof(RecoveryTests), () => RecoveryTests.Run(Check)),
+        (nameof(ChartTests), () => ChartTests.Run(Check)),
         (nameof(GuideTests), () => GuideTests.Run(Check)),
     };
 

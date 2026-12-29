@@ -92,6 +92,7 @@ namespace Columnwright
                 Item("&Rename Column", () => _grid.BeginRename(_grid.CurrentColumn), enabled: InGrid),
                 Item("Column &Settings...", () => PromptColumnSettings(_grid.CurrentColumn), enabled: InGrid),
                 Item("&Total This Column", () => TotalColumn(_grid.CurrentColumn), enabled: InGrid),
+                Item("C&hart...", () => NewChart(), enabled: InGrid),
                 Item("&Make a Table from This Column...", () => MakeTableFromColumn(_grid.CurrentColumn), enabled: InGrid),
                 new ToolStripSeparator(),
                 Item("&Delete Column", () => DeleteColumn(_grid.CurrentColumn), enabled: () => InGrid() && CurrentModel!.ColumnCount > 1));
@@ -109,6 +110,7 @@ namespace Columnwright
                 Item("Run &SQL", ExecuteSql, "F9", Open),
                 Item("&Query with SQL...", OpenSqlDialog, enabled: Open),
                 Item("&Reports...", OpenReports, enabled: Open),
+                ChartsMenu(),
                 new ToolStripSeparator(),
                 Item("As&k AI...", AskAi, enabled: Open));
 

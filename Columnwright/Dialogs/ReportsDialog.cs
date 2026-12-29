@@ -104,7 +104,7 @@ internal sealed class ReportsDialog : Form
             Cursor.Current = Cursors.Default;
         }
 
-        foreach (var (title, table) in _run.Results)
+        foreach (var (title, table, chart) in _run.Results)
         {
             var grid = new DataGridView
             {
@@ -116,7 +116,18 @@ internal sealed class ReportsDialog : Form
                 DataSource = table
             };
             // a & in a tab's text would be taken as an access key mark
-            _results.TabPages.Add(new TabPage(title.Replace("&", "&&")) { Controls = { grid } });
+            Control content = grid;
+            if (chart != null)
+            {
+                // the chart, over the rows it draws
+                var parts = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+                parts.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
+                parts.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
+                parts.Controls.Add(new ChartView { Dock = DockStyle.Fill, Data = chart with { Title = string.Empty } }, 0, 0);
+                parts.Controls.Add(grid, 0, 1);
+                content = parts;
+            }
+            _results.TabPages.Add(new TabPage(title.Replace("&", "&&")) { Controls = { content } });
         }
 
         _status.ForeColor = _run.Error == null ? Theme.MutedText : Theme.ErrorText;

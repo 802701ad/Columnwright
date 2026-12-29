@@ -4,7 +4,7 @@ namespace Columnwright;
 // and filling down a column.
 public sealed partial class GridModel
 {
-    /// <summary>A separate table with the same columns, sizes, cell sources, functions, values and validations.</summary>
+    /// <summary>A separate table with the same columns, sizes, cell sources, functions, values, validations and charts.</summary>
     internal GridModel Clone()
     {
         var copy = new GridModel { TableName = TableName, External = External };
@@ -22,6 +22,7 @@ public sealed partial class GridModel
         copy.SetFunctionDefinitions(_functionDefinitions);
         copy.SetValueDefinitions(_values);
         copy.SetValidationDefinitions(_validations);
+        copy.SetChartDefinitions(_charts);
         for (int r = 0; r < _rows.Count; r++)
         {
             copy.AddRow(_rows[r].ToArray());

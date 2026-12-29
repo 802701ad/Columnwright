@@ -334,6 +334,16 @@ internal static class AiEdits
                     model.SetValidationDefinitions(Without(name, model.ValidationDefinitions, "validation", validation));
                     break;
                 }
+                case "set_chart": SetChart(name, model); break;
+                case "delete_chart":
+                {
+                    string chart = Required("name");
+                    if (!model.ChartDefinitions.Any(c => string.Equals(c.Key, chart, StringComparison.OrdinalIgnoreCase)))
+                        throw new EditException($"Table '{name}' has no chart '{chart}'.");
+                    model.RemoveChart(chart);
+                    Changes.Add($"{name}: delete chart {chart}");
+                    break;
+                }
                 case "set_order": SetOrder(name, model); break;
                 case "set_external": SetExternal(name, model); break;
                 case "delete_external":
@@ -344,6 +354,41 @@ internal static class AiEdits
                 default:
                     throw new EditException("Unknown operation.");
             }
+        }
+
+        // ── charts ──────────────────────────────────────────────────────
+
+        /// <summary>Makes or changes a chart; settings left out stay as they were.</summary>
+        private void SetChart(string table, GridModel model)
+        {
+            string name = Required("name");
+            var chart = model.ChartDefinitions.FirstOrDefault(c => string.Equals(c.Key, name, StringComparison.OrdinalIgnoreCase)).Value
+                        ?? new ChartDefinition();
+
+            string Or(string key, string otherwise) => _edit.ContainsKey(key) ? Text(key) : otherwise;
+            IReadOnlyList<string> values = chart.Y;
+            if (_edit.TryGetValue("y", out var y))
+            {
+                _used.Add("y");
+                values = y is object[] list ? list.Select(v => Scalar(v, "y")).ToList() : new[] { Scalar(y, "y") };
+                values = values.Where(v => v.Length > 0).ToList();
+            }
+
+            chart = chart with
+            {
+                Type = Or("type", chart.Type),
+                X = Or("x", chart.X),
+                Y = values,
+                Split = Or("split", chart.Split),
+                Total = Or("total", chart.Total),
+                Stacked = _edit.ContainsKey("stacked") ? Text("stacked").Equals("true", StringComparison.OrdinalIgnoreCase) : chart.Stacked,
+                Dates = Or("dates", chart.Dates),
+                Where = Or("where", chart.Where)
+            };
+            model.DefineChart(name, chart);
+            if (model.BuildChart(name, chart) is { Problem: { } problem } && model.UsedRowCount > 0)
+                throw new EditException(problem);
+            Changes.Add($"{table}: set chart {name} to {chart.ToToml()}");
         }
 
         // ── rows and columns ────────────────────────────────────────────

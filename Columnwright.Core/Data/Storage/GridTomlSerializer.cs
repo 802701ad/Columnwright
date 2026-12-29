@@ -94,6 +94,16 @@ public static class GridTomlSerializer
         AppendSection("functions", model.FunctionDefinitions);
         AppendSection("values", model.ValueDefinitions);
         AppendSection("validations", model.ValidationDefinitions);
+        if (model.ChartDefinitions.Count > 0)
+        {
+            sb.Append("[charts]").Append(NewLine);
+            foreach (var (name, chart) in model.ChartDefinitions)
+            {
+                HeredocToml.AppendKey(sb, name);
+                sb.Append(" = ").Append(chart.ToToml()).Append(NewLine);
+            }
+            sb.Append(NewLine);
+        }
         if (external && model.External is { } source) sb.Append(source.ToToml(NewLine)).Append(NewLine);
         if (rowCount == 0 && sb.Length > 0) sb.Length -= NewLine.Length; // no rows: no blank line at the end
 
@@ -226,6 +236,20 @@ public static class GridTomlSerializer
         }
     }
 
+    /// <summary>Reads the text of <see cref="ChartDefinition.ToToml"/>; null if it can't be read.</summary>
+    internal static ChartDefinition? ParseChart(string text)
+    {
+        try
+        {
+            var model = Deserialize("[charts]\nc = " + text, null, null, strictDefinitions: false);
+            return model.ChartDefinitions.Count == 1 ? model.ChartDefinitions[0].Value : null;
+        }
+        catch (Exception ex) when (ex is CsTomlSerializeException or CsTomlException or FormatException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>One row as <c>column = value</c> lines, as inside a <c>[[rows]]</c> block of the Text view.</summary>
     internal static string SerializeRow(IReadOnlyList<string> headers, IReadOnlyList<string> values)
     {
@@ -256,7 +280,7 @@ public static class GridTomlSerializer
         }
 
         if (parsed.RowCount != 1 || parsed.External != null || parsed.RowOrder != null || parsed.FunctionDefinitions.Count > 0 ||
-            parsed.ValueDefinitions.Count > 0 || parsed.ValidationDefinitions.Count > 0 ||
+            parsed.ValueDefinitions.Count > 0 || parsed.ValidationDefinitions.Count > 0 || parsed.ChartDefinitions.Count > 0 ||
             parsed.Columns.Any(HasSettings))
             throw new FormatException("Enter the cells of one row only, as lines of the form: column = \"value\"");
 
@@ -416,6 +440,8 @@ public static class GridTomlSerializer
                 model.SetSharedFunctionDefinitions(_borrowedFunctions);
             var problems = model.SetFunctionDefinitions(functionDefinitions);
             problems = problems.Concat(model.SetValueDefinitions(namedValues)).Concat(model.SetValidationDefinitions(validations)).ToList();
+            if (!rowsOnly)
+                problems = problems.Concat(model.SetChartDefinitions(ReadCharts(rootNode))).ToList();
             if (!_lenientDefinitions && problems.Count > 0)
                 throw new FormatException(string.Join("\n", problems));
 
@@ -505,6 +531,63 @@ public static class GridTomlSerializer
             }
 
             return entries;
+        }
+
+        /// <summary>Reads the optional [charts] section: each key is a chart, each value an inline table.</summary>
+        private static List<KeyValuePair<string, ChartDefinition>> ReadCharts(TomlDocumentNode rootNode)
+        {
+            var charts = new List<KeyValuePair<string, ChartDefinition>>();
+            var sectionNode = rootNode["charts"u8];
+            if (!sectionNode.HasValue) return charts;
+            if (!sectionNode.HasNodeOnly)
+                throw new FormatException("'charts' must be a TOML table ([charts]).");
+
+            string[] known = { "type", "x", "y", "split", "total", "stacked", "dates", "where" };
+            foreach (var entry in sectionNode)
+            {
+                string name = entry.Key.TryGetString(out string k) ? k : string.Empty;
+                var settings = entry.Value;
+
+                var keys = new List<string>();
+                if (settings.HasNodeOnly)
+                    foreach (var setting in settings)
+                        keys.Add(setting.Key.TryGetString(out string key) ? key : string.Empty);
+                else if (settings.TryGetObject(out var obj) && obj is IDictionary<object, object> dict)
+                    keys.AddRange(dict.Keys.Select(key => Convert.ToString(key, CultureInfo.InvariantCulture) ?? string.Empty));
+                if (!_lenientDefinitions && keys.Except(known).FirstOrDefault() is { } unknown)
+                    throw new FormatException($"Chart '{name}' has no setting called '{unknown}'. It takes {string.Join(", ", known)}.");
+
+                string Text(string key, string otherwise) =>
+                    settings[Encoding.UTF8.GetBytes(key)] is var n && n.HasValue
+                        ? n.TryGetString(out string value) ? value : throw new FormatException($"Chart '{name}': {key} must be a string.")
+                        : otherwise;
+
+                IReadOnlyList<string> values = Array.Empty<string>();
+                if (settings["y"u8] is var y && y.HasValue)
+                    values = y.TryGetArray(out var array)
+                        ? array.Select(v => v.TryGetString(out string s)
+                            ? s
+                            : throw new FormatException($"Chart '{name}': y must be a list of column names.")).ToList()
+                        : new[] { Text("y", string.Empty) };
+
+                var stackedNode = settings["stacked"u8];
+                bool stacked = false;
+                if (stackedNode.HasValue && !stackedNode.TryGetBool(out stacked) && !_lenientDefinitions)
+                    throw new FormatException($"Chart '{name}': stacked must be true or false.");
+
+                charts.Add(new(name, new ChartDefinition
+                {
+                    Type = Text("type", "column").ToLowerInvariant(),
+                    X = Text("x", string.Empty),
+                    Y = values,
+                    Split = Text("split", string.Empty),
+                    Total = Text("total", "sum").ToLowerInvariant(),
+                    Stacked = stacked,
+                    Dates = Text("dates", string.Empty).ToLowerInvariant(),
+                    Where = Text("where", string.Empty)
+                }));
+            }
+            return charts;
         }
 
         /// <summary>Reads the optional [order] section.</summary>

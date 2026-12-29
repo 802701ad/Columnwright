@@ -9,8 +9,8 @@ namespace Columnwright;
 /// <summary>A saved query: one script, whose statements run in order.</summary>
 internal sealed record SavedReport(string Name, string Description, string Sql);
 
-/// <summary>One result set of a report.</summary>
-internal sealed record ReportResult(string Title, DataTable Data);
+/// <summary>One result set of a report, with the chart asked for above its statement, if one was.</summary>
+internal sealed record ReportResult(string Title, DataTable Data, ChartData? Chart = null);
 
 /// <summary>What a report gave. After an error, <see cref="Results"/> holds what ran before it.</summary>
 internal sealed record ReportRun(IReadOnlyList<ReportResult> Results, string? Error);
@@ -125,7 +125,7 @@ internal static class Reports
                 int end = script.IndexOf('\n', i);
                 if (end < 0) end = script.Length;
                 string comment = script[(i + 2)..end].Trim();
-                if (lineIsBlank && !hasCode && comment.Length > 0) title = comment;
+                if (lineIsBlank && !hasCode && comment.Length > 0 && !ReportCharts.IsChartLine(comment)) title = comment;
                 i = end - 1;
                 continue;
             }
@@ -168,13 +168,18 @@ internal static class Reports
         {
             try
             {
+                string? chart = ReportCharts.LineOf(sql);
                 using var command = connection.CreateCommand();
                 command.CommandText = sql;
                 using var reader = command.ExecuteReader();
                 do
                 {
                     if (reader.FieldCount > 0)
-                        results.Add(new ReportResult(title ?? $"Result {results.Count + 1}", ReadResult(reader)));
+                    {
+                        string name = title ?? $"Result {results.Count + 1}";
+                        var data = ReadResult(reader);
+                        results.Add(new ReportResult(name, data, chart == null ? null : ReportCharts.Build(name, chart, data)));
+                    }
                 }
                 while (reader.NextResult());
             }
@@ -257,9 +262,11 @@ internal static class Reports
             html.AppendLine($"<p class=\"note\">{Encode(report.Description)}</p>");
         html.AppendLine($"<p class=\"note\">{generated.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}</p>");
 
-        foreach (var (title, data) in run.Results)
+        foreach (var (title, data, chart) in run.Results)
         {
-            html.AppendLine($"<h2>{Encode(title)}</h2>").Append("<table><thead><tr>");
+            html.AppendLine($"<h2>{Encode(title)}</h2>");
+            if (chart != null) html.AppendLine(ChartSvg.Build(chart with { Title = string.Empty }));
+            html.Append("<table><thead><tr>");
             foreach (DataColumn column in data.Columns)
                 html.Append($"<th>{Encode(column.ColumnName)}</th>");
             html.AppendLine("</tr></thead><tbody>");

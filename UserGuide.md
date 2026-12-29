@@ -21,6 +21,7 @@ This guide is organised by task. If you just want to see what it can do, start w
     - [External tables](#external-tables-pulling-from-a-file-or-a-url)
 13. [Validations](#13-validations)
 14. [Values: totals and other table-wide results](#14-values-totals-and-other-table-wide-results)
+    - [Charts](#charts)
 15. [Keyboard and mouse cheat sheet](#15-keyboard-and-mouse-cheat-sheet)
 16. [Limits and things to know](#16-limits-and-things-to-know)
 17. [Troubleshooting](#17-troubleshooting)
@@ -549,6 +550,7 @@ Net = "=Qty * [Unit price]"
 - **Formulas appear exactly as typed**, so a formula column is just text starting with `=`.
 - The optional `[columns]` section holds [column formats](#column-formats-dates) and [column formulas and defaults](#column-formulas-and-default-values), one line each: `'Due date' = { type = "date", format = "short" }`, `Net = { formula = "Qty * [Unit price]" }`, `Status = { default = "open" }`. `declined = "unique"` records a [suggested validation](#13-validations) you said no to; remove it to be asked again. `width = 24` is a width you chose, in characters; remove it to have the column fitted to its contents. A following cell is written as `""`.
 - The `[order]` section says [what the rows go by](#the-order-of-the-rows): `by = ["Year", "Month"]`, and where needed `separate = ["Account"]` (starting over for each), `first = "April"`, `shown = "last first"` and `numbered = true` (the last column of `by` is numbered as rows are entered). The rows are put in this order when you apply the text, so new ones can be written anywhere.
+- The optional `[charts]` section holds the table's [charts](#charts).
 - The optional `[functions]` section holds this table's custom functions, `[values]` its [named values](#14-values-totals-and-other-table-wide-results), and `[validations]` its [validations](#13-validations).
 - Values with line breaks, or with both kinds of quote marks, are written as `<<EOT ... EOT` blocks so that nothing needs escaping. You can write these yourself:
 
@@ -1151,6 +1153,8 @@ SELECT Region, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY R
 
 **Saving the results.** **Save Tab as CSV...** writes the tab you are looking at, for a spreadsheet. **Save Report as HTML...** writes every result to one page that you can print from a browser.
 
+A `-- chart:` line above a statement draws its result; see [Charts](#charts).
+
 The sample tables (**File → New from Samples**) include two reports.
 
 ### Other report writers: Export for Reporting
@@ -1358,6 +1362,51 @@ Total = "Subtotal * (1 + TaxRate)"
 ```
 
 **Ctrl+Z** undoes changes made in the panel too.
+
+---
+
+## Charts
+
+**Select the column or columns, right-click, Chart...** You get a sensible chart at once: the numbers totalled for each name, or by date. Picking two columns of numbers and nothing else plots one against the other. **Column → Chart...** does the same, and **Data → Charts** lists the charts the table already has.
+
+The window stays open beside the grid and **follows your changes**. At the top you choose:
+
+| Setting | What it does |
+|---|---|
+| **Chart** | `column`, `bar` (sideways, for long names), `line` or `scatter` (one number against another). |
+| **of** | The columns of numbers. Tick none to count rows. |
+| **by** | The column along the bottom. |
+| **split by** | A separate series for each value of another column. |
+| **total** | `sum`, `average` or `count` of the rows that fall together. |
+| **dates** | Group dates by `day`, `month`, `quarter` or `year`. |
+| **Stacked** | Put the series on top of each other instead of side by side. |
+| **where** | Which rows: a condition written like a [validation](#13-validations), such as `Region = "East" AND Amount > 100`. Empty means all rows. |
+
+- **Point** at a bar or point to read it. **Click** it to list the rows behind it; double-click one to go to it.
+- **Save** keeps the chart as part of the table. Nothing is kept until you do, and **Ctrl+Z** takes a save or delete back.
+- If the grid is [filtered](#sorting-and-filtering) when you make a chart, **where** starts as the filter. After that the two are independent.
+- **Copy Picture** puts the chart on the clipboard, to paste into a document.
+- The chart says under its title what it left out or grouped: rows with errors, text where a number was needed, or the smallest of many series gathered into **Other**.
+
+In the [Text view](#7-the-text-view) a table's charts are its `[charts]` section:
+
+```toml
+[charts]
+"Amount by region" = { type = "column", x = "Region", y = ["Amount"] }
+"East over time" = { type = "line", x = "Date", y = ["Amount"], dates = "month", where = "Region = \"East\"" }
+```
+
+Charts name columns, not cells, so rows you add are included, and renaming a column renames it in the charts.
+
+**In reports**, put a `-- chart:` line above a statement to draw its result over the rows. **Save Report as HTML** includes the picture.
+
+```sql
+-- Totals by region
+-- chart: column
+SELECT Region, SUM(Amount) AS Total FROM Analytics WHERE Region <> '' GROUP BY Region ORDER BY Total DESC;
+```
+
+The first column goes along the bottom and the columns of numbers after it are the series, in the order the query gives them. To say otherwise: `-- chart: line stacked x=Date y=Amount split=Region` (also `total=average`; quote a name with spaces, `y="Unit price"`).
 
 ---
 

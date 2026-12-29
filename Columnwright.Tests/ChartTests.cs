@@ -1,0 +1,149 @@
+namespace Columnwright;
+
+internal static class ChartTests
+{
+    public static void Run(Action<string, object?, object?> check)
+    {
+        var model = new GridModel();
+        foreach (var column in new[] { "Date", "Region", "Qty", "Price", "Amount", "ID" }) model.AddColumn(column);
+        model.AddRow("2025-01-05", "East", "1", "10", "=Qty * Price", "a");
+        model.AddRow("2025-01-20", "West", "2", "10", "=Qty * Price", "b");
+        model.AddRow("2025-03-02", "East", "3", "10", "=Qty * Price", "c");
+        model.AddRow("2025-03-09", "East", "n/a", "10", "=Qty * Price", "d");
+        model.AddRow("", "", "", "", "", "e"); // an unused row
+
+        var chart = new ChartDefinition { X = "Region", Y = new[] { "Amount" } };
+        ChartData Draw(ChartDefinition c) => model.BuildChart("t", c);
+        static string Values(ChartData d) => string.Join(" | ", d.Series.Select(s =>
+            s.Name + ": " + string.Join(",", s.Values.Select(v => v?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"))));
+        static string Labels(ChartData d) => string.Join(",", d.Categories.Select(c => c.Label));
+
+        var data = Draw(chart);
+        check("chart: totals, largest first", $"{Labels(data)} {Values(data)}", "East,West Amount: 40,20");
+        check("chart: says what was left out", data.Subtitle, "1 value(s) that aren't numbers left out");
+        check("chart: rows behind a bar", string.Join(",", data.Series[0].Rows[0]), "0,2");
+
+        data = Draw(chart with { Where = "Region = \"East\" AND Qty <> \"n/a\"" });
+        check("chart: where", $"{Labels(data)} {Values(data)}", "East Amount: 40");
+        model.AddRow("2025-03-10", "East", "1", "10", "=Qty * Price", "f");
+        check("chart: a row added later is in it", Values(Draw(chart with { Where = "Region = \"East\"" })), "Amount: 50");
+        model.RemoveRow(model.RowCount - 1);
+
+        check("chart: unknown name in where", Draw(chart with { Where = "Nothing > 1" }).Problem?.StartsWith("Where: "), true);
+        check("chart: unknown column", Draw(chart with { X = "Town" }).Problem, "There is no column called Town.");
+
+        data = Draw(chart with { X = "Date", Dates = "month" });
+        check("chart: months, with the empty one", $"{Labels(data)} {Values(data)}", "Jan 2025,Feb 2025,Mar 2025 Amount: 30,-,30");
+        data = Draw(chart with { X = "Date" });
+        check("chart: few dates stay days", data.Categories.Count, 4);
+
+        data = Draw(chart with { Y = Array.Empty<string>(), Total = "count" });
+        check("chart: counting rows", Values(data), "Rows: 3,1");
+        data = Draw(chart with { Total = "average" });
+        check("chart: average", Values(data), "Amount: 20,20");
+
+        data = Draw(chart with { X = "Date", Dates = "month", Split = "Region", Stacked = true });
+        check("chart: split", Values(data), "East: 10,-,30 | West: 20,-,-");
+        check("chart: split with two values", Draw(chart with { Split = "Region", Y = new[] { "Qty", "Amount" } }).Problem != null, true);
+
+        data = Draw(new ChartDefinition { Type = "scatter", X = "Qty", Y = new[] { "Amount" } });
+        check("chart: scatter needs numbers", data.Problem != null, true);
+        data = Draw(new ChartDefinition { Type = "scatter", X = "Qty", Y = new[] { "Amount" }, Where = "Qty <> \"n/a\"" });
+        check("chart: scatter points", data.Points.Count, 3);
+
+        // drawing
+        var shapes = ChartLayout.Build(Draw(chart), 600, 400);
+        check("chart: a bar each", shapes.OfType<ChartRect>().Count(r => r.Hit != null), 2);
+        check("chart: shapes inside", shapes.OfType<ChartRect>().All(r => r.X >= 0 && r.Y >= 0 && r.X + r.Width <= 600 && r.Y + r.Height <= 400), true);
+        check("chart: bar chart", ChartLayout.Build(Draw(chart with { Type = "bar" }), 600, 400).OfType<ChartRect>().Count(), 2);
+        check("chart: line chart", ChartLayout.Build(Draw(chart with { Type = "line", X = "Date" }), 600, 400).OfType<ChartDot>().Count(), 3);
+        check("chart: round ticks", ChartLayout.Scale(0, 93), (0.0, 100.0, 20.0));
+        check("chart: svg", ChartSvg.Build(Draw(chart) with { Title = "A<B" }).Contains("A&lt;B"), true);
+
+        // suggesting one
+        var suggested = model.SuggestChart(new[] { 4 });
+        check("chart: suggested against the date", $"{suggested.Type} {suggested.X} {string.Join("+", suggested.Y)}", "column Date Amount");
+        check("chart: two numbers make a scatter", model.SuggestChart(new[] { 3, 4 }).Type, "scatter");
+        suggested = model.SuggestChart(new[] { 1 });
+        check("chart: names alone are counted", $"{suggested.X} {suggested.Total} {suggested.Y.Count}", "Region count 0");
+
+        // text and file
+        var full = new ChartDefinition
+        {
+            Type = "bar", X = "Region", Y = new[] { "Amount" }, Split = "Date", Total = "average", Stacked = true,
+            Dates = "year", Where = "Region <> \"it's\""
+        };
+        model.SetChartDefinitions(new[] { KeyValuePair.Create("By region", full), KeyValuePair.Create("Plain", chart) });
+        string text = GridTomlSerializer.Serialize(model);
+        var read = GridTomlSerializer.Deserialize(text);
+        check("chart: text round trip", read.ChartDefinitions.SequenceEqual(model.ChartDefinitions), true);
+        check("chart: copied with the table", model.Clone().ChartDefinitions.SequenceEqual(model.ChartDefinitions), true);
+        check("chart: a wrong setting is reported",
+            Fails("[charts]\na = { x = \"A\", wher = \"1\" }\n[[rows]]\nA = \"1\""), true);
+        check("chart: a wrong type is reported", Fails("[charts]\na = { type = \"pie\", x = \"A\" }\n[[rows]]\nA = \"1\""), true);
+
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".clrs");
+        try
+        {
+            SqliteTableStore.Save(path, new[] { new TableEntry("T", model) }, overwriteTarget: true);
+            var loaded = SqliteTableStore.Load(path)[0].Model;
+            check("chart: saved in the file", loaded.ChartDefinitions.SequenceEqual(model.ChartDefinitions), true);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        // renaming
+        model.SetChartDefinitions(new[] { KeyValuePair.Create("c", full with { Where = "Qty > 1" }) });
+        check("chart: counted before a column is deleted", model.CountUsesOf(2).Charts, 1);
+        model.RenameColumn(2, "Count");
+        model.RenameColumn(1, "Area");
+        model.RenameColumn(4, "Total");
+        var renamed = model.ChartDefinitions[0].Value;
+        check("chart: follows renames", $"{renamed.X} {renamed.Y[0]} {renamed.Where}", "Area Total Count > 1");
+
+        // the grid's filter as a condition
+        model.View.Filter(1, new[] { "East" });
+        check("chart: where from a filter", model.WhereFromFilter(), ("Area = \"East\"", true));
+        model.View.Clear();
+
+        // reports
+        var tables = new List<TableEntry> { new("T", model) };
+        using var snapshot = SqliteTableStore.CreateSavedSnapshot(null, tables);
+        var run = Reports.Run(snapshot, "-- By area\n-- chart: bar\nSELECT Area, SUM(Total) AS Total FROM T WHERE Area <> '' GROUP BY Area ORDER BY Area DESC");
+        check("chart: report title", run.Results[0].Title, "By area");
+        var drawn = run.Results[0].Chart!;
+        check("chart: report keeps the query's order", $"{drawn.Type} {Labels(drawn)} {Values(drawn)}", "bar West,East Total: 20,40");
+        check("chart: in the page", Reports.ToHtml(new SavedReport("r", "", ""), run, DateTime.Now).Contains("<svg"), true);
+
+        run = Reports.Run(snapshot, "-- chart: line stacked x=Date y=\"Count\" split=Area\nSELECT Area, Date, Count FROM T WHERE Area <> ''");
+        drawn = run.Results[0].Chart!;
+        check("chart: report settings", $"{drawn.Type} {drawn.Axis} {drawn.Series.Count}", "line Date 2");
+        run = Reports.Run(snapshot, "-- chart: pie\nSELECT 1");
+        check("chart: report mistake is said", run.Results[0].Chart!.Problem?.Contains("pie"), true);
+        check("chart: none unless asked", Reports.Run(snapshot, "SELECT 1").Results[0].Chart, null);
+
+        // samples
+        foreach (var (name, sample) in SampleTables.Create())
+            foreach (var (title, definition) in sample.ChartDefinitions)
+                check($"chart: sample {name}, {title}", sample.BuildChart(title, definition).Problem, null);
+    }
+
+    private static bool Fails(string text)
+    {
+        try
+        {
+            GridTomlSerializer.Deserialize(text);
+            return false;
+        }
+        catch (FormatException)
+        {
+            return true;
+        }
+        catch (CsToml.Error.CsTomlSerializeException)
+        {
+            return true;
+        }
+    }
+}
