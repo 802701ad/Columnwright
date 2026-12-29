@@ -124,7 +124,9 @@ namespace Columnwright
             view.DropDownOpening += (_, _) => ((ToolStripMenuItem)view.DropDownItems[^1]).Checked = _formulaBar.IsExpanded;
 
             var help = DropDown("&Help",
-                Item("&User Guide", ShowUserGuide, "F1"));
+                Item("&User Guide", ShowUserGuide, "F1"),
+                new ToolStripSeparator(),
+                Item("&About Columnwright", ShowAbout));
 
             var menu = new MenuStrip { Dock = DockStyle.Top };
             menu.Items.AddRange(new ToolStripItem[] { file, edit, table, row, column, data, view, help });

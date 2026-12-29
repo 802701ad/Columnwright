@@ -111,6 +111,7 @@ Dialogs/                           they ask, and the caller applies the answer
   SuggestValidationsDialog.cs      talking over and picking suggested validations
   MarkdownDialog.cs                a window that shows a Markdown document
   UserGuideDialog.cs               shows the embedded UserGuide.md in one
+  AboutDialog.cs                   Help > About: the version
 ```
 
 ### `Columnwright.Core/`: the library, without Windows Forms, so that the tests can use it

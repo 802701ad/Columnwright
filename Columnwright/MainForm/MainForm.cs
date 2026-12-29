@@ -272,6 +272,12 @@ namespace Columnwright
             _userGuideDialog.Show(this);
         }
 
+        private void ShowAbout()
+        {
+            using var dialog = new AboutDialog();
+            dialog.ShowDialog(this);
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (_pulling || !ConfirmDiscardOrSave())

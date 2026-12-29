@@ -1,4 +1,10 @@
-The first beta of Columnwright.
+The second beta of Columnwright.
+
+**New since the first beta**
+
+- **Charts** of your tables, which reports can include too.
+- **Edit a whole row** as a form (Shift+F2), with large boxes for long text and lists to choose links from. The row as text is still on the **Row** menu.
+- **Help → About** says which version you have.
 
 **To run it:** download `Columnwright.exe` below and open it. There is nothing to install, and .NET is not needed. It runs on 64-bit Windows 10 and 11.
 
