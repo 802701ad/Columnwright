@@ -20,10 +20,8 @@ namespace Columnwright
 
             var chart = model.SuggestChart(columns);
             // What the grid is filtered to is likely what is to be drawn. From here on the two are independent.
-            var (where, all) = model.WhereFromFilter();
-            chart = chart with { Where = where };
+            chart = chart with { Only = model.FiltersFromGrid() };
             ShowChart(model, model.SuggestChartName(chart), chart, isNew: true);
-            if (!all) _hint.Text = "Not every filter could be written as a condition; check the chart's “where”.";
         }
 
         private void OpenChart(string name)

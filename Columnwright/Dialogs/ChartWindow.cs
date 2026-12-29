@@ -23,8 +23,14 @@ internal sealed class ChartWindow : Form
     private readonly ComboBox _total = Choice(80, ChartDefinition.Totals);
     private readonly ComboBox _dates = Choice(100, new[] { Automatic }.Concat(ChartDefinition.DateGroups).ToArray());
     private readonly CheckBox _stacked = new() { Text = "Stacked", AutoSize = true, Margin = new Padding(8, 6, 3, 3) };
-    private readonly TextBox _where = new() { Width = 520, PlaceholderText = "all rows. For some: Region = \"East\" AND Year = 2026" };
-    private readonly Button _saveButton = new() { Text = "&Save", AutoSize = true };
+    private readonly TextBox _where = new() { Width = 280, PlaceholderText = "for example: Amount > 100" };
+    private readonly Button _filter = new() { Text = "&Filter", AutoSize = true, Margin = new Padding(16, 3, 3, 3) };
+    private readonly ContextMenuStrip _filterMenu = new() { ShowImageMargin = false, ShowCheckMargin = true };
+    private readonly Button _moreButton = new() { AutoSize = true };
+    private readonly FlowLayoutPanel _more = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 0, 6, 0), Visible = false };
+    private readonly Label _splitLabel = Caption("split by"), _totalLabel = Caption("total"), _datesLabel = Caption("dates");
+    private readonly Label _nameLabel = Caption("name");
+    private readonly Button _saveButton = new() { AutoSize = true };
     private readonly Button _deleteButton = new() { Text = "&Delete", AutoSize = true };
     private readonly ChartView _view = new() { Dock = DockStyle.Fill };
     private readonly Label _rowsLabel = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
@@ -41,6 +47,7 @@ internal sealed class ChartWindow : Form
     private ChartDefinition _chart;
     private bool _touched;                    // a new chart was changed
     private bool _loading;
+    private bool _named;                      // the name was typed, so it no longer follows what is drawn
     private (GridModel?, (int, int, int), object?) _seen;
 
     /// <param name="find">The table as it is now, or null when it is gone.</param>
@@ -72,22 +79,32 @@ internal sealed class ChartWindow : Form
         _deleteButton.Click += (_, _) => Delete();
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 6, 6, 0) };
-        bar.Controls.AddRange(new Control[]
-        {
-            Caption("Chart"), _type, Caption("of"), _y, Caption("by"), _x, Caption("split by"), _split,
-            Caption("total"), _total
-        });
-        bar.SetFlowBreak(_total, true);
-        bar.Controls.AddRange(new Control[] { Caption("dates"), _dates, _stacked, Caption("where"), _where });
-        bar.SetFlowBreak(_where, true);
-        bar.Controls.AddRange(new Control[] { Caption("name"), _name, _saveButton, _deleteButton, copy });
+        bar.Controls.AddRange(new Control[] { _type, Caption("of"), _y, Caption("by"), _x, _filter, _moreButton });
+        _more.Controls.AddRange(new Control[] { _splitLabel, _split, _totalLabel, _total, _datesLabel, _dates, _stacked, Caption("where"), _where });
+
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, Padding = new Padding(6, 2, 6, 4) };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var hint = new Label { Text = "Click a bar or point to see its rows", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
+        var keep = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        keep.Controls.AddRange(new Control[] { copy, _nameLabel, _name, _saveButton, _deleteButton });
+        bottom.Controls.Add(hint, 0, 0);
+        bottom.Controls.Add(keep, 1, 0);
 
         _parts.Panel1.Controls.Add(_view);
         _parts.Panel2.Controls.Add(_rows);
         _parts.Panel2.Controls.Add(_rowsLabel);
-        Controls.Add(_parts);
-        Controls.Add(bar);
+        // Docking is applied from the last control to the first.
+        Controls.AddRange(new Control[] { _parts, bottom, _more, bar });
 
+        _moreButton.Click += (_, _) =>
+        {
+            _more.Visible = !_more.Visible;
+            UpdateBoxes();
+        };
+        _filter.Click += (_, _) => ShowFilterMenu();
+        // A chart that is chosen by a typed condition shows it: it would be a puzzle otherwise.
+        _more.Visible = chart.Where.Length > 0;
         _view.Picked += ShowRows;
         _rows.CellDoubleClick += (_, e) =>
         {
@@ -105,7 +122,11 @@ internal sealed class ChartWindow : Form
             e.SuppressKeyPress = true;
             Chosen();
         };
-        _name.TextChanged += (_, _) => UpdateButtons();
+        _name.TextChanged += (_, _) =>
+        {
+            if (_name.Focused) _named = true;
+            UpdateButtons();
+        };
         _y.Click += (_, _) => _yMenu.Show(_y, new Point(0, _y.Height));
         _yMenu.Closing += (_, e) =>
         {
@@ -215,7 +236,7 @@ internal sealed class ChartWindow : Form
     {
         if (_loading || _find() is not { } model) return;
 
-        var chart = _chart with
+        Change(model, _chart with
         {
             Type = _type.SelectedItem as string ?? _chart.Type,
             X = _x.SelectedItem as string ?? _chart.X,
@@ -225,31 +246,93 @@ internal sealed class ChartWindow : Form
             Dates = _dates.SelectedItem is string dates && dates != Automatic ? dates : string.Empty,
             Stacked = _stacked.Checked,
             Where = _where.Text.Trim()
-        };
+        });
+    }
+
+    private void Change(GridModel model, ChartDefinition chart)
+    {
         if (chart.Equals(_chart)) return;
 
         _chart = chart;
         _touched = true;
+        if (_savedName == null && !_named) _name.Text = model.SuggestChartName(chart);
         UpdateBoxes();
         Draw(model);
     }
 
+    /// <summary>The columns, ticked where the chart is filtered by them; each opens a list of its values.</summary>
+    private void ShowFilterMenu()
+    {
+        if (_find() is not { } model) return;
+
+        _filterMenu.Items.Clear();
+        foreach (int c in Enumerable.Range(0, model.ColumnCount).Where(c => c != model.IdColumn && !model.IsBacklinks(c)))
+        {
+            string header = model.Columns[c].Header;
+            _filterMenu.Items.Add(new ToolStripMenuItem(header.Replace("&", "&&") + "...", null, (_, _) => FilterBy(header))
+            {
+                Checked = _chart.Only.Any(f => model.ResolveColumn(f.Column) == c)
+            });
+        }
+        if (_chart.Only.Count > 0)
+        {
+            _filterMenu.Items.Add(new ToolStripSeparator());
+            _filterMenu.Items.Add(new ToolStripMenuItem("Show all rows", null, (_, _) =>
+            {
+                if (_find() is { } now) Change(now, _chart with { Only = Array.Empty<ChartFilter>() });
+            }));
+        }
+        _filterMenu.Show(_filter, new Point(0, _filter.Height));
+    }
+
+    private void FilterBy(string header)
+    {
+        if (_find() is not { } model || model.ResolveColumn(header) is var column && column < 0) return;
+
+        var choices = model.ChartFilterChoices(_chart, column);
+        var kept = choices.Where(v => v.Kept).Select(v => v.Shown).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!FilterDialog.Choose(this, header, choices.Select(v => v.Shown).ToList(), kept.Contains, out var chosen)) return;
+
+        // The dialog stays up while the table can be changed under it by nothing, but look again to be safe.
+        if (_find() is { } now && now.ResolveColumn(header) is var at && at >= 0)
+            Change(now, now.FilterChart(_chart, at, chosen));
+    }
+
     private void UpdateBoxes()
     {
+        var model = _find();
         bool scatter = _chart.Type == "scatter";
         _y.Text = (_chart.Y.Count == 0 ? "(number of rows)" : string.Join(", ", _chart.Y).Replace("&", "&&")) + "  ▾";
-        _total.Enabled = !scatter;
-        _dates.Enabled = !scatter;
-        _stacked.Enabled = _chart.Type is "column" or "bar";
+        _filter.Text = _chart.Only.Count == 0 ? "&Filter  ▾" : $"&Filter ({_chart.Only.Count})  ▾";
+
+        // Only the settings that make a difference to this chart are offered.
+        bool dates = !scatter && model != null && model.ResolveColumn(_chart.X) is var x && x >= 0 &&
+                     model.Columns[x].Format?.IsDate == true;
+        _totalLabel.Visible = _total.Visible = !scatter;
+        _datesLabel.Visible = _dates.Visible = dates || (!scatter && (_chart.Dates.Length > 0 || LooksDated(model)));
+        _stacked.Visible = _chart.Type is "column" or "bar" && (_chart.Split.Length > 0 || _chart.Y.Count > 1);
+
+        int set = new[] { _chart.Split.Length > 0, _chart.Total != "sum", _chart.Dates.Length > 0, _chart.Stacked, _chart.Where.Length > 0 }
+            .Count(s => s);
+        _moreButton.Text = _more.Visible ? "Fewer options" : set == 0 ? "&More options" : $"&More options ({set} set)";
         UpdateButtons();
+    }
+
+    /// <summary>True when the column along the bottom holds dates, whether or not it is formatted as one.</summary>
+    private bool LooksDated(GridModel? model)
+    {
+        if (model == null || model.ResolveColumn(_chart.X) is var x && x < 0) return false;
+        var first = Enumerable.Range(0, model.RowCount).Select(r => model.GetCell(r, x)).FirstOrDefault(v => v.Length > 0);
+        return first != null && ChartX.Of(first, first, false).IsDate;
     }
 
     private void UpdateButtons()
     {
-        _saveButton.Enabled = _name.Text.Trim().Length > 0 && (_savedName == null || Changed);
-        _deleteButton.Enabled = _savedName != null;
+        bool kept = _savedName != null;
+        _nameLabel.Visible = _name.Visible = _deleteButton.Visible = kept;
+        _saveButton.Text = kept ? "&Save" : "&Keep This Chart";
+        _saveButton.Enabled = _name.Text.Trim().Length > 0 && (!kept || Changed);
     }
-
     private void Draw(GridModel model)
     {
         _view.Data = model.BuildChart(_name.Text.Trim(), _chart);
@@ -326,6 +409,7 @@ internal sealed class ChartWindow : Form
         {
             _watch.Dispose();
             _yMenu.Dispose();
+            _filterMenu.Dispose();
         }
         base.Dispose(disposing);
     }

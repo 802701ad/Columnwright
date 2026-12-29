@@ -542,7 +542,7 @@ public static class GridTomlSerializer
             if (!sectionNode.HasNodeOnly)
                 throw new FormatException("'charts' must be a TOML table ([charts]).");
 
-            string[] known = { "type", "x", "y", "split", "total", "stacked", "dates", "where" };
+            string[] known = { "type", "x", "y", "split", "total", "stacked", "dates", "where", "only" };
             foreach (var entry in sectionNode)
             {
                 string name = entry.Key.TryGetString(out string k) ? k : string.Empty;
@@ -575,8 +575,22 @@ public static class GridTomlSerializer
                 if (stackedNode.HasValue && !stackedNode.TryGetBool(out stacked) && !_lenientDefinitions)
                     throw new FormatException($"Chart '{name}': stacked must be true or false.");
 
+                var only = new List<ChartFilter>();
+                if (settings["only"u8] is var kept && kept.HasValue)
+                {
+                    FormatException Wrong() => new($"Chart '{name}': only must be lists of a column and the values kept, such as [[\"Region\", \"East\"]].");
+                    if (!kept.TryGetArray(out var filters)) throw Wrong();
+                    foreach (var filter in filters)
+                    {
+                        if (!filter.TryGetArray(out var items) || items.Count == 0) throw Wrong();
+                        var texts = items.Select(v => v.TryGetString(out string s) ? s : throw Wrong()).ToList();
+                        only.Add(new ChartFilter(texts[0], texts.Skip(1).ToList()));
+                    }
+                }
+
                 charts.Add(new(name, new ChartDefinition
                 {
+                    Only = only,
                     Type = Text("type", "column").ToLowerInvariant(),
                     X = Text("x", string.Empty),
                     Y = values,

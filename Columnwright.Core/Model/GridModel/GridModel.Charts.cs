@@ -49,13 +49,14 @@ public sealed partial class GridModel
         {
             X = Renamed(c.Value.X),
             Y = c.Value.Y.Select(Renamed).ToList(),
-            Split = Renamed(c.Value.Split)
+            Split = Renamed(c.Value.Split),
+            Only = c.Value.Only.Select(f => f with { Column = Renamed(f.Column) }).ToList()
         })).ToList();
     }
 
     /// <summary>How many charts draw the column or go by it in their condition.</summary>
     internal int CountChartsUsing(int column) => _charts.Count(c =>
-        c.Value.Y.Append(c.Value.X).Append(c.Value.Split).Any(name => name.Length > 0 && ResolveColumn(name) == column) ||
+        c.Value.Y.Append(c.Value.X).Append(c.Value.Split).Concat(c.Value.Only.Select(f => f.Column)).Any(name => name.Length > 0 && ResolveColumn(name) == column) ||
         (c.Value.Where.Length > 0 &&
          _engine.GetFormula(AsFormula(c.Value.Where)).References.Any(name => ResolveColumn(name) == column)));
 
@@ -79,8 +80,17 @@ public sealed partial class GridModel
         if (split >= 0 && values.Count > 1)
             return ChartData.Failed(title, "A chart split by a column can draw only one column of values.");
 
+        var only = new List<(int Column, HashSet<string> Kept)>();
+        foreach (var filter in chart.Only)
+        {
+            int column = ResolveColumn(filter.Column);
+            if (column < 0) return ChartData.Failed(title, $"There is no column called {filter.Column}.");
+            only.Add((column, new HashSet<string>(filter.Values, StringComparer.OrdinalIgnoreCase)));
+        }
+
         SyncLookups();
         var notes = new List<string>();
+        foreach (var (column, kept) in only) notes.Add(DescribeFilter(column, kept));
         FormulaNode? condition = null;
         if (chart.Where.Length > 0)
         {
@@ -96,6 +106,7 @@ public sealed partial class GridModel
         for (int r = 0; r < _rows.Count; r++)
         {
             if (!HasData(r)) continue;
+            if (!only.All(f => f.Kept.Contains(GetCell(r, f.Column)))) continue;
             if (condition != null)
             {
                 scope.Reset(r);
@@ -138,35 +149,66 @@ public sealed partial class GridModel
         return ChartX.Of(GetCell(row, column), shown, _columns[column].Format?.IsDate == true);
     }
 
-    /// <summary>
-    /// The grid's filters as a condition, as far as they can be written as one: a column that shows its values as they
-    /// are, kept to a few of them. The second result is false if a filter had to be left out.
-    /// </summary>
-    internal (string Where, bool All) WhereFromFilter()
-    {
-        const int most = 10;
-        var parts = new List<string>();
-        bool all = true;
-        for (int c = 0; c < _columns.Count; c++)
-        {
-            if (!View.IsColumnFiltered(c)) continue;
-            var kept = View.FilterChoices(c).Where(v => View.Keeps(c, v)).ToList();
-            bool asShown = !IsLink(c) && !IsBacklinks(c) &&
-                           Enumerable.Range(0, _rows.Count).All(r => GetCell(r, c) == GetDisplay(r, c));
-            if (!asShown || kept.Count is 0 or > most)
-            {
-                all = false;
-                continue;
-            }
+    /// <summary>The grid's filters, as a chart's: the values each filtered column is showing.</summary>
+    internal IReadOnlyList<ChartFilter> FiltersFromGrid() =>
+        Enumerable.Range(0, _columns.Count)
+            .Where(c => View.IsColumnFiltered(c) && !IsBacklinks(c))
+            .Select(c => new ChartFilter(_columns[c].Header, Enumerable.Range(0, _rows.Count)
+                .Where(r => HasData(r) && View.Keeps(c, GetDisplay(r, c)))
+                .Select(r => GetCell(r, c))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList()))
+            .ToList();
 
-            string column = FormulaSyntax.QuoteColumnName(_columns[c].Header);
-            string either = string.Join(" OR ", kept.Select(v =>
-                FormulaValue.ParseLiteral(v).Kind == FormulaValue.Kinds.Number
-                    ? $"{column} = {v}"
-                    : $"{column} = \"{v.Replace("\"", "\"\"")}\""));
-            parts.Add(kept.Count > 1 ? $"({either})" : either);
-        }
-        return (string.Join(" AND ", parts), all);
+    /// <summary>
+    /// The values a chart's filter on a column offers, as shown and in order, and whether each is kept. Cells that show
+    /// the same (two linked rows with one name) are offered once.
+    /// </summary>
+    internal IReadOnlyList<(string Shown, bool Kept)> ChartFilterChoices(ChartDefinition chart, int column)
+    {
+        SyncLookups();
+        var filter = chart.Only.FirstOrDefault(f => ResolveColumn(f.Column) == column);
+        var kept = filter == null ? null : new HashSet<string>(filter.Values, StringComparer.OrdinalIgnoreCase);
+        bool link = IsLink(column);
+
+        return Enumerable.Range(0, _rows.Count)
+            .Where(HasData)
+            .GroupBy(r => GetDisplay(r, column), StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Shown: g.Key, Raw: link ? g.Key : GetCell(g.First(), column),
+                Kept: kept == null || g.Any(r => kept.Contains(GetCell(r, column)))))
+            .OrderBy(v => double.TryParse(v.Raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) ? n : double.MaxValue)
+            .ThenBy(v => v.Raw, StringComparer.CurrentCultureIgnoreCase)
+            .Select(v => (v.Shown, v.Kept))
+            .ToList();
+    }
+
+    /// <summary>The chart with a column kept to the values shown as these; null takes the column's filter away.</summary>
+    internal ChartDefinition FilterChart(ChartDefinition chart, int column, IReadOnlyList<string>? shown)
+    {
+        var others = chart.Only.Where(f => ResolveColumn(f.Column) != column);
+        if (shown == null) return chart with { Only = others.ToList() };
+
+        var wanted = new HashSet<string>(shown, StringComparer.OrdinalIgnoreCase);
+        var values = Enumerable.Range(0, _rows.Count)
+            .Where(r => HasData(r) && wanted.Contains(GetDisplay(r, column)))
+            .Select(r => GetCell(r, column))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return chart with { Only = others.Append(new ChartFilter(_columns[column].Header, values)).ToList() };
+    }
+
+    /// <summary>"Region: East, West", or how many values where there are too many to say.</summary>
+    private string DescribeFilter(int column, HashSet<string> kept)
+    {
+        var shown = Enumerable.Range(0, _rows.Count)
+            .Where(r => HasData(r) && kept.Contains(GetCell(r, column)))
+            .Select(r => GetDisplay(r, column))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        string what = shown.Count is > 0 and <= 3
+            ? string.Join(", ", shown.Select(v => v.Length == 0 ? "(blank)" : v.ReplaceLineEndings(" ")))
+            : $"{shown.Count:N0} values";
+        return $"{_columns[column].Header}: {what}";
     }
 
     // ── a chart to begin with ───────────────────────────────────────────

@@ -113,7 +113,7 @@ internal static class AiGuide
         set_function: name, definition | delete_function: name
         set_value: name, formula | delete_value: name
         set_validation: name, formula | delete_validation: name
-        set_chart: name, type (column, bar, line or scatter), x = column, y = ["columns"] (none: rows are counted), [split = column], [total = sum, average or count], [stacked = true], [dates = day, month, quarter or year], [where = condition on the rows, written as a validation]; settings left out stay | delete_chart: name
+        set_chart: name, type (column, bar, line or scatter), x = column, y = ["columns"] (none: rows are counted), [split = column], [total = sum, average or count], [stacked = true], [dates = day, month, quarter or year], [where = condition on the rows, written as a validation]; an existing chart's ticked filter is kept; settings left out stay | delete_chart: name
         """;
 
     private const string ExternalOps = """

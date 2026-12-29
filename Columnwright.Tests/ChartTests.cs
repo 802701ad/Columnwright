@@ -103,10 +103,23 @@ internal static class ChartTests
         var renamed = model.ChartDefinitions[0].Value;
         check("chart: follows renames", $"{renamed.X} {renamed.Y[0]} {renamed.Where}", "Area Total Count > 1");
 
-        // the grid's filter as a condition
+        // ticked values: the grid's filter to begin with, then the chart's own
         model.View.Filter(1, new[] { "East" });
-        check("chart: where from a filter", model.WhereFromFilter(), ("Area = \"East\"", true));
+        var ticked = new ChartDefinition { X = "Area", Y = new[] { "Total" }, Only = model.FiltersFromGrid() };
         model.View.Clear();
+        check("chart: filter from the grid", $"{ticked.Only[0].Column} {string.Join(",", ticked.Only[0].Values)}", "Area East");
+        check("chart: keeps the ticked values", Values(Draw(ticked)), "Total: 40");
+        check("chart: says how it is filtered", Draw(ticked).Subtitle.Contains("Area: East"), true);
+        check("chart: what is ticked",
+            string.Join(",", model.ChartFilterChoices(ticked, 1).Select(v => $"{v.Shown}={v.Kept}")), "East=True,West=False");
+        check("chart: tick another", Values(Draw(model.FilterChart(ticked, 1, new[] { "West" }))), "Total: 20");
+        check("chart: tick them all", model.FilterChart(ticked, 1, null).Only.Count, 0);
+        model.SetChartDefinitions(new[] { KeyValuePair.Create("t", ticked) });
+        check("chart: filter in the text", GridTomlSerializer.Deserialize(GridTomlSerializer.Serialize(model)).ChartDefinitions[0].Value, ticked);
+        model.RenameColumn(1, "Zone");
+        check("chart: filter follows a rename", model.ChartDefinitions[0].Value.Only[0].Column, "Zone");
+        model.RenameColumn(1, "Area");
+        model.SetChartDefinitions(new[] { KeyValuePair.Create("c", renamed) });
 
         // reports
         var tables = new List<TableEntry> { new("T", model) };

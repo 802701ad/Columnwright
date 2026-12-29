@@ -31,6 +31,9 @@ internal sealed record ChartDefinition
     /// <summary>A condition, as in a validation, on the rows drawn; empty for all of them.</summary>
     public string Where { get; init; } = string.Empty;
 
+    /// <summary>Columns kept to some of their values, as ticked in the chart's Filter; empty for all rows.</summary>
+    public IReadOnlyList<ChartFilter> Only { get; init; } = Array.Empty<ChartFilter>();
+
     /// <summary>What is wrong with the settings themselves, or null. Whether the columns exist shows when it is drawn.</summary>
     public string? Check()
     {
@@ -65,6 +68,23 @@ internal sealed record ChartDefinition
         if (Stacked) Key("stacked").Append("true");
         if (Dates.Length > 0) Add("dates", Dates);
         if (Where.Length > 0) Add("where", Where);
+        if (Only.Count > 0)
+        {
+            // Each is a list: the column, then the values kept.
+            Key("only").Append('[');
+            for (int i = 0; i < Only.Count; i++)
+            {
+                sb.Append(i > 0 ? ", [" : "[");
+                HeredocToml.AppendQuoted(sb, Only[i].Column);
+                foreach (string value in Only[i].Values)
+                {
+                    sb.Append(", ");
+                    HeredocToml.AppendQuoted(sb, value);
+                }
+                sb.Append(']');
+            }
+            sb.Append(']');
+        }
         return sb.Append(" }").ToString();
     }
 
@@ -73,3 +93,6 @@ internal sealed record ChartDefinition
 
     public override int GetHashCode() => ToToml().GetHashCode();
 }
+
+/// <summary>A column and the values of it that a chart keeps, as the cells hold them (a link's ID, not its name).</summary>
+internal sealed record ChartFilter(string Column, IReadOnlyList<string> Values);
