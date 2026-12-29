@@ -28,6 +28,11 @@ internal sealed record ChartData
     public ChartAxis Axis { get; init; }
     public string XTitle { get; init; } = string.Empty;
     public string YTitle { get; init; } = string.Empty;
+
+    /// <summary>The order the names along the bottom are in: one of <see cref="ChartDefinition.Orders"/> or "calendar".
+    /// Null where there is no choice, as with numbers and dates.</summary>
+    public string? Order { get; init; }
+    public bool HasCalendarNames { get; init; }
     public IReadOnlyList<ChartCategory> Categories { get; init; } = Array.Empty<ChartCategory>();
     public IReadOnlyList<ChartSeries> Series { get; init; } = Array.Empty<ChartSeries>();
     public IReadOnlyList<ChartPoint> Points { get; init; } = Array.Empty<ChartPoint>();
@@ -203,7 +208,9 @@ internal static class ChartBuilder
             group.Size = group.Cells.Where(c => c.Count > 0).Sum(Value);
 
         bool bars = spec.Type is "column" or "bar";
-        bool bySize = false;
+        string? order = null;
+        bool calendar = false;
+        int together = 0;
         if (keepOrder) { }
         else if (axis != ChartAxis.Category)
         {
@@ -213,29 +220,37 @@ internal static class ChartBuilder
         else
         {
             var keys = inOrder.Select(g => g.Label == Blank ? SortKey.Blank : SortKey.Of(g.Label)).ToArray();
-            if (CalendarNames.Apply(keys))
-                inOrder = inOrder.Select((g, i) => (g, keys[i]))
-                    .OrderBy(p => p.Item2, Comparer<SortKey>.Create((a, b) => SortKey.Compare(a, b, false, CultureInfo.CurrentCulture)))
-                    .Select(p => p.g).ToList();
-            else if (bars)
+            calendar = CalendarNames.Apply(keys);
+            order = spec.Order.Length > 0 ? spec.Order : calendar ? "calendar" : bars ? "largest" : "table";
+            var byName = inOrder.Zip(keys).ToDictionary(p => p.First, p => p.Second);
+
+            // Too many to tell apart: the smallest go together, whatever order the rest are put in.
+            Group? other = null;
+            if (bars && !calendar && inOrder.Count > MaxSlices)
             {
-                inOrder = inOrder.OrderByDescending(g => g.Size).ToList();
-                bySize = true;
+                var rest = inOrder.OrderByDescending(g => g.Size).Skip(MaxSlices - 1).ToHashSet();
+                inOrder = inOrder.Where(g => !rest.Contains(g)).ToList();
+                other = new Group { Label = Other, Cells = new Cell[names.Count] };
+                foreach (var group in rest)
+                    for (int s = 0; s < names.Count; s++)
+                        Merge(ref other.Cells[s], group.Cells[s]);
+                together = rest.Count;
             }
+
+            var byText = Comparer<SortKey>.Create((a, b) => SortKey.Compare(a, b, false, CultureInfo.CurrentCulture));
+            inOrder = order switch
+            {
+                "largest" => inOrder.OrderByDescending(g => g.Size).ToList(),
+                "smallest" => inOrder.OrderBy(g => g.Size).ToList(),
+                "name" or "calendar" => inOrder.OrderBy(g => byName[g], byText).ToList(),
+                _ => inOrder
+            };
+            // "name" means the spelling, so month names too.
+            if (order == "name" && calendar) inOrder = inOrder.OrderBy(g => g.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (other != null) inOrder.Add(other);
         }
 
-        // Too many to tell apart: the smallest go together.
-        if (bySize && inOrder.Count > MaxSlices)
-        {
-            var rest = inOrder.Skip(MaxSlices - 1).ToList();
-            inOrder = inOrder.Take(MaxSlices - 1).ToList();
-            var other = new Group { Label = Other, Cells = new Cell[names.Count] };
-            foreach (var group in rest)
-                for (int s = 0; s < names.Count; s++)
-                    Merge(ref other.Cells[s], group.Cells[s]);
-            inOrder.Add(other);
-            said.Add($"{rest.Count:N0} smallest of {spec.X} together as {Other}");
-        }
+        if (together > 0) said.Add($"{together:N0} smallest of {spec.X} together as {Other}");
         if (inOrder.Count > MaxCategories)
         {
             said.Add($"first {MaxCategories:N0} of {inOrder.Count:N0} shown");
@@ -268,6 +283,8 @@ internal static class ChartBuilder
             Type = spec.Type,
             Stacked = spec.Stacked && bars && made.Count > 1,
             Axis = axis,
+            Order = order,
+            HasCalendarNames = calendar,
             XTitle = spec.X,
             YTitle = spec.Total == "sum" || spec.Y.Count == 0 ? measured : $"{(spec.Total == "count" ? "Count" : "Average")} of {measured}",
             Categories = inOrder.Select(g => new ChartCategory(g.Label, g.Position)).ToList(),

@@ -383,7 +383,8 @@ internal static class AiEdits
                 Total = Or("total", chart.Total),
                 Stacked = _edit.ContainsKey("stacked") ? Text("stacked").Equals("true", StringComparison.OrdinalIgnoreCase) : chart.Stacked,
                 Dates = Or("dates", chart.Dates),
-                Where = Or("where", chart.Where)
+                Where = Or("where", chart.Where),
+                Order = Or("order", chart.Order)
             };
             model.DefineChart(name, chart);
             if (model.BuildChart(name, chart) is { Problem: { } problem } && model.UsedRowCount > 0)

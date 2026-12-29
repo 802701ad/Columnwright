@@ -1369,13 +1369,14 @@ Total = "Subtotal * (1 + TaxRate)"
 
 **Select the column or columns, right-click, Chart...** You get a sensible chart at once: the numbers totalled for each name, or by date. Picking two columns of numbers and nothing else plots one against the other. **Column → Chart...** does the same, and **Data → Charts** lists the charts the table already has.
 
-The window stays open beside the grid and **follows your changes**. At the top you choose the kind of chart, **of** which columns, and **by** which:
+The window stays open beside the grid and **follows your changes**. What goes **up** is chosen at the left of the chart and what goes **across** under it; a `bar` chart, being sideways, swaps them. The table's name, the kind of chart and the filter are at the top.
 
 | Control | What it does |
 |---|---|
-| The first list | `column`, `bar` (sideways, for long names), `line` or `scatter` (one number against another). |
-| **of** | The columns of numbers. Tick none to count rows. |
-| **by** | The column along the bottom. |
+| The list at the top | `column`, `bar` (sideways, for long names), `line` or `scatter` (one number against another). |
+| **up** | The columns of numbers. Tick none to count rows. |
+| **across** | The column along the bottom, such as years, dates or names. |
+| **order** | Shown when **across** holds names: **Largest first**, **Smallest first**, **A to Z** or **As in the table**. Month and weekday names start in **Calendar order**. Numbers and dates always run from least to most. |
 | **Filter** | Which rows: pick a column and untick the values to leave out, as with the [grid's filter](#sorting-and-filtering). Linked rows are listed by name. |
 
 **More options** holds the rest, showing only what applies to the chart:
@@ -1388,6 +1389,7 @@ The window stays open beside the grid and **follows your changes**. At the top y
 | **Stacked** | Put the series on top of each other instead of side by side. |
 | **where** | For what ticking can't say: a condition written like a [validation](#13-validations), such as `Amount > 100`. It compares a linked column's ID, not its name; use **Filter** for names. |
 
+- **Ctrl+Z** in the chart window, or **Undo**, takes back your last choice.
 - **Point** at a bar or point to read it. **Click** it to list the rows behind it; double-click one to go to it.
 - **Keep This Chart** makes the chart part of the table. You can then rename it, **Save** changes to it or **Delete** it. Nothing is kept until you do, and **Ctrl+Z** takes a save or delete back.
 - If the grid is [filtered](#sorting-and-filtering) when you make a chart, the chart's **Filter** starts the same. After that the two are independent.

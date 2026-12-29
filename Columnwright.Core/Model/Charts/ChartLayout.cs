@@ -38,6 +38,7 @@ internal sealed class ChartLayout
     private readonly Func<string, double, double> _measure;
     private readonly CultureInfo _culture;
     private readonly List<ChartShape> _shapes = new();
+    private bool _axisTitles = true;
     private double _left, _top, _right, _bottom; // of the plot
 
     private ChartLayout(ChartData data, double width, double height, Func<string, double, double> measure, CultureInfo culture)
@@ -51,10 +52,11 @@ internal sealed class ChartLayout
 
     /// <param name="measure">The width of a text at a size; an estimate is made when there is nothing to measure with.</param>
     public static IReadOnlyList<ChartShape> Build(ChartData data, double width, double height,
-        Func<string, double, double>? measure = null, CultureInfo? culture = null)
+        Func<string, double, double>? measure = null, CultureInfo? culture = null, bool axisTitles = true)
     {
         var layout = new ChartLayout(data, width, height, measure ?? ((text, size) => text.Length * size * 0.56),
             culture ?? CultureInfo.CurrentCulture);
+        layout._axisTitles = axisTitles;
         layout.Run();
         return layout._shapes;
     }
@@ -85,7 +87,7 @@ internal sealed class ChartLayout
 
         _top = y + 10;
         _right = _width - Margin - 8;
-        _bottom = _height - Margin - Row - (_data.XTitle.Length > 0 ? Row : 0);
+        _bottom = _height - Margin - Row - (_axisTitles && _data.XTitle.Length > 0 ? Row : 0);
         if (_data.Type == "bar") Bars();
         else Upright();
     }
@@ -173,7 +175,7 @@ internal sealed class ChartLayout
             _shapes.Add(new ChartLine(_left, Y(tick), _right, Y(tick), tick == 0 ? Axis : Grid));
             Text(_left - 6, Y(tick), Number(tick), ChartAlign.Right, Quiet);
         }
-        if (_data.XTitle.Length > 0)
+        if (_axisTitles && _data.XTitle.Length > 0)
             Text((_left + _right) / 2, _height - Margin - 6, Fit(_data.XTitle, _right - _left, Size), ChartAlign.Center, Quiet);
 
         if (_data.Type == "scatter") Scatter(Y);
@@ -334,7 +336,7 @@ internal sealed class ChartLayout
             _shapes.Add(new ChartLine(X(tick), _top, X(tick), _bottom, tick == 0 ? Axis : Grid));
             Text(X(tick), _bottom + 11, Number(tick), ChartAlign.Center, Quiet);
         }
-        if (_data.YTitle.Length > 0)
+        if (_axisTitles && _data.YTitle.Length > 0)
             Text((_left + _right) / 2, _height - Margin - 6, Fit(_data.YTitle, _right - _left, Size), ChartAlign.Center, Quiet);
 
         double slot = Math.Min(48, (_bottom - _top) / count);

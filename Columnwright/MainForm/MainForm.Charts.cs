@@ -74,7 +74,7 @@ namespace Columnwright
                 _hint.Text = $"Deleted chart \"{gone}\". Ctrl+Z brings it back.";
             }
 
-            var window = new ChartWindow(Find, name, chart, isNew, Save, Delete, ShowChartRow);
+            var window = new ChartWindow(Find, () => table, name, chart, isNew, Save, Delete, ShowChartRow);
             _chartWindows.Add(window);
             window.FormClosed += (_, _) => _chartWindows.Remove(window);
             window.Show(this);

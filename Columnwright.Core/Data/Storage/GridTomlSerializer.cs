@@ -542,7 +542,7 @@ public static class GridTomlSerializer
             if (!sectionNode.HasNodeOnly)
                 throw new FormatException("'charts' must be a TOML table ([charts]).");
 
-            string[] known = { "type", "x", "y", "split", "total", "stacked", "dates", "where", "only" };
+            string[] known = { "type", "x", "y", "split", "total", "stacked", "dates", "where", "only", "order" };
             foreach (var entry in sectionNode)
             {
                 string name = entry.Key.TryGetString(out string k) ? k : string.Empty;
@@ -591,6 +591,7 @@ public static class GridTomlSerializer
                 charts.Add(new(name, new ChartDefinition
                 {
                     Only = only,
+                    Order = Text("order", string.Empty).ToLowerInvariant(),
                     Type = Text("type", "column").ToLowerInvariant(),
                     X = Text("x", string.Empty),
                     Y = values,

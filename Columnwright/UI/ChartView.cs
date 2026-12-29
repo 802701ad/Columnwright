@@ -34,6 +34,10 @@ internal sealed class ChartView : Control
         }
     }
 
+    /// <summary>Whether the axes are named on screen. A copied picture always names them.</summary>
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool AxisTitles { get; set; } = true;
+
     private float Factor => DeviceDpi / 96f;
 
     protected override void OnPaint(PaintEventArgs e)
@@ -63,7 +67,8 @@ internal sealed class ChartView : Control
         try
         {
             _shapes = ChartLayout.Build(_data!, width / factor, height / factor,
-                (text, size) => g.MeasureString(text, FontOf(size, false), PointF.Empty, format).Width);
+                (text, size) => g.MeasureString(text, FontOf(size, false), PointF.Empty, format).Width,
+                axisTitles: AxisTitles);
 
             foreach (var shape in _shapes)
                 switch (shape)
@@ -103,8 +108,12 @@ internal sealed class ChartView : Control
         using (var g = Graphics.FromImage(picture))
         {
             g.Clear(BackColor);
+            bool shown = AxisTitles;
+            AxisTitles = true; // the controls that name them on screen are not in the picture
             Draw(g, Factor, picture.Width, picture.Height);
+            AxisTitles = shown;
         }
+        Invalidate(); // pointing goes by what was last drawn, which must be what is on screen
         Clipboard.SetImage(picture);
     }
 

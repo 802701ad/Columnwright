@@ -103,6 +103,18 @@ internal static class ChartTests
         var renamed = model.ChartDefinitions[0].Value;
         check("chart: follows renames", $"{renamed.X} {renamed.Y[0]} {renamed.Where}", "Area Total Count > 1");
 
+        // the order of names along the bottom
+        string Ordered(string order) => Labels(Draw(new ChartDefinition { X = "Area", Y = new[] { "Total" }, Order = order }));
+        check("chart: largest first by itself", $"{Ordered("")} {Draw(new ChartDefinition { X = "Area" }).Order}", "East,West largest");
+        check("chart: smallest first", Ordered("smallest"), "West,East");
+        check("chart: by name", Ordered("name"), "East,West");
+        check("chart: as in the table", Ordered("table"), "East,West");
+        check("chart: no order for dates", Draw(new ChartDefinition { X = "Date" }).Order, null);
+        var smallest = new ChartDefinition { X = "Area", Order = "smallest" };
+        model.SetChartDefinitions(new[] { KeyValuePair.Create("o", smallest) });
+        check("chart: order in the text", GridTomlSerializer.Deserialize(GridTomlSerializer.Serialize(model)).ChartDefinitions[0].Value, smallest);
+        model.SetChartDefinitions(new[] { KeyValuePair.Create("c", renamed) });
+
         // ticked values: the grid's filter to begin with, then the chart's own
         model.View.Filter(1, new[] { "East" });
         var ticked = new ChartDefinition { X = "Area", Y = new[] { "Total" }, Only = model.FiltersFromGrid() };

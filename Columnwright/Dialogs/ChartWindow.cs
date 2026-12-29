@@ -2,7 +2,8 @@ namespace Columnwright;
 
 /// <summary>
 /// One chart of a table, staying open beside the grid and following its changes. What is chosen at the top is drawn at
-/// once, and becomes part of the table with Save.
+/// once, and becomes part of the table with Save. Each axis's columns are chosen beside that axis; Ctrl+Z takes a
+/// choice back.
 /// </summary>
 internal sealed class ChartWindow : Form
 {
@@ -10,6 +11,7 @@ internal sealed class ChartWindow : Form
     private const string None = "(none)", Automatic = "(automatic)";
 
     private readonly Func<GridModel?> _find;
+    private readonly Func<string> _tableName;
     private readonly Func<string?, string, ChartDefinition, bool> _save;
     private readonly Action<string> _delete;
     private readonly Action<GridModel, int, string> _goToRow;
@@ -17,9 +19,16 @@ internal sealed class ChartWindow : Form
     private readonly TextBox _name = new() { Width = 220 };
     private readonly ComboBox _type = Choice(90, ChartDefinition.Types);
     private readonly ComboBox _x = Choice(150);
-    private readonly Button _y = new() { AutoSize = true, MinimumSize = new Size(150, 0), TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Button _y = new() { Size = new Size(150, 27), AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly ContextMenuStrip _yMenu = new() { ShowImageMargin = false, ShowCheckMargin = true };
     private readonly ComboBox _split = Choice(130);
+    private readonly ComboBox _order = Choice(130);
+    private readonly Label _orderLabel = Caption("order");
+    private static readonly (string Key, string Text)[] OrderNames =
+    {
+        ("calendar", "Calendar order"), ("largest", "Largest first"), ("smallest", "Smallest first"), ("name", "A to Z"),
+        ("table", "As in the table")
+    };
     private readonly ComboBox _total = Choice(80, ChartDefinition.Totals);
     private readonly ComboBox _dates = Choice(100, new[] { Automatic }.Concat(ChartDefinition.DateGroups).ToArray());
     private readonly CheckBox _stacked = new() { Text = "Stacked", AutoSize = true, Margin = new Padding(8, 6, 3, 3) };
@@ -32,7 +41,15 @@ internal sealed class ChartWindow : Form
     private readonly Label _nameLabel = Caption("name");
     private readonly Button _saveButton = new() { AutoSize = true };
     private readonly Button _deleteButton = new() { Text = "&Delete", AutoSize = true };
-    private readonly ChartView _view = new() { Dock = DockStyle.Fill };
+    private readonly ChartView _view = new() { Dock = DockStyle.Fill, AxisTitles = false, Margin = Padding.Empty };
+    // What goes up and what goes across sit where they show: at the side and under the chart. Bars swap them.
+    private readonly FlowLayoutPanel _side = Spot(FlowDirection.TopDown, new Size(170, 0));
+    private readonly FlowLayoutPanel _under = Spot(FlowDirection.LeftToRight, Size.Empty);
+    private readonly Label _sideLabel = Caption(string.Empty), _underLabel = Caption(string.Empty);
+    private readonly Label _table = Caption(string.Empty);
+    private readonly Button _undo = new() { Text = "&Undo", AutoSize = true, Visible = false };
+    private readonly Stack<ChartDefinition> _before = new();  // the chart as it was before each choice
+    private List<string> _headers = new();
     private readonly Label _rowsLabel = new() { Dock = DockStyle.Top, Height = 22, TextAlign = ContentAlignment.MiddleLeft };
     private readonly DataGridView _rows = new()
     {
@@ -47,15 +64,17 @@ internal sealed class ChartWindow : Form
     private ChartDefinition _chart;
     private bool _touched;                    // a new chart was changed
     private bool _loading;
+    private string _orderShown = string.Empty;
     private bool _named;                      // the name was typed, so it no longer follows what is drawn
     private (GridModel?, (int, int, int), object?) _seen;
 
     /// <param name="find">The table as it is now, or null when it is gone.</param>
     /// <param name="save">Puts the chart in the table, in place of the one named first; false if that didn't happen.</param>
-    public ChartWindow(Func<GridModel?> find, string name, ChartDefinition chart, bool isNew,
+    public ChartWindow(Func<GridModel?> find, Func<string> tableName, string name, ChartDefinition chart, bool isNew,
         Func<string?, string, ChartDefinition, bool> save, Action<string> delete, Action<GridModel, int, string> goToRow)
     {
         _find = find;
+        _tableName = tableName;
         _save = save;
         _delete = delete;
         _goToRow = goToRow;
@@ -79,7 +98,7 @@ internal sealed class ChartWindow : Form
         _deleteButton.Click += (_, _) => Delete();
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 6, 6, 0) };
-        bar.Controls.AddRange(new Control[] { _type, Caption("of"), _y, Caption("by"), _x, _filter, _moreButton });
+        bar.Controls.AddRange(new Control[] { _table, _type, _filter, _moreButton, _undo });
         _more.Controls.AddRange(new Control[] { _splitLabel, _split, _totalLabel, _total, _datesLabel, _dates, _stacked, Caption("where"), _where });
 
         var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, Padding = new Padding(6, 2, 6, 4) };
@@ -91,7 +110,15 @@ internal sealed class ChartWindow : Form
         bottom.Controls.Add(hint, 0, 0);
         bottom.Controls.Add(keep, 1, 0);
 
-        _parts.Panel1.Controls.Add(_view);
+        var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = Color.White };
+        frame.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        frame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        frame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        frame.Controls.Add(_side, 0, 0);
+        frame.Controls.Add(_view, 1, 0);
+        frame.Controls.Add(_under, 1, 1);
+        _parts.Panel1.Controls.Add(frame);
         _parts.Panel2.Controls.Add(_rows);
         _parts.Panel2.Controls.Add(_rowsLabel);
         // Docking is applied from the last control to the first.
@@ -103,6 +130,7 @@ internal sealed class ChartWindow : Form
             UpdateBoxes();
         };
         _filter.Click += (_, _) => ShowFilterMenu();
+        _undo.Click += (_, _) => Undo();
         // A chart that is chosen by a typed condition shows it: it would be a puzzle otherwise.
         _more.Visible = chart.Where.Length > 0;
         _view.Picked += ShowRows;
@@ -112,7 +140,7 @@ internal sealed class ChartWindow : Form
                 _goToRow(model, row, _chart.X);
         };
 
-        foreach (var box in new[] { _type, _x, _split, _total, _dates })
+        foreach (var box in new[] { _type, _x, _split, _total, _dates, _order })
             box.SelectedIndexChanged += (_, _) => Chosen();
         _stacked.CheckedChanged += (_, _) => Chosen();
         _where.Leave += (_, _) => Chosen();
@@ -150,6 +178,12 @@ internal sealed class ChartWindow : Form
 
     private static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(6, 7, 0, 0) };
 
+    private static FlowLayoutPanel Spot(FlowDirection direction, Size least) => new()
+    {
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = direction, WrapContents = false,
+        Anchor = AnchorStyles.None, MinimumSize = least, Margin = new Padding(3)
+    };
+
     private static ComboBox Choice(int width, IReadOnlyList<string>? items = null)
     {
         var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = width };
@@ -169,6 +203,8 @@ internal sealed class ChartWindow : Form
             return;
         }
 
+        _table.Text = _tableName().Replace("&", "&&");
+
         var seen = (model, model.ShownStamp, (object?)model.ChartDefinitions);
         if (Equals(seen, _seen)) return;
         _seen = seen;
@@ -181,7 +217,11 @@ internal sealed class ChartWindow : Form
             else
             {
                 _savedChart = kept.Value;
-                if (!changed) _chart = kept.Value;
+                if (!changed && !_chart.Equals(kept.Value))
+                {
+                    _chart = kept.Value;
+                    _before.Clear(); // changed from outside, so these no longer lead anywhere
+                }
             }
         }
         Fill(model);
@@ -196,6 +236,9 @@ internal sealed class ChartWindow : Form
             .Where(c => c != model.IdColumn && !model.IsBacklinks(c))
             .Select(c => model.Columns[c].Header)
             .ToList();
+        // Earlier choices name columns as they were called then.
+        if (!headers.SequenceEqual(_headers)) _before.Clear();
+        _headers = headers;
 
         static void Offer(ComboBox box, IEnumerable<string> items, string chosen)
         {
@@ -245,19 +288,79 @@ internal sealed class ChartWindow : Form
             Total = _total.SelectedItem as string ?? _chart.Total,
             Dates = _dates.SelectedItem is string dates && dates != Automatic ? dates : string.Empty,
             Stacked = _stacked.Checked,
+            Order = OrderChosen(),
             Where = _where.Text.Trim()
         });
+    }
+
+    /// <summary>The order picked in the list; unchanged while it only shows what the chart does by itself.</summary>
+    private string OrderChosen()
+    {
+        if (_order.SelectedItem is not string text || text == _orderShown) return _chart.Order;
+        string key = OrderNames.First(o => o.Text == text).Key;
+        return key == "calendar" ? string.Empty : key;
+    }
+
+    /// <summary>Offers an order where the names along the bottom have one to choose, showing the one in use.</summary>
+    private void ShowOrder()
+    {
+        var data = _view.Data;
+        _orderLabel.Visible = _order.Visible = data?.Order != null;
+        if (data?.Order is not { } order) return;
+
+        bool loading = _loading;
+        _loading = true;
+        var offered = OrderNames.Where(o => o.Key != "calendar" || data.HasCalendarNames).Select(o => o.Text).ToArray();
+        if (!_order.Items.Cast<string>().SequenceEqual(offered))
+        {
+            _order.Items.Clear();
+            _order.Items.AddRange(offered);
+        }
+        _order.SelectedItem = _orderShown = OrderNames.First(o => o.Key == order).Text;
+        _loading = loading;
     }
 
     private void Change(GridModel model, ChartDefinition chart)
     {
         if (chart.Equals(_chart)) return;
 
+        _before.Push(_chart);
         _chart = chart;
         _touched = true;
         if (_savedName == null && !_named) _name.Text = model.SuggestChartName(chart);
         UpdateBoxes();
         Draw(model);
+    }
+
+    /// <summary>Takes the last choice back. A chart kept in the table stays as it is there until Save.</summary>
+    private void Undo()
+    {
+        if (_find() is not { } model || !_before.TryPop(out var chart)) return;
+
+        _chart = chart;
+        _touched = _savedName != null || _before.Count > 0;
+        if (_savedName == null && !_named) _name.Text = model.SuggestChartName(chart);
+        Fill(model);
+        _where.Text = chart.Where; // Fill leaves a box being typed in alone
+        Draw(model);
+    }
+
+    /// <summary>Puts each axis's control beside the axis it chooses for.</summary>
+    private void PlaceAxisControls()
+    {
+        bool sideways = _chart.Type == "bar";
+        Control side = sideways ? _x : _y, under = sideways ? _y : _x;
+        // The order goes wherever the names are.
+        var names = sideways ? _side : _under;
+        _sideLabel.Text = sideways ? "down the side" : "up";
+        _underLabel.Text = "across";
+        if (side.Parent == _side && under.Parent == _under) return;
+
+        _side.Controls.Clear();
+        _under.Controls.Clear();
+        _side.Controls.AddRange(new[] { _sideLabel, side });
+        _under.Controls.AddRange(new[] { _underLabel, under });
+        names.Controls.AddRange(new Control[] { _orderLabel, _order });
     }
 
     /// <summary>The columns, ticked where the chart is filtered by them; each opens a list of its values.</summary>
@@ -303,6 +406,8 @@ internal sealed class ChartWindow : Form
         var model = _find();
         bool scatter = _chart.Type == "scatter";
         _y.Text = (_chart.Y.Count == 0 ? "(number of rows)" : string.Join(", ", _chart.Y).Replace("&", "&&")) + "  ▾";
+        PlaceAxisControls();
+        _undo.Visible = _before.Count > 0;
         _filter.Text = _chart.Only.Count == 0 ? "&Filter  ▾" : $"&Filter ({_chart.Only.Count})  ▾";
 
         // Only the settings that make a difference to this chart are offered.
@@ -336,6 +441,7 @@ internal sealed class ChartWindow : Form
     private void Draw(GridModel model)
     {
         _view.Data = model.BuildChart(_name.Text.Trim(), _chart);
+        ShowOrder();
         Text = $"Chart - {_name.Text.Trim()}";
         _parts.Panel2Collapsed = true; // the rows listed were those of the chart as it was
     }
@@ -388,6 +494,12 @@ internal sealed class ChartWindow : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.KeyData == (Keys.Control | Keys.Z) && !_where.Focused && !_name.Focused) // a text box has its own
+        {
+            e.SuppressKeyPress = true;
+            Undo();
+            return;
+        }
         if (e.KeyCode != Keys.Escape) return;
         e.SuppressKeyPress = true;
         Close();

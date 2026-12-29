@@ -9,7 +9,14 @@ internal sealed record ChartDefinition
     public static readonly string[] Totals = { "sum", "average", "count" };
     public static readonly string[] DateGroups = { "day", "month", "quarter", "year" };
 
+    /// <summary>The orders names along the bottom can be put in. Numbers and dates always run from least to most.</summary>
+    public static readonly string[] Orders = { "largest", "smallest", "name", "table" };
+
     public string Type { get; init; } = "column";
+
+    /// <summary>One of <see cref="Orders"/>, or empty: calendar names by the calendar, else largest first for columns and
+    /// bars and as in the table for lines.</summary>
+    public string Order { get; init; } = string.Empty;
 
     /// <summary>The column along the bottom (down the side of a bar chart).</summary>
     public string X { get; init; } = string.Empty;
@@ -40,6 +47,7 @@ internal sealed record ChartDefinition
         if (!Types.Contains(Type)) return $"type must be one of: {string.Join(", ", Types)}";
         if (!Totals.Contains(Total)) return $"total must be one of: {string.Join(", ", Totals)}";
         if (Dates.Length > 0 && !DateGroups.Contains(Dates)) return $"dates must be one of: {string.Join(", ", DateGroups)}";
+        if (Order.Length > 0 && !Orders.Contains(Order)) return $"order must be one of: {string.Join(", ", Orders)}";
         if (X.Length == 0) return "x, the column along the bottom, is missing";
         return null;
     }
@@ -67,6 +75,7 @@ internal sealed record ChartDefinition
         if (Total != "sum") Add("total", Total);
         if (Stacked) Key("stacked").Append("true");
         if (Dates.Length > 0) Add("dates", Dates);
+        if (Order.Length > 0) Add("order", Order);
         if (Where.Length > 0) Add("where", Where);
         if (Only.Count > 0)
         {
